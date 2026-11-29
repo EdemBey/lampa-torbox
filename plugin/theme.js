@@ -483,7 +483,8 @@
   // Reference is a 1440x900 window (fs 17.1): rows start 2 fs above .46 H, a row is 5.5 fs of title + 26.4 card-em of card + 1.35 fs of padding, the cards are .68 em of fs.
   // The old fixed .6 em for H <= 700 (a 1080p TV reports 540 css px at DPR 2) made TV cards 12% smaller than on a Mac.
   function bbSize(H, fs) {
-    var bottom = Math.round(H * 0.46), rows = Math.round(bottom - 2 * fs);
+    // На ТВ ряды стоят ниже: над ними остаётся больше места под фон-афишу (0.46 — слишком высоко поднимало карточки)
+    var bottom = Math.round(H * (isTv() ? 0.58 : 0.46)), rows = Math.round(bottom - 2 * fs);
     // ck shrinks below .68 only when the row would not fit above .96 H (short or wide windows)
     // На ТВ карточка при том же числе в ряду слишком высокая: на 1080p постер занимает треть экрана
     var maxCk = isTv() ? 0.6 : 0.68;
