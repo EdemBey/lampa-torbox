@@ -8,14 +8,14 @@ const fs = (w) => Math.max(w / 84.17, 10.6);
 const rows = [
   // [W, H, rows top, card em]
   [1440, 900, 380, 0.68], // MacBook reference: 17.1 px, cards .68 em as before
-  [960, 540, 290, 0.5], // 1080p TV at DPR 2: rows sit lower for the hero, so the card gives up size (was 225 / .68)
+  [960, 540, 290, 0.5, true], // 1080p TV at DPR 2: rows sit lower for the hero, so the card gives up size (was 225 / .68)
   [1920, 1080, 451, 0.68],
   [1280, 720, 301, 0.68],
   [2560, 1440, 601, 0.68],
   [1280, 560, 228, 0.51] // short window: the row would not fit, cards shrink
 ];
-for (const [w, h, top, ck] of rows) {
-  const z = bbSize(h, fs(w));
+for (const [w, h, top, ck, tv] of rows) {
+  const z = bbSize(h, fs(w), tv);
   assert.strictEqual(z.rows, top, w + 'x' + h + ' rows');
   assert.strictEqual(z.ck, ck, w + 'x' + h + ' card em');
   // the row (5.5 fs + 26.4 card em + 1.35 fs) ends inside the window

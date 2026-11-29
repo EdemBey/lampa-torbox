@@ -336,17 +336,6 @@
 
   // Background canvases load with crossOrigin; a TMDB URL cached earlier by a plain <img> (card page) then fails CORS.
   // A fixed query param gives the canvas its own cache entry.
-  // Приставки на Android пишут в UA «Mobile», но экранного ввода у них нет: телефоны всегда дают maxTouchPoints > 0
-  function isTv() {
-    var ua = navigator.userAgent || '';
-    if (/AndroidTV|Android TV|BRAVIA|AFT[0-9A-Z]|SMART-TV|NetCast|HbbTV|TV\b/i.test(ua)) return true;
-    return navigator.maxTouchPoints === 0 && /Android/i.test(ua);
-  }
-
-  function tvClass() {
-    try { document.body.classList.toggle('lampa-theme--tv', isTv()); } catch (e) {}
-  }
-
   function bgUrl(url) {
     return typeof url === 'string' && /image\.tmdb\.org|imagetmdb/.test(url) && url.indexOf('lampa_bg') < 0 ? url + (url.indexOf('?') < 0 ? '?' : '&') + 'lampa_bg=1' : url;
   }
@@ -482,9 +471,22 @@
   // Sizes follow the window: Lampa sets body font-size (fs) from the window width, so offsets are in fs and only the rows' top and bottom use the height H.
   // Reference is a 1440x900 window (fs 17.1): rows start 2 fs above .46 H, a row is 5.5 fs of title + 26.4 card-em of card + 1.35 fs of padding, the cards are .68 em of fs.
   // The old fixed .6 em for H <= 700 (a 1080p TV reports 540 css px at DPR 2) made TV cards 12% smaller than on a Mac.
-  function bbSize(H, fs) {
+  // Приставки на Android пишут в UA «Mobile», но экранного ввода у них нет: телефоны всегда дают maxTouchPoints > 0
+  function isTv() {
+    var ua = navigator.userAgent || '';
+    if (/AndroidTV|Android TV|BRAVIA|AFT[0-9A-Z]|SMART-TV|NetCast|HbbTV|TV\b/i.test(ua)) return true;
+    return navigator.maxTouchPoints === 0 && /Android/i.test(ua);
+  }
+
+  function tvClass() {
+    try { document.body.classList.toggle('lampa-theme--tv', isTv()); } catch (e) {}
+  }
+
+  // tv передаётся явно из теста; в бою берётся из признака платформы
+  function bbSize(H, fs, tv) {
+    if (tv === undefined) tv = isTv();
     // На ТВ ряды стоят ниже: над ними остаётся больше места под фон-афишу (0.46 — слишком высоко поднимало карточки)
-    var bottom = Math.round(H * (isTv() ? 0.58 : 0.46)), rows = Math.round(bottom - 2 * fs);
+    var bottom = Math.round(H * (tv ? 0.58 : 0.46)), rows = Math.round(bottom - 2 * fs);
     // ck shrinks below .68 only when the row would not fit above .96 H (short or wide windows).
     // На ТВ ряд опущен, поэтому карточка ужимается: hero + ряд целиком в 1080p не помещаются.
     var ck = Math.max(0.45, Math.min(0.68, ((H * 0.96 - rows) / fs - 6.85) / 26.4));
