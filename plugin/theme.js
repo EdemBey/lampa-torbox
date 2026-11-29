@@ -289,6 +289,51 @@
     shadowSync();
   }
 
+  // Пресеты: один выбор вместо десятка переключателей. Любой ключ потом можно донастроить вручную —
+  // пресет только выставляет значения, отдельных сущностей в коде нет.
+  var PRESETS = {
+    full: {
+      name: 'Фулл',
+      descr: 'Всё включено: афиша, тени, размытие, маски, снег и гирлянда',
+      keys: {
+        'lampa_theme_billboard': 'true',
+        'lampa_theme_fx_shadow': 'true', 'lampa_theme_fx_blur': 'true', 'lampa_theme_fx_bg': 'true',
+        'lampa_theme_fx_radius': 'true', 'lampa_theme_fx_mask': 'true',
+        'snowfx_enabled': 'true', 'snowfx_settle': 'true', 'garlandfx_enabled': 'true'
+      }
+    },
+    medium: {
+      name: 'Медиум',
+      descr: 'Без афиши — ряды как на экране истории. Снег есть и стряхивается, тени и размытие остаются',
+      keys: {
+        'lampa_theme_billboard': 'false',
+        'lampa_theme_fx_shadow': 'true', 'lampa_theme_fx_blur': 'true', 'lampa_theme_fx_bg': 'true',
+        'lampa_theme_fx_radius': 'true', 'lampa_theme_fx_mask': 'true',
+        'snowfx_enabled': 'true', 'snowfx_settle': 'true', 'garlandfx_enabled': 'true'
+      }
+    },
+    light: {
+      name: 'Лайт',
+      descr: 'Без афиши и эффектов: ни теней, ни размытия, ни скруглений, ни масок. Снег без оседания, гирлянда выключена',
+      keys: {
+        'lampa_theme_billboard': 'false',
+        'lampa_theme_fx_shadow': 'false', 'lampa_theme_fx_blur': 'false', 'lampa_theme_fx_bg': 'false',
+        'lampa_theme_fx_radius': 'false', 'lampa_theme_fx_mask': 'false',
+        'snowfx_enabled': 'true', 'snowfx_settle': 'false', 'garlandfx_enabled': 'false'
+      }
+    }
+  };
+
+  function applyPreset(id) {
+    var preset = PRESETS[id];
+    if (!preset) return;
+    try {
+      for (var k in preset.keys) if (preset.keys.hasOwnProperty(k)) Lampa.Storage.set(k, preset.keys[k]);
+    } catch (e) {}
+    // снег и гирлянда читают настройки при запуске, поэтому нужен перезапуск страницы
+    try { location.reload(); } catch (e) {}
+  }
+
   function addSetting() {
     if (!window.Lampa || !Lampa.SettingsApi || Lampa.SettingsApi.getComponent('lampa_theme')) return;
     Lampa.SettingsApi.addComponent({
@@ -301,6 +346,12 @@
       param: { name: KEY, type: 'trigger', default: true },
       field: { name: 'Включить тему', description: 'Редизайн интерфейса, быстрая смена фона, полноэкранное описание' },
       onChange: apply
+    });
+    Lampa.SettingsApi.addParam({
+      component: 'lampa_theme',
+      param: { name: 'lampa_theme_preset', type: 'select', default: 'full', values: { full: 'Фулл', medium: 'Медиум', light: 'Лайт' } },
+      field: { name: 'Пресет оформления', description: 'Фулл — всё включено. Медиум — без афиши, снег есть. Лайт — без эффектов, снег без оседания' },
+      onChange: applyPreset
     });
     Lampa.SettingsApi.addParam({
       component: 'lampa_theme',
@@ -319,6 +370,23 @@
       param: { name: BAKE_KEY, type: 'trigger', default: true },
       field: { name: 'Оптимизация отрисовки', description: 'Яркость и затемнение фона запекаются в картинку: плавнее прокрутка на слабых ТВ-приставках' },
       onChange: apply
+    });
+    // Снег и гирлянда живут в своих плагинах, здесь только их ключи: если плагина нет, запись в storage
+    // ничего не ломает, ошибки не будет
+    Lampa.SettingsApi.addParam({ component: 'lampa_theme', param: { name: 'lampa_theme_extra_title', type: 'title' }, field: { name: 'Снег и гирлянда' } });
+    [
+      ['snowfx_enabled', 'Снег', 'Идёт на главной и в карточке, стряхивается на телефоне'],
+      ['snowfx_settle', 'Снег оседает', 'Снежинки копятся на шапке карточек: на слабом ТВ лучше выключить'],
+      ['garlandfx_enabled', 'Гирлянда', 'Полоса лампочек в шапке']
+    ].forEach(function (item) {
+      try {
+        Lampa.SettingsApi.addParam({
+          component: 'lampa_theme',
+          param: { name: item[0], type: 'trigger', default: true },
+          field: { name: item[1], description: item[2] },
+          onChange: function () { try { location.reload(); } catch (e) {} }
+        });
+      } catch (e) {}
     });
     Lampa.SettingsApi.addParam({ component: 'lampa_theme', param: { name: 'lampa_theme_fx_title', type: 'title' }, field: { name: 'Эффекты оформления' } });
     FX.forEach(function (g) {
