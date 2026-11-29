@@ -478,7 +478,8 @@
   function bbSize(H, fs, tv) {
     if (tv === undefined) tv = isTv();
     // На ТВ ряды стоят ниже: над ними остаётся больше места под фон-афишу (0.46 — слишком высоко поднимало карточки)
-    var bottom = Math.round(H * (tv ? 0.58 : 0.46)), rows = Math.round(bottom - 2 * fs);
+    // 51% — предел при полном размере карточки: ряд 283 px из 540, выше поднимать нельзя, иначе подписи уходят за край
+    var bottom = Math.round(H * (tv ? 0.51 : 0.46)), rows = Math.round(bottom - 2 * fs);
     // ck shrinks below .68 only when the row would not fit above .96 H (short or wide windows).
     // Размер считается от прежней границы рядов: опускание ряда карточку не уменьшает, ряд просто доходит до низа
     var sizeRows = Math.round(H * 0.46 - 2 * fs);
