@@ -486,9 +486,9 @@
     // На ТВ ряды стоят ниже: над ними остаётся больше места под фон-афишу (0.46 — слишком высоко поднимало карточки)
     var bottom = Math.round(H * (isTv() ? 0.58 : 0.46)), rows = Math.round(bottom - 2 * fs);
     // ck shrinks below .68 only when the row would not fit above .96 H (short or wide windows)
-    // На ТВ карточка при том же числе в ряду слишком высокая: на 1080p постер занимает треть экрана
-    var maxCk = isTv() ? 0.6 : 0.68;
-    var ck = Math.max(0.45, Math.min(maxCk, ((H * 0.96 - rows) / fs - 6.85) / 26.4));
+    // Размер карточки считается от прежней границы рядов: опускание ряда не должно её уменьшать
+    var sizeRows = Math.round(H * 0.46 - 2 * fs);
+    var ck = Math.max(0.45, Math.min(0.68, ((H * 0.96 - sizeRows) / fs - 6.85) / 26.4));
     return { bottom: bottom, rows: rows, ck: Math.round(ck * 100) / 100, gap: Math.round(2 * fs), tail: Math.round(2.4 * fs), lift: Math.round(0.7 * fs), fade: [Math.round(2.1 * fs), Math.round(3.3 * fs), Math.round(1.4 * fs)] };
   }
   // cards to have in a row: the window width over the card width (13.8 card-em, measured), rounded up (the one peeking in at the edge is already counted)
