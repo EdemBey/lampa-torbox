@@ -625,7 +625,8 @@
     var COLORS = ['#ff3b30', '#ffcc00', '#34c759', '#0a84ff', '#bf5af2', '#ff9f0a', '#64d2ff'];
 
     function dprCap() {
-      if (TIZEN || TV) return 1.25;
+      // ТВ: 1× — полоса шириной 1920 в двойной плотности это 3840×260, и она блитится каждый кадр
+      if (TIZEN || TV) return 1;
       if (MOBILE) return 1.75;
       return 2.0;
     }
@@ -926,7 +927,8 @@ function drawBulb(b, w, now) {
         return;
       }
 
-      var own = (Q === 'low' && (TV || TIZEN || MOBILE)) ? 42 : 16;
+      // ТВ: своих 16 мс он всё равно не держит — 30 кадров вместо попыток 60
+      var own = (TV || TIZEN) ? 33 : ((Q === 'low' && MOBILE) ? 42 : 16);
       var sd = window.__snowfx_drawn;
       var draw = true;
       if (snowActive(ts, sd)) draw = shouldDrawFrame(ts, sd, window.__snowfx_interval);
