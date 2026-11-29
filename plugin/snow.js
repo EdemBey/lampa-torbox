@@ -52,7 +52,10 @@
   // ТВ (Android TV, а также webOS/LG: у них в UA тоже TV) раньше попадало в ветку «android» — 50 кадров и dpr 2.
   function isTv() {
     try { if (window.Lampa && Lampa.Platform && Lampa.Platform.is && Lampa.Platform.is('tv')) return true; } catch (e) {}
-    return /AndroidTV|Android TV|BRAVIA|AFT[0-9A-Z]|SMART-TV|NetCast|HbbTV|TV\b/i.test(navigator.userAgent || '');
+    var ua = navigator.userAgent || '';
+    if (/AndroidTV|Android TV|BRAVIA|AFT[0-9A-Z]|SMART-TV|NetCast|HbbTV|TV\b/i.test(ua)) return true;
+    // Приставки на Android пишут в UA «Mobile», но экранного ввода у них нет: телефоны всегда дают maxTouchPoints > 0
+    return navigator.maxTouchPoints === 0 && /Android/i.test(ua);
   }
 
   function isMobileUA() {

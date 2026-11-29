@@ -46,7 +46,9 @@
   }
 
   function isTvDevice() {
-    return /SMART-TV|Tizen|Web0S|NetCast|HbbTV|AndroidTV|BRAVIA|AFT|TV/i.test(UA());
+    if (/SMART-TV|Tizen|Web0S|NetCast|HbbTV|AndroidTV|BRAVIA|AFT|TV/i.test(UA())) return true;
+    // Приставки на Android пишут в UA «Mobile», но экранного ввода у них нет: телефоны всегда дают maxTouchPoints > 0
+    return navigator.maxTouchPoints === 0 && /Android/i.test(UA());
   }
 
   function isMobileDevice() {
