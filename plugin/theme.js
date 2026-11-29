@@ -22,12 +22,6 @@
     { deg: 0, stops: [[0, 0.75], [25, 0.55], [45, 0.3], [62, 0]] },
     { deg: 180, stops: [[0, 0.5], [14, 0]] }
   ] };
-  // Виньетка афиши: те же два слоя, что в CSS .lampa-bb-shade. Запекается в фон, чтобы не держать лишний
-  // полноэкранный слой над прокруткой — на ТВ каждый такой слой стоит ~3 мс на кадр.
-  var BB_GRAD = [
-    { deg: 90, stops: [[0, 0.92], [38, 0.7], [78, 0]] },
-    { deg: 0, stops: [[0, 0.55], [25, 0], [38, 0], [62, 0.88], [100, 0.95]] }
-  ];
   // not applied until the first bake: an empty canvas must keep the CSS gradients over the plain background colour
   var TV_CSS = '\nbody.lampa-theme--tv .scroll--horizontal{padding-bottom:.4em}' +
     '\nbody.lampa-theme--tv .items-line{padding-bottom:.4em}' +
@@ -46,9 +40,7 @@
 
   // The gradients go in screen coordinates (vw x vh); the transform maps them onto a canvas of cw x ch that CSS stretches over the screen
   function bakeGrad(ctx, cw, ch, vw, vh) {
-    // Виньетка афиши и виньетка страницы затемняют одно и то же место: при афише берём только её
-    var bbOn = document.body && document.body.classList.contains('lampa-theme--billboard');
-    var L = bbOn ? BB_GRAD : BG_GRAD.layers, i, j, p, g;
+    var L = BG_GRAD.layers, i, j, p, g;
     ctx.save();
     ctx.setTransform(cw / vw, 0, 0, ch / vh, 0, 0);
     ctx.globalAlpha = 1;
@@ -488,8 +480,9 @@
     // На ТВ ряды стоят ниже: над ними остаётся больше места под фон-афишу (0.46 — слишком высоко поднимало карточки)
     var bottom = Math.round(H * (tv ? 0.58 : 0.46)), rows = Math.round(bottom - 2 * fs);
     // ck shrinks below .68 only when the row would not fit above .96 H (short or wide windows).
-    // На ТВ ряд опущен, поэтому карточка ужимается: hero + ряд целиком в 1080p не помещаются.
-    var ck = Math.max(0.45, Math.min(0.68, ((H * 0.96 - rows) / fs - 6.85) / 26.4));
+    // Размер считается от прежней границы рядов: опускание ряда карточку не уменьшает, ряд просто доходит до низа
+    var sizeRows = Math.round(H * 0.46 - 2 * fs);
+    var ck = Math.max(0.45, Math.min(0.68, ((H * 0.96 - sizeRows) / fs - 6.85) / 26.4));
     return { bottom: bottom, rows: rows, ck: Math.round(ck * 100) / 100, gap: Math.round(2 * fs), tail: Math.round(2.4 * fs), lift: Math.round(0.7 * fs), fade: [Math.round(2.1 * fs), Math.round(3.3 * fs), Math.round(1.4 * fs)] };
   }
   // cards to have in a row: the window width over the card width (13.8 card-em, measured), rounded up (the one peeking in at the edge is already counted)
