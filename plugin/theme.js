@@ -22,9 +22,17 @@
     { deg: 0, stops: [[0, 0.75], [25, 0.55], [45, 0.3], [62, 0]] },
     { deg: 180, stops: [[0, 0.5], [14, 0]] }
   ] };
+  // Виньетка афиши: те же два слоя, что в CSS .lampa-bb-shade. Запекается в фон, чтобы не держать лишний
+  // полноэкранный слой над прокруткой — на ТВ каждый такой слой стоит ~3 мс на кадр.
+  var BB_GRAD = [
+    { deg: 90, stops: [[0, 0.92], [38, 0.7], [78, 0]] },
+    { deg: 0, stops: [[0, 0.55], [25, 0], [38, 0], [62, 0.88], [100, 0.95]] }
+  ];
   // not applied until the first bake: an empty canvas must keep the CSS gradients over the plain background colour
   var BAKE_CSS = '\nbody.lampa-theme--fast .background__one,body.lampa-theme--fast .background__two,body.lampa-theme--fast .background__fade{-webkit-filter:none;filter:none}' +
-    '\nbody.lampa-theme--fast.lampa-theme--baked .background:after{display:none}\n';
+    '\nbody.lampa-theme--fast.lampa-theme--baked .background:after{display:none}' +
+    // виньетка афиши уже в запечённом фоне: её собственный слой над прокруткой больше не нужен
+    '\nbody.lampa-theme--baked.lampa-theme--billboard .lampa-bb-shade{background:none!important}\n';
   var bake = { on: false, hooked: false, broken: false, busy: false, tmp: null };
 
   // CSS gradient line (start and end points) of a w x h box for an angle in degrees, clockwise from up
@@ -35,7 +43,8 @@
 
   // The gradients go in screen coordinates (vw x vh); the transform maps them onto a canvas of cw x ch that CSS stretches over the screen
   function bakeGrad(ctx, cw, ch, vw, vh) {
-    var L = BG_GRAD.layers, i, j, p, g;
+    var bbOn = document.body && document.body.classList.contains('lampa-theme--billboard');
+    var L = bbOn ? BG_GRAD.layers.concat(BB_GRAD) : BG_GRAD.layers, i, j, p, g;
     ctx.save();
     ctx.setTransform(cw / vw, 0, 0, ch / vh, 0, 0);
     ctx.globalAlpha = 1;
@@ -527,6 +536,8 @@
       bb.last = null;
       if (on) bbCaches(true);
       document.body.classList.toggle('lampa-theme--billboard', on);
+      // виньетка афиши лежит в запечённом фоне: перезапекаем, чтобы она появилась или исчезла
+      try { if (bake.on) Lampa.Background.update(); } catch (e) {}
       if (on) bbBuild();
       shadowSync(); // card em changes with the class
       if (on) bbFillAll();
