@@ -8,7 +8,7 @@ const fs = (w) => Math.max(w / 84.17, 10.6);
 const rows = [
   // [W, H, rows top, card em]
   [1440, 900, 380, 0.68], // MacBook reference: 17.1 px, cards .68 em as before
-  [960, 540, 225, 0.68], // 1080p TV at DPR 2: used to get .6 em
+  [960, 540, 290, 0.5], // 1080p TV at DPR 2: rows sit lower for the hero, so the card gives up size (was 225 / .68)
   [1920, 1080, 451, 0.68],
   [1280, 720, 301, 0.68],
   [2560, 1440, 601, 0.68],
