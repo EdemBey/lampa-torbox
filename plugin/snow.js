@@ -379,7 +379,7 @@ function isElVisible(el) {
     var tv = isTv();
 
     // На Android TV снег шёл на 50 кадрах и dpr 2 — полноэкранный альфа-canvas не тянула приставка.
-    var fps = tizen ? 22 : (tv ? 30 : (android ? 50 : 60));
+    var fps = tizen ? 22 : (tv ? 24 : (android ? 50 : 60));
 
     // На Tizen при выборе "Снежинки/Смешанные" уменьшаем нагрузку
     if (tizen && (flake_style === 2 || flake_style === 3)) {

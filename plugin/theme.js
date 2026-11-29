@@ -43,8 +43,9 @@
 
   // The gradients go in screen coordinates (vw x vh); the transform maps them onto a canvas of cw x ch that CSS stretches over the screen
   function bakeGrad(ctx, cw, ch, vw, vh) {
+    // Виньетка афиши и виньетка страницы затемняют одно и то же место: при афише берём только её
     var bbOn = document.body && document.body.classList.contains('lampa-theme--billboard');
-    var L = bbOn ? BG_GRAD.layers.concat(BB_GRAD) : BG_GRAD.layers, i, j, p, g;
+    var L = bbOn ? BB_GRAD : BG_GRAD.layers, i, j, p, g;
     ctx.save();
     ctx.setTransform(cw / vw, 0, 0, ch / vh, 0, 0);
     ctx.globalAlpha = 1;
