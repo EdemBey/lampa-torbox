@@ -49,6 +49,12 @@
     return /Android/i.test(navigator.userAgent || '');
   }
 
+  // ТВ (Android TV, а также webOS/LG: у них в UA тоже TV) раньше попадало в ветку «android» — 50 кадров и dpr 2.
+  function isTv() {
+    try { if (window.Lampa && Lampa.Platform && Lampa.Platform.is && Lampa.Platform.is('tv')) return true; } catch (e) {}
+    return /AndroidTV|Android TV|BRAVIA|AFT[0-9A-Z]|SMART-TV|NetCast|HbbTV|TV\b/i.test(navigator.userAgent || '');
+  }
+
   function isMobileUA() {
     var ua = navigator.userAgent || '';
     return /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
@@ -367,7 +373,10 @@ function isElVisible(el) {
     var platform = tizen ? 'tizen' : (android ? 'android' : (desktop ? 'desktop' : 'other'));
     var flakesCount = getTargetByDensity(density, platform);
 
-    var fps = tizen ? 22 : (android ? 50 : 60);
+    var tv = isTv();
+
+    // На Android TV снег шёл на 50 кадрах и dpr 2 — полноэкранный альфа-canvas не тянула приставка.
+    var fps = tizen ? 22 : (tv ? 30 : (android ? 50 : 60));
 
     // На Tizen при выборе "Снежинки/Смешанные" уменьшаем нагрузку
     if (tizen && (flake_style === 2 || flake_style === 3)) {
@@ -404,6 +413,7 @@ function isElVisible(el) {
 
     return {
       tizen: tizen,
+      tv: tv,
       flakes: flakesCount,
       fps: fps,
       settle: settle,
@@ -453,6 +463,7 @@ function isElVisible(el) {
 
   // applied cfg
   var cfg_tizen = false;
+  var cfg_tv = false;
   var cfg_fps = 30;
   var cfg_flakes = 80;
   var cfg_settle = 0;
@@ -670,7 +681,7 @@ function resetAccumulationHard(reason) {
   function resize() {
     if (!fallCanvas || !fallCtx || !accCanvas || !accCtx) return;
 
-    dpr = cfg_tizen ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+    dpr = (cfg_tizen || cfg_tv) ? 1 : Math.min(window.devicePixelRatio || 1, 2);
 
     W = Math.max(1, window.innerWidth || 1);
     H = Math.max(1, window.innerHeight || 1);
@@ -907,8 +918,8 @@ function resetAccumulationHard(reason) {
     var c = document.createElement('canvas');
     c.className = 'snowfx_pile';
     c.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:' + ph + 'px;pointer-events:none;z-index:3;';
-    var dpr2 = (window.devicePixelRatio || 1);
-    if (dpr2 > 2) dpr2 = 2;
+    // Общий dpr, а не devicePixelRatio: на ТВ он урезан до 1, иначе канвас оседания остаётся 2×
+    var dpr2 = dpr;
     c.width = (w * dpr2) | 0;
     c.height = (ph * dpr2) | 0;
     var ctx = c.getContext('2d');
@@ -1044,7 +1055,7 @@ function resetAccumulationHard(reason) {
     var at = Date.now(), fast = at - lastDropAt < FAST_MS && flag(KEY_FAST_LITE, !isDesktop());
     lastDropAt = at;
     var n = fallLayers > 24 ? 1 : Math.min(6, p.dots.length);
-    var dp = Math.min(window.devicePixelRatio || 1, 2);
+    var dp = dpr;
     // above the neighbours while the snow falls, or a layer drifting sideways goes under the next poster
     var card = cardOf(p.el);
     // Fast scroll: the cap's own canvas is what falls. A copy drawn into a new canvas reaches the screen late on a busy TV,
@@ -2168,6 +2179,7 @@ function resetAccumulationHard(reason) {
     var cfg = computeConfig();
 
     cfg_tizen = !!cfg.tizen;
+    cfg_tv = !!cfg.tv;
     cfg_fps = cfg.fps;
     if (!window.__snowfx_drawn) window.__snowfx_interval = 1000 / cfg_fps;
     cfg_flakes = cfg.flakes;
