@@ -562,7 +562,7 @@
 
   // @module theme-bbsize
   // Sizes follow the window: Lampa sets body font-size (fs) from the window width, so offsets are in fs and only the rows' top and bottom use the height H.
-  // Reference is a 1440x900 window (fs 17.1): rows start 2 fs above .46 H, a row is 5.5 fs of title + 26.4 card-em of card + 1.35 fs of padding, the cards are .68 em of fs.
+  // Reference is a 1440x900 window (fs 17.1): a row is 5.5 fs of title + 26.4 card-em of card + 1.35 fs of padding, the cards are .68 em of fs.
   // The old fixed .6 em for H <= 700 (a 1080p TV reports 540 css px at DPR 2) made TV cards 12% smaller than on a Mac.
   // Приставки на Android пишут в UA «Mobile», но экранного ввода у них нет: телефоны всегда дают maxTouchPoints > 0
   function isTv() {
@@ -575,17 +575,15 @@
     try { document.body.classList.toggle('lampa-theme--tv', isTv()); } catch (e) {}
   }
 
-  // tv передаётся явно из теста; в бою берётся из признака платформы
-  function bbSize(H, fs, tv) {
-    if (tv === undefined) tv = isTv();
-    // На ТВ ряды стоят ниже: над ними остаётся больше места под фон-афишу (0.46 — слишком высоко поднимало карточки)
-    // 51% — предел при полном размере карточки: ряд 283 px из 540, выше поднимать нельзя, иначе подписи уходят за край
-    var bottom = Math.round(H * (tv ? 0.51 : 0.46)), rows = Math.round(bottom - 2 * fs);
-    // ck shrinks below .68 only when the row would not fit above .96 H (short or wide windows).
-    // Размер считается от прежней границы рядов: опускание ряда карточку не уменьшает, ряд просто доходит до низа
+  function bbSize(H, fs) {
+    // ck shrinks below .68 only when the row would not fit above .96 H counted from the old .46 H line (short or wide windows).
     var sizeRows = Math.round(H * 0.46 - 2 * fs);
     var ck = Math.max(0.45, Math.min(0.68, ((H * 0.96 - sizeRows) / fs - 6.85) / 26.4));
-    return { bottom: bottom, rows: rows, ck: Math.round(ck * 100) / 100, gap: Math.round(2 * fs), tail: Math.round(2.4 * fs), lift: Math.round(0.7 * fs), fade: [Math.round(2.1 * fs), Math.round(3.3 * fs), Math.round(1.4 * fs)] };
+    ck = Math.round(ck * 100) / 100;
+    // Ряд стоит вплотную к низу окна на любом экране: на высоких (16:10 и выше) под ним больше не остаётся пустой полосы,
+    // всё лишнее место уходит фону-афише. На ТВ 960x540 это прежний предел 51%.
+    var rows = Math.max(sizeRows, Math.round(H - fs * (6.85 + 26.4 * ck))), bottom = Math.round(rows + 2 * fs);
+    return { bottom: bottom, rows: rows, ck: ck, gap: Math.round(2 * fs), tail: Math.round(2.4 * fs), lift: Math.round(0.7 * fs), fade: [Math.round(2.1 * fs), Math.round(3.3 * fs), Math.round(1.4 * fs)] };
   }
   // cards to have in a row: the window width over the card width (13.8 card-em, measured), rounded up (the one peeking in at the edge is already counted)
   function bbCount(W, em) { return em > 0 && W > 0 ? Math.min(20, Math.ceil(W / (13.8 * em))) : 0; }
