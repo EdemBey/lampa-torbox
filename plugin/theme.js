@@ -179,7 +179,7 @@
   }
 
   function shadowSync() {
-    var body = document.body, on = !!body && body.classList.contains('lampa-theme--fast') && !fxOff('shadow'), sq = fxOff('radius'), c, em, st;
+    var body = document.body, on = !!body && body.classList.contains('lampa-theme--fast') && !fxOff('shadow') && qGet('lampa_theme_q_shadow', 'fast') !== 'full', sq = fxOff('radius'), c, em, st;
     if (on) {
       c = document.querySelector('.card') || body;
       em = parseFloat(window.getComputedStyle(c).fontSize) || 16;
@@ -232,6 +232,15 @@
       ['body@.lampa-theme--billboard .activity--active .activity__body>div>.scroll', 'mask-image:none;-webkit-mask-image:none']
     ] }
   ];
+
+  // Quality selects of the theme settings: a plain storage string, default = the optimized look
+  function qGet(key, def) {
+    var v = def;
+    try { v = String(Lampa.Storage.get(key, def)) || def; } catch (e) {}
+    return v;
+  }
+  // background at «Максимум» (lampa_theme_fast = 'false'): live CSS instead of baking, TMDB picture in original size
+  function bgMax() { return qGet(BAKE_KEY, 'true') === 'false'; }
 
   function fxOff(id) {
     var v = 'true';
@@ -312,6 +321,18 @@
         'snowfx_enabled': 'true', 'snowfx_settle': 'true', 'garlandfx_enabled': 'true'
       }
     },
+    ultra: {
+      name: 'Ультра',
+      descr: 'Всё на максимум: живые тени и фон без оптимизаций, фон в оригинальном разрешении, густой снег на 60 кадрах, гирлянда со свечением',
+      keys: {
+        'lampa_theme_billboard': 'true',
+        'lampa_theme_fx_shadow': 'true', 'lampa_theme_fx_blur': 'true', 'lampa_theme_fx_bg': 'true',
+        'lampa_theme_fx_radius': 'true', 'lampa_theme_fx_mask': 'true',
+        'snowfx_enabled': 'true', 'snowfx_settle': 'true', 'garlandfx_enabled': 'true',
+        'lampa_theme_q_shadow': 'full', 'lampa_theme_fast': 'false', 'snowfx_quality': 'max',
+        'garlandfx_quality': '3', 'garlandfx_mode': '2'
+      }
+    },
     light: {
       name: 'Лайт',
       descr: 'Без афиши и эффектов: ни теней, ни размытия, ни скруглений, ни масок. Снег без оседания, гирлянда выключена',
@@ -324,10 +345,14 @@
     }
   };
 
+  // качество, которое ставят все пресеты, кроме Ультра (Ультра перекрывает своими ключами)
+  var Q_DEFAULT = { 'lampa_theme_q_shadow': 'fast', 'lampa_theme_fast': 'true', 'snowfx_quality': 'auto', 'garlandfx_quality': '0', 'garlandfx_mode': '0' };
+
   function applyPreset(id) {
     var preset = PRESETS[id];
     if (!preset) return;
     try {
+      for (var q in Q_DEFAULT) if (Q_DEFAULT.hasOwnProperty(q)) Lampa.Storage.set(q, Q_DEFAULT[q]);
       for (var k in preset.keys) if (preset.keys.hasOwnProperty(k)) Lampa.Storage.set(k, preset.keys[k]);
     } catch (e) {}
     // снег и гирлянда читают настройки при запуске, поэтому нужен перезапуск страницы
@@ -349,8 +374,8 @@
     });
     Lampa.SettingsApi.addParam({
       component: 'lampa_theme',
-      param: { name: 'lampa_theme_preset', type: 'select', default: 'full', values: { full: 'Фулл', medium: 'Медиум', light: 'Лайт' } },
-      field: { name: 'Пресет оформления', description: 'Фулл — всё включено. Медиум — без афиши, снег есть. Лайт — без эффектов, снег без оседания' },
+      param: { name: 'lampa_theme_preset', type: 'select', default: 'full', values: { ultra: 'Ультра', full: 'Фулл', medium: 'Медиум', light: 'Лайт' } },
+      field: { name: 'Пресет оформления', description: 'Ультра — всё на максимум. Фулл — всё включено. Медиум — без афиши, снег есть. Лайт — без эффектов, снег без оседания' },
       onChange: applyPreset
     });
     Lampa.SettingsApi.addParam({
@@ -365,11 +390,17 @@
       field: { name: 'Афиша на главной', description: 'Описание и рейтинги выбранной карточки над рядами' },
       onChange: apply
     });
-    Lampa.SettingsApi.addParam({
-      component: 'lampa_theme',
-      param: { name: BAKE_KEY, type: 'trigger', default: true },
-      field: { name: 'Оптимизация отрисовки', description: 'Яркость и затемнение фона запекаются в картинку: плавнее прокрутка на слабых ТВ-приставках' },
-      onChange: apply
+    // Качество: «Оптимизированное» — то, что было (быстро на ТВ), «Максимум» — без оптимизаций
+    function reload() { try { location.reload(); } catch (e) {} }
+    Lampa.SettingsApi.addParam({ component: 'lampa_theme', param: { name: 'lampa_theme_q_title', type: 'title' }, field: { name: 'Качество' } });
+    [
+      // BAKE_KEY был переключателем «Оптимизация отрисовки»: 'true'/'false' совпадают со старыми значениями
+      [BAKE_KEY, 'true', { 'true': 'Оптимизированное', 'false': 'Максимум' }, 'Качество фона', 'Максимум: яркость и затемнение считаются вживую, картинка в оригинальном разрешении', apply],
+      ['lampa_theme_q_shadow', 'fast', { fast: 'Оптимизированное', full: 'Максимум' }, 'Качество теней', 'Максимум: настоящие тени с плавным ростом при фокусе', apply],
+      ['snowfx_quality', 'auto', { auto: 'Авто', max: 'Максимум' }, 'Качество снега', 'Максимум: 60 кадров, полное разрешение и густой снег даже на ТВ', reload],
+      ['garlandfx_quality', '0', { 0: 'Авто', 1: 'Низкое', 2: 'Среднее', 3: 'Высокое' }, 'Качество гирлянды', 'Сила свечения лампочек', null]
+    ].forEach(function (q) {
+      Lampa.SettingsApi.addParam({ component: 'lampa_theme', param: { name: q[0], type: 'select', default: q[1], values: q[2] }, field: { name: q[3], description: q[4] }, onChange: q[5] || undefined });
     });
     // Снег и гирлянда живут в своих плагинах, здесь только их ключи: если плагина нет, запись в storage
     // ничего не ломает, ошибки не будет
@@ -396,8 +427,10 @@
 
   // Background canvases load with crossOrigin; a TMDB URL cached earlier by a plain <img> (card page) then fails CORS.
   // A fixed query param gives the canvas its own cache entry.
-  function bgUrl(url) {
-    return typeof url === 'string' && /image\.tmdb\.org|imagetmdb/.test(url) && url.indexOf('lampa_bg') < 0 ? url + (url.indexOf('?') < 0 ? '?' : '&') + 'lampa_bg=1' : url;
+  function bgUrl(url, orig) {
+    if (typeof url !== 'string' || !/image\.tmdb\.org|imagetmdb/.test(url)) return url;
+    if (orig) url = url.replace(/\/t\/p\/w\d+\//, '/t/p/original/');
+    return url.indexOf('lampa_bg') < 0 ? url + (url.indexOf('?') < 0 ? '?' : '&') + 'lampa_bg=1' : url;
   }
 
   // shortcut: Background.change() debounces with a hardcoded setTimeout(…, 1000); we debounce ourselves, preload, then let it run with 0. Revisit if Lampa changes change().
@@ -425,7 +458,7 @@
       try { return origChange.call(B, url); } finally { window.setTimeout = st; }
     }
     B.change = function (url) {
-      url = bgUrl(url);
+      url = bgUrl(url, isOn() && bgMax());
       if (!isOn() || !url || !Lampa.Storage.field('background') || Lampa.Storage.field('light_version')) {
         latest = '';
         clearTimeout(timer);
@@ -440,7 +473,7 @@
         img.src = url;
       }, focusWait(150));
     };
-    if (origImm) B.immediately = function (url) { latest = ''; clearTimeout(timer); return origImm.call(B, bgUrl(url)); };
+    if (origImm) B.immediately = function (url) { latest = ''; clearTimeout(timer); return origImm.call(B, bgUrl(url, isOn() && bgMax())); };
   }
 
   function openDescr() {
@@ -772,6 +805,7 @@
   }
 
   function bbInit() {
+    if (!isOn() || !document.body) return;
     if (bb.root) return;
     var n = BB_NAMES[Lampa.Storage.get('language', 'ru') === 'ru' ? 'ru' : 'en'].split('|');
     for (var i = 0; i < BB_IDS.length; i++) bb.genres[BB_IDS[i]] = n[i];
@@ -794,6 +828,21 @@
     if (Lampa.Listener) Lampa.Listener.follow('resize_end', shadowSync);
   }
 
+  // Папка в настройках не должна зависеть от события готовности Lampa: при поздней вставке скрипта
+  // (приложение вставляет тему после загрузки страницы) ready() может не выполниться ни разу,
+  // и тогда тему не включить обратно. Поэтому addSetting() добивается своим опросом.
+  var settingN = 0, settingT;
+  function addSettingSoon() {
+    if (window.Lampa && Lampa.SettingsApi) { addSetting(); return; }
+    if (settingT || ++settingN > 240) return;
+    settingT = setInterval(function () {
+      if (window.Lampa && Lampa.SettingsApi) {
+        clearInterval(settingT); settingT = null;
+        addSetting();
+      } else if (++settingN > 240) { clearInterval(settingT); settingT = null; }
+    }, 250);
+  }
+
   function ready() {
     watchFocusPace();
     patchBackground();
@@ -814,6 +863,7 @@
   }
 
   apply();
+  addSettingSoon();
 
   if (window.Lampa) {
     if (window.appready) ready();

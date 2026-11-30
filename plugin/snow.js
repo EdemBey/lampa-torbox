@@ -387,6 +387,14 @@ function isElVisible(el) {
       flakesCount = Math.min(flakesCount, 28);
     }
 
+    // «Максимум» из настроек темы оформления: без потолков для ТВ — 60 кадров, полное разрешение, густой снег.
+    // shortcut: Tizen не трогаем — там оседание и вид снега выключены всей веткой cfg_tizen; снять, если понадобится ультра на Tizen.
+    if (!tizen && String(storageGet('snowfx_quality', 'auto')) === 'max') {
+      tv = false;
+      fps = 60;
+      flakesCount = Math.max(flakesCount, getTargetByDensity(3, 'desktop'));
+    }
+
     // Снег в карточке (детали)
     var inCardDefault = 1;
     var in_card = flag(KEY_IN_CARD, inCardDefault) ? 1 : 0;

@@ -16,4 +16,6 @@ assert.strictEqual(bgUrl('https://imagetmdb.com/t/p/w1280/a.jpg'), 'https://imag
 assert.strictEqual(bgUrl('https://example.com/a.jpg'), 'https://example.com/a.jpg');
 assert.strictEqual(bgUrl(undefined), undefined);
 assert.strictEqual(bgUrl(''), '');
+assert.strictEqual(bgUrl('https://image.tmdb.org/t/p/w200/a.jpg', true), tmdb + '?lampa_bg=1');
+assert.strictEqual(bgUrl('https://example.com/w200/a.jpg', true), 'https://example.com/w200/a.jpg');
 console.log('theme-bgurl: ok');
