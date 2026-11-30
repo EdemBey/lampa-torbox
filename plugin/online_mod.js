@@ -1382,6 +1382,8 @@
       },
       // the list row of the pinned episode (rows: the item menu's entries, {item, element})
       pinRow: function pinRow(pin, rows) {
+        // a film (no pin): its first row
+        if (!pin) return rows && rows[0] ? rows[0].item : null;
         var raw = null;
         for (var i = 0; i < (rows || []).length; i++) {
           var el = rows[i].element || {};
@@ -21159,6 +21161,9 @@
         online_mod_variants_error: { ru: 'Ошибка', en: 'Error' },
         online_mod_variants_none: { ru: 'Нет серии', en: 'No episode' },
         online_mod_variants_none_sub: { ru: 'У источника нет этой серии', en: 'The source has no such episode' },
+        online_mod_variants_failed_film: { ru: 'Не нашли фильм', en: 'Film not found' },
+        online_mod_variants_none_film: { ru: 'Нет фильма', en: 'No film' },
+        online_mod_variants_none_sub_film: { ru: 'У источника нет этого фильма', en: 'The source has no such film' },
         online_mod_variants_pick: { ru: 'Выбрать тайтл', en: 'Pick the title' },
         online_mod_variants_best: { ru: 'лучшее', en: 'best' },
         online_mod_variants_unproven: { ru: 'номер не подтверждён:', en: 'number not confirmed:' },
@@ -21949,6 +21954,8 @@
       var slow = false;
       var cut = false;
       var finished = false;
+      // a film has no season filter: its voices (or the first draw's rows) are the answer
+      var film = !(card.original_name || card.number_of_seasons);
       var noop = function noop() {};
       var probe;
       var obj = { movie: card, balancer: balancer, search: card.title, search_one: card.title, search_two: card.original_title, page: 1 };
@@ -21962,7 +21969,7 @@
         // a list placed before Lampa split a single TMDB season keeps TMDB's numbers, an anime's before the other
         // sources' season lists came (watch.alt) is not placed yet: neither is kept
         // a list with a row still waiting for arm's answer (a Kodik part YummyAnime does not list) is not kept either
-        var unsure = Lampa.Utils.countSeasons && Lampa.Utils.countSeasons(card) === 1 && !watch.splitOf(card) || altLate || rows.some(function (r) {
+        var unsure = !film && Lampa.Utils.countSeasons && Lampa.Utils.countSeasons(card) === 1 && !watch.splitOf(card) || altLate || rows.some(function (r) {
           return watch.waiting(r.element);
         });
         if ((status === 'ok' || status === 'none') && !unsure) {
@@ -22124,7 +22131,7 @@
         finish('choose', { similars: held });
       };
       probe.filter = function (items) {
-        if (items && items.season) labels = items;
+        if (items && (items.season || film && items.voice)) labels = items;
       };
       probe.watchView = function (element, hash, items) {
         watch.hashOf(card, balancer, element, items, labels && labels.season ? labels.season.length : 0);
@@ -22136,6 +22143,17 @@
         if (step) return stepDone(true);
         // a redraw nobody asked for
         if (seasons) return;
+        if (film && !(labels && labels.season && labels.season.length)) {
+          seasons = [];
+          current = 0;
+          names = (labels && labels.voice || []).slice();
+          voices = names.map(function (n, i) {
+            return i;
+          });
+          // a source without a voice list lists the film's voices as its rows: each row is a voice by its title
+          if (!names.length) for (var j = 0; j < batch.length; j++) rows.push({ season: current, voice: batch[j].title || '', element: batch[j] });
+          return setTimeout(next, 0);
+        }
         // shortcut: a source that lists a series without a season filter shows nothing here; open it from its row
         if (!labels || !labels.season || !labels.season.length) return finish('none');
         wanted = pin ? watch.pinSeason(pin, labels.season) : -1;
@@ -22320,7 +22338,7 @@
       };
       var filter = probe.filter;
       probe.filter = function (items, current) {
-        if (items && items.season) {
+        if (items && (items.season || !pin && items.voice)) {
           drawn++;
           labels = items;
           choice = current;
@@ -22410,7 +22428,9 @@
           return next('voice', idx);
         }
         stage = 'play';
-        var row = watch.pinRow(pin, rows);
+        // a film whose source has no voice list: the voice is the row with that title
+        var byTitle = !pin && want != null && !(labels.voice && labels.voice.length);
+        var row = byTitle ? (rows.filter(function (r) { return ((r.element || {}).title || '') === want; })[0] || {}).item : watch.pinRow(pin, rows);
         // only Lampa's timeline knows the episode: look for it in the source's other seasons; if the voice's seasons lack it, once more without the voice
         if (!row && pick.scan && (scanNext() || want != null && (want = null, scanned = {}, scanNext()))) return;
         if (!row) return fail();
@@ -22488,6 +22508,9 @@
       var L = Lampa.Lang.translate;
       var card = object.card;
       var pin = object.pin;
+      // no pin: a film, whose voices are the tiles and whose strings say film
+      var film = !pin;
+      var F = film ? '_film' : '';
       var self = this;
       var scroll = new Lampa.Scroll({ mask: true, over: true });
       var html = $('<div class="online-mod-variants"></div>');
@@ -22556,7 +22579,7 @@
         var found = g.found;
         g.badge = qualityBadge(found.map(function (r) { return r.element.quality; }), capOf(g.b));
         var names = found.map(function (r) { return r.voice; });
-        var unproven = found.filter(function (r) { return !r.element.watch_place; }).length;
+        var unproven = film ? 0 : found.filter(function (r) { return !r.element.watch_place; }).length;
         // folded: which voices are inside; open: what the tiles do not say
         var sub = g.collapsed ? names.slice(0, 3).join(', ') + (names.length > 3 ? ' +' + (names.length - 3) : '') : [g.badge ? L('online_mod_variants_best') + ' ' + g.badge : '', unproven ? L('online_mod_variants_unproven') + ' ' + unproven : ''].filter(Boolean).join(' · ');
         g.head.find('.online-mod-variant__subtitle').text(sub);
@@ -22631,7 +22654,7 @@
         var el = r.element;
         var item = focusable($('<div class="online-mod-variants__voice selector"><span class="online-mod-variants__voice-name"></span></div>'));
         item.find('.online-mod-variants__voice-name').text(r.voice);
-        if (!el.watch_place) item.append('<span class="online-mod-variants__dot"></span>');
+        if (!el.watch_place && !film) item.append('<span class="online-mod-variants__dot"></span>');
         item.append(badgeChip(qualityBadge([el.quality], capOf(g.b))));
         if (mine(g, r)) item.addClass('online-mod-variants__voice--mine').prepend($('<span class="online-mod-variants__tag"></span>').text(L('online_mod_variants_mine')));
         item.on('hover:enter', function () {
@@ -22666,8 +22689,8 @@
           sub.text(L('online_mod_variants_choose'));
           right.append(chip(L('online_mod_variants_pick'), 'online-mod-variants__chip--choose'));
         } else if (g.st === 'empty') {
-          sub.text(L('online_mod_variants_none_sub'));
-          right.append(chip(L('online_mod_variants_none')));
+          sub.text(L('online_mod_variants_none_sub' + F));
+          right.append(chip(L('online_mod_variants_none' + F)));
         }
         g.found.forEach(function (r) {
           var item = tile(g, r);
@@ -22781,26 +22804,28 @@
         el.find('.online-mod-variants__stopped').text(sec && timeline.time > 0 && timeline.duration > 0 ? L('online_mod_variants_stopped').replace('{t}', sec(timeline.time, true)).replace('{d}', sec(timeline.duration, true)) : '');
       };
       var hero = function hero() {
-        var d = object.episode && object.episode.data || {};
+        // a film shows its own card
+        var d = film ? card : object.episode && object.episode.data || {};
         var el = $('<div class="online-mod-variants__hero"><div class="online-mod-variants__still"><div class="online-mod-variants__still-top"><span></span><span></span></div><div class="online-mod-variants__still-bar"><i></i></div></div><div class="online-mod-variants__stopped"></div><div class="online-mod-variants__series"></div><div class="online-mod-variants__title"></div><div class="online-mod-variants__meta"></div><div class="online-mod-variants__overview"></div><div class="online-mod-variants__stats"><div><b></b><span></span></div><div><b></b><span></span></div></div><div class="online-mod-variants__hint"></div></div>');
         var img = d.still_path || card.backdrop_path;
         if (img && Lampa.Api && Lampa.Api.img) el.find('.online-mod-variants__still').css('background-image', 'url("' + Lampa.Api.img(img, 'w780') + '")');
         var top = el.find('.online-mod-variants__still-top span');
-        top.eq(0).text(L('online_mod_season_short') + pin.season + ' · ' + L('online_mod_episode_short') + pin.episode);
+        if (film) top.eq(0).remove();else top.eq(0).text(L('online_mod_season_short') + pin.season + ' · ' + L('online_mod_episode_short') + pin.episode);
         if (d.runtime) top.eq(1).text(d.runtime + ' ' + L('online_mod_variants_min'));else top.eq(1).remove();
         progress(el);
         var name = card.name || card.title || '';
-        el.find('.online-mod-variants__series').text([name, card.original_name && card.original_name !== name ? card.original_name : ''].filter(Boolean).join(' · '));
-        el.find('.online-mod-variants__title').text(object.name || watch.title(pin));
+        // the film's title is below: here only its original one
+        el.find('.online-mod-variants__series').text((film ? [card.original_title && card.original_title !== name ? card.original_title : ''] : [name, card.original_name && card.original_name !== name ? card.original_name : '']).filter(Boolean).join(' · '));
+        el.find('.online-mod-variants__title').text(film ? name : object.name || watch.title(pin));
         var date = '';
         try {
-          var t = d.air_date && Lampa.Utils.parseTime(d.air_date);
-          date = t ? t.full || t.short || d.air_date : '';
+          var t = (d.air_date || d.release_date) && Lampa.Utils.parseTime(d.air_date || d.release_date);
+          date = t ? t.full || t.short || d.air_date || d.release_date : '';
         } catch (e) {
-          date = d.air_date || '';
+          date = d.air_date || d.release_date || '';
         }
         var meta = el.find('.online-mod-variants__meta');
-        [object.name ? watch.title(pin) : '', date, d.vote_average > 0 ? '★ ' + (+d.vote_average).toFixed(1) : ''].forEach(function (text) {
+        [!film && object.name ? watch.title(pin) : '', date, d.vote_average > 0 ? '★ ' + (+d.vote_average).toFixed(1) : ''].forEach(function (text) {
           if (text) meta.append($('<span></span>').text(text));
         });
         el.find('.online-mod-variants__overview').text(d.overview || '');
@@ -22910,7 +22935,7 @@
           });
           main.append(g.block.append(g.head, g.box));
         });
-        failed.head = row(L('online_mod_variants_failed'), '').addClass('online-mod-variant--empty');
+        failed.head = row(L('online_mod_variants_failed' + F), '').addClass('online-mod-variant--empty');
         failed.wrap = $('<div></div>').append(failed.head, failed.box);
         failed.head.on('hover:enter', function () {
           foldFailed(!failed.open);
@@ -22918,7 +22943,7 @@
         });
         failed.head.on('hover:long', function () {
           Lampa.Select.show({
-            title: L('online_mod_variants_failed'),
+            title: L('online_mod_variants_failed' + F),
             items: [{ title: L('online_mod_variants_retry_all') }],
             onBack: function onBack() {
               Lampa.Controller.toggle('content');
@@ -23371,7 +23396,8 @@
               Lampa.Noty.show(text);
             });
             go.on('hover:enter', function () {
-              if (!tv) return loadOnline(card);
+              // a film: «Где смотреть» without a pin
+              if (!tv) return Lampa.Activity.push({ url: '', title: card.title || card.name || '', component: 'online_mod_variants', card: card, name: '', page: 1 });
               var r = resume();
               if (!r) {
                 // first real season: counts skips specials and empty seasons
