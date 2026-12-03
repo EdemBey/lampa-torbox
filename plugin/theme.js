@@ -596,6 +596,13 @@
   function bbCount(W, em) { return em > 0 && W > 0 ? Math.min(20, Math.ceil(W / (13.8 * em))) : 0; }
   // @end theme-bbsize
 
+  // horizontal translate of an element's computed transform: matrix(a,b,c,d,tx,ty) or matrix3d(..., tx at 13th)
+  function bbShiftX(el) {
+    var s = el ? window.getComputedStyle(el) : null, m = s ? s.transform || s.webkitTransform || '' : '';
+    var p = m.indexOf('(') < 0 ? [] : m.slice(m.indexOf('(') + 1).split(',');
+    return parseFloat(p[p.length === 16 ? 12 : 4]) || 0;
+  }
+
   function bbBuild() {
     var H = window.innerHeight, head = (bbQ('.head') || {}).offsetHeight || 66;
     var fs = parseFloat(window.getComputedStyle(document.body).fontSize) || 17, z = bbSize(H, fs), rows = z.rows;
@@ -604,7 +611,8 @@
     var t = bbQ('.activity--active .items-line__title');
     // the hero text starts at the left edge of the row title (the orange mark), the row's own indent from Lampa
     // the row's own indent is 1.5 em (Lampa's $offset): the fallback when there is no title. The open side menu moves .wrap__content by a transform that .lampa-bb gets from the CSS below, so it is not counted twice
-    var cl = document.body.classList, left = t && t.offsetWidth ? Math.round(t.getBoundingClientRect().left - (cl.contains('menu--open') && !cl.contains('light--version') ? (cl.contains('menu--always') ? 10 : 15) * fs : 0)) : Math.round(1.5 * fs);
+    // the shift is read from the live transform, not from the menu class: on the way back from history the menu is still sliding shut, so the class and the measured position disagree
+    var left = t && t.offsetWidth ? Math.round(t.getBoundingClientRect().left - bbShiftX(bbQ('.wrap__content'))) : Math.round(1.5 * fs);
     if (left < 0 || left > 300) left = Math.round(1.5 * fs);
     // the rows area ends right after one (shrunk) row, so the next row's title never peeks in at any window height;
     // it runs to the window's bottom edge: a gap there cut the year and a title's second line off the cards
