@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { borthFor, episodeKey, mapPlaylist, YB, pickQuality, skipsOf, sourceFor, withDeadline } from './alloha-sign.mjs';
+import { borthFor, episodeKey, numberSame, mapPlaylist, YB, pickQuality, skipsOf, sourceFor, withDeadline } from './alloha-sign.mjs';
 
 test('withDeadline: the value in time, a deadline error when late, a late failure stays handled', async () => {
   assert.equal(await withDeadline(Promise.resolve(5), 50), 5);
@@ -95,6 +95,15 @@ test('sourceFor picks the audio track by label and falls back to the default', (
   ] };
   assert.equal(sourceFor(both, q('(Russian) MVO (HDRezka) 18+')), both.sources[1]);
   assert.equal(sourceFor(both, q('(Russian) MVO (HDRezka)')), both.sources[0]);
+});
+
+test('numberSame keeps two tracks of one name apart', () => {
+  const src = [{ label: 'TVShows', default: true }, { label: 'TVShows' }, { label: null }, { label: 'TVShows' }];
+  const out = numberSame(src);
+  assert.deepEqual(out.map((x) => x.label), ['TVShows', 'TVShows 2', null, 'TVShows 3']);
+  const q = (label) => 'https://x.live/embed?audio=' + encodeURIComponent(label);
+  assert.equal(sourceFor({ sources: out }, q('TVShows 2')), out[1]);
+  assert.equal(sourceFor({ sources: out }, q('TVShows')), out[0]);
 });
 
 test('skipsOf converts bnsi.skipTime to TheIntroDB v4 shape', () => {

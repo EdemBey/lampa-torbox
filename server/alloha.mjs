@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 import { Readable, pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { bareLabel, borthFor, episodeKey, mapPlaylist, pickQuality, QUALITIES, YB, skipsOf, sourceFor, withDeadline } from './alloha-sign.mjs';
+import { bareLabel, borthFor, numberSame, episodeKey, mapPlaylist, pickQuality, QUALITIES, YB, skipsOf, sourceFor, withDeadline } from './alloha-sign.mjs';
 import { handleTurbo } from './turbo.mjs';
 import { handleRezka, isRezkaPath } from './rezka.mjs';
 import { handleTorbox } from './torbox.mjs';
@@ -141,14 +141,14 @@ async function resolveInfo(src) {
     signal: AbortSignal.timeout(TIMEOUT),
   });
   const bnsi = await bnsiRes.json();
-  const sources = (bnsi.hlsSource || []).map((x) => {
+  const sources = numberSame((bnsi.hlsSource || []).map((x) => {
     const qualities = {};
     for (const [label, links] of Object.entries(x.quality || {})) {
       const link = String(links).split(' or ').filter(Boolean)[0];
       if (link) qualities[label] = link;
     }
     return { label: x.label || null, audioId: x.audioId == null ? null : String(x.audioId), default: !!x['default'], qualities };
-  }).filter((x) => Object.keys(x.qualities).length);
+  }).filter((x) => Object.keys(x.qualities).length));
   if (!sources.length) throw new Error('bnsi: ' + bnsiRes.status + ' without hlsSource');
   // Without a websocket session Alloha hands out urls the CDN cannot decrypt, so this is fatal.
   if (!bnsi.pnr || !bnsi.pnk) throw new Error('bnsi: no websocket session (Alloha refuses this client right now)');

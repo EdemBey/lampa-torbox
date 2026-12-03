@@ -109,6 +109,18 @@ export function skipsOf(skipTime) {
 }
 
 export const bareLabel = (s) => String(s || '').replace(/\s+\d+$/, '');
+// Two tracks of one name (Goliath S3: "TVShows" English and Russian) would always pick the first: the later ones
+// get " 2", " 3" as Alloha numbers its own, so sourceFor() tells them apart and bareLabel() still finds the name in
+// another episode. The first keeps the plain name: the socket reports the default track's label.
+export function numberSame(sources) {
+  const seen = new Map();
+  return sources.map((x) => {
+    if (!x.label) return x;
+    const n = (seen.get(x.label) || 0) + 1;
+    seen.set(x.label, n);
+    return n > 1 ? { ...x, label: x.label + ' ' + n } : x;
+  });
+}
 export function sourceFor(info, src) {
   const sources = (info && Array.isArray(info.sources)) ? info.sources : [];
   let raw = null;

@@ -60,6 +60,9 @@ assert.equal(dv[1].qualities[1].url, BASE + '/turbo/stream.m3u8?u=' + encodeURIC
 assert.ok(dv.every((v) => v.url.endsWith(TAIL) && v.qualities.every((q) => q.url.endsWith(TAIL))));
 const dvNone = dddVoiceovers({ voices: V, u: 'https://nope', base: BASE, tail: TAIL }).voiceovers;
 assert.deepEqual(dvNone.map((v) => v.selected), [true, false]);
+// Two voices of one name (Goliath S3 "TVShows") stay two, the later one numbered.
+const dvSame = dddVoiceovers({ voices: [{ title: 'TVShows', file: '[720p]https://cdn-x.obrut.show/en' }, { title: 'TVShows', file: '[720p]https://cdn-x.obrut.show/ru' }], u: 'https://cdn-x.obrut.show/ru', base: BASE, tail: TAIL }).voiceovers;
+assert.deepEqual(dvSame.map((v) => [v.id, v.selected]), [['TVShows', false], ['TVShows 2', true]]);
 console.log('turbo voiceovers OK');
 
 // cdnProxyUrl

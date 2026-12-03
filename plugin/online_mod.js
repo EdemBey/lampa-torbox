@@ -16924,6 +16924,23 @@
         extract.seasons = null;
         extract.movie = null;
         if (!first.folder && first.file) extract.movie = file;else if (!node.folder) extract.movie = first.folder || [];else extract.seasons = file;
+        if (extract.movie) numberSame(extract.movie);
+        (extract.seasons || []).forEach(function (s) {
+          (s && s.folder || []).forEach(function (ep) {
+            numberSame(ep && ep.folder);
+          });
+        });
+      }
+
+      // Two voices of one name (Goliath S3: "TVShows" English and Russian) would merge, the filter goes by name:
+      // the later ones get " 2", " 3".
+      function numberSame(voices) {
+        var seen = {};
+        (voices || []).forEach(function (v) {
+          if (!v || !v.title) return;
+          var n = seen[v.title] = (seen[v.title] || 0) + 1;
+          if (n > 1) v.title = v.title + ' ' + n;
+        });
       }
 
       function episodeNum(ep, i) {

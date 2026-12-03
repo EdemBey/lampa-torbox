@@ -123,15 +123,19 @@ export function masterPlaylist({ base, tracks, def, qualities, audioQ }) {
 // DDD's voice menu: each link is this helper's playlist route, which serves the CDN playlist with absolute urls.
 export function dddVoiceovers({ voices, u, base, tail }) {
   const out = [];
+  const seen = new Map(); // two voices of one name stay two (as the plugin's shape() numbers them)
   for (const v of voices) {
     if (!v.file) continue;
+    const n = (seen.get(v.title) || 0) + 1;
+    seen.set(v.title, n);
+    const title = n > 1 ? v.title + ' ' + n : v.title;
     const parts = v.file.split(',').map((p) => p.match(/^\s*\[([^\]]+)\]\s*(\S+)/)).filter(Boolean).map((m) => ({ label: m[1], url: m[2] }));
     const quals = parts.map((p) => ({ n: parseInt(p.label, 10), url: p.url })).filter((p) => !isNaN(p.n)).sort((a, b) => b.n - a.n);
     const auto = (parts.find((p) => /auto/i.test(p.label)) || quals[0] || {}).url;
     if (!auto) continue;
     out.push({
-      id: v.title,
-      name: v.title,
+      id: title,
+      name: title,
       selected: parts.some((p) => p.url === u),
       url: `${base}/turbo/stream.m3u8?u=${encodeURIComponent(auto)}${tail}`,
       qualities: quals.map((p) => ({ name: p.n + 'p', url: `${base}/turbo/stream.m3u8?u=${encodeURIComponent(p.url)}${tail}` })),
