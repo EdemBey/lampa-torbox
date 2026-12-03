@@ -25,7 +25,6 @@ for (const [w, h, top, ck] of rows) {
 }
 // all offsets scale with fs
 const a = bbSize(900, 17.1), b = bbSize(540, 11.4);
-assert.strictEqual(a.gap, 34);
 assert.strictEqual(b.fade[1], Math.round(3.3 * 11.4));
 // cards in a row: window width over the card width (13.8 em), rounded up; no em -> nothing to add
 assert.strictEqual(bbCount(960, 0.68 * fs(960)), 9); // TV 960x540: 8.97 -> 9

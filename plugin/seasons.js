@@ -2,6 +2,7 @@
 // Changed: only TMDB ids go to TMDB. YummyAnime cards (source 'yani') use the matched show in card.tmdb,
 // cards from other non-TMDB sources get no badge; before, yani id 13079 showed the season of TMDB tv/13079.
 // Changed: anime seasons Lampa splits by air date (online_mod_watch.splitOf) get Lampa's season number on the badge.
+// Changed: the badge is text after the year under the title ("2026 · S1 ✓"), not on the poster over the score.
 (function () {
     'use strict';
 
@@ -24,75 +25,27 @@
     // === СТИЛІ ДЛЯ МІТОК СЕЗОНУ ===
     var style = document.createElement('style');
     style.textContent = `
-    /* Стиль для ЗАВЕРШЕНИХ сезонів (зелена мітка) */
-    .card--season-complete {
-        position: absolute;
-        left: 0;
-        bottom: 0.50em;
-        background-color: rgba(61, 161, 141, 0.8);  /* Зелений колір */
-        z-index: 12;
-        width: fit-content;
-        max-width: calc(100% - 1em);
-        border-radius: 0 0.8em 0.8em 0em;
-        overflow: hidden;
-        opacity: 0;
-        transition: opacity 0.22s ease-in-out;
-    }
-    
-    /* Стиль для НЕЗАВЕРШЕНИХ сезонів (жовта мітка з прогресом) */
+    /* Fork: the badge is text in the year's line ("2026 · S1 ✓"), as LampaX draws it: on the poster it covered the score */
+    .card--season-complete,
     .card--season-progress {
-        position: absolute;
-        left: 0;
-        bottom: 0.50em;
-        background-color: rgba(255, 193, 7, 0.8);   /* Жовтий колір */
-        z-index: 12;
-        width: fit-content;
-        max-width: calc(100% - 1em);
-        border-radius: 0 0.8em 0.8em 0em;
-        overflow: hidden;
+        display: inline;
+        font-weight: 700;
+        white-space: nowrap;
         opacity: 0;
         transition: opacity 0.22s ease-in-out;
     }
-    
-    /* Загальні стилі для тексту в мітках - ОДИНАКОВІ ДЛЯ ОБОХ ТИПІВ */
+    .card--season-complete { color: #4cd98f; }
+    .card--season-progress { color: #ffc107; }
     .card--season-complete div,
-    .card--season-progress div {
-        text-transform: uppercase;
-        font-family: 'Roboto Condensed', 'Arial Narrow', Arial, sans-serif;  /* Той самий шрифт */
-        font-weight: 700;                                                    /* Той самий жирний шрифт */
-        font-size: 1.05em;                                                   /* Той самий розмір */
-        padding: 0.3em 0.4em;                                                /* Той самий відступ */
-        white-space: nowrap;                                                 /* Той самий перенос */
-        display: flex;                                                       /* Той самий flex */
-        align-items: center;                                                 /* Той самий вирівнювання */
-        gap: 4px;                                                            /* Той самий проміжок */
-        text-shadow: 0.5px 0.5px 1px rgba(0,0,0,0.3);
+    .card--season-progress div { display: inline; }
+    .card__age--has .card--season-complete:before,
+    .card__age--has .card--season-progress:before {
+        content: " \u00b7 ";
+        font-weight: 400;
+        color: rgba(255,255,255,.55);
     }
-    
-    /* Колір тексту для завершених сезонів (білий на зеленому) */
-    .card--season-complete div {
-        color: #ffffff;  /* Білий текст для кращої видимості на зеленому фоні */
-    }
-    
-    /* Колір тексту для незавершених сезонів (чорний на жовтому) */
-    .card--season-progress div {
-        color: #000000;  /* Чорний текст для кращої видимості на жовтому фоні */
-    }
-    
-    /* Клас для плавного показу мітки */
     .card--season-complete.show,
-    .card--season-progress.show {
-        opacity: 1;  /* Повна видимість при показі */
-    }
-    
-    /* Адаптація для мобільних пристроїв */
-    @media (max-width: 768px) {
-        .card--season-complete div,
-        .card--season-progress div {
-            font-size: 0.95em;  /* Трохи менший розмір шрифту на мобільних */
-            padding: 0.22em 0.5em; /* додано МЕНШІ ВІДСТУПИ НА МОБІЛЬНИХ */
-        }
-    }
+    .card--season-progress.show { opacity: 1; }
     `;
     // Додаємо стилі до головної частини документа
     document.head.appendChild(style);
@@ -430,9 +383,10 @@
             return;
         }
 
-        // Знаходження контейнера для міток (елемент .card__view)
-        var view = cardEl.querySelector('.card__view');
+        // Fork: the badge goes into the year's line (.card__age); a card without that line gets none
+        var view = cardEl.querySelector('.card__age');
         if (!view) return;
+        if (view.textContent.trim()) view.classList.add('card__age--has');
 
         // Видалення попередніх міток обох типів (якщо вони існують)
         var oldBadges = view.querySelectorAll('.card--season-complete, .card--season-progress');
