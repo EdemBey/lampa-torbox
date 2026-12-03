@@ -28,7 +28,7 @@ const EXCEPT = [
   ['.full-person__photo', 'border-radius', 'circle (50%): the round shape is the point'],
   ['.items-line__title .full-person__photo', 'border-radius', 'circle (50%): the round shape is the point']
 ];
-const sel = (s) => s.trim().replace(/^body /, '');
+const sel = (s) => s.trim().replace(/^body(:not\(\.true--mobile\))? /, ''); // phone-scoped card rules are switched by the same FX rules (!important)
 const prop = (p) => p.trim().replace(/^-webkit-/, '');
 const covered = new Set();
 for (const g of FX) for (const [selectors, decls] of g.rules) for (const s of selectors.split(',')) for (const d of decls.split(';')) covered.add(sel(s) + '|' + prop(d.split(':')[0]));
