@@ -57,7 +57,7 @@ for (const k of exc) assert(used.has(k), 'stale exception: ' + k);
 
 // the billboard CSS is built in code: the same effects, counted and found in the groups
 const bb = src.slice(src.indexOf('function bbBuild()'), src.indexOf('// The rows area is shrunk'));
-const found = bb.match(/(?:text-shadow|border-radius|mask-image|box-shadow|backdrop-filter|filter):/g) || [];
+const found = bb.match(/(?:text-shadow|border-radius|mask-image|box-shadow|backdrop-filter|filter):(?!none)/g) || []; // a reset to none adds no effect
 assert.strictEqual(found.length, 3, 'billboard CSS has a new effect: ' + found);
 assert(covered.has('.lampa-bb__title|text-shadow') && covered.has('.lampa-bb__chip|border-radius'));
 assert(FX.find((g) => g.id === 'mask').rules.some((r) => r[0].includes('.activity__body>div>.scroll')), 'billboard scroller mask');

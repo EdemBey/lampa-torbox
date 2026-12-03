@@ -101,8 +101,14 @@
     ctxs.forEach(function (ctx) {
       var orig = ctx.fillRect;
       ctx.fillRect = function () {
+        var last = this.globalCompositeOperation === 'multiply';
+        // Афиша, как в LampaX: кадр как есть под одной её виньеткой; затемнение Lampa (multiply до 30% яркости) не рисуем и не запекаем
+        if (last && document.body.classList.contains('lampa-theme--billboard')) {
+          document.body.classList.remove('lampa-theme--baked');
+          return;
+        }
         orig.apply(this, arguments);
-        if (bake.on && !bake.busy && this.globalCompositeOperation === 'multiply') bakeCanvas(this);
+        if (bake.on && !bake.busy && last) bakeCanvas(this);
       };
     });
     bake.hooked = true;
@@ -126,7 +132,8 @@
   // On a change the current background is drawn again from the cached image (Background.update): the canvases get the new look, never baked twice
   function bakeSync() {
     if (!document.body) return;
-    var on = bakeWant() && bakeHook();
+    var hooked = bakeHook(); // always: the billboard drops Lampa's darkening in either mode
+    var on = bakeWant() && hooked;
     if (on === bake.on) return;
     bake.on = on;
     document.body.classList.toggle('lampa-theme--fast', on);
@@ -609,6 +616,8 @@
     var B = 'body.lampa-theme--billboard ';
     bb.style.textContent =
       '.lampa-bb,.lampa-bb-shade{display:none}' +
+      // the backdrop as is under the shade only: no page vignette, no brightness boost (it made up for Lampa's darkening)
+      B + '.background:after{display:none}' + B + '.background__one,' + B + '.background__two,' + B + '.background__fade{-webkit-filter:none;filter:none}' +
       B + '.lampa-bb-shade{display:block}' +
       '.lampa-bb-shade{position:fixed;left:0;top:0;right:0;bottom:0;z-index:0;pointer-events:none;' +
       'background:-webkit-linear-gradient(left,rgba(8,10,16,.92) 0%,rgba(8,10,16,.7) 38%,rgba(8,10,16,0) 78%),' +
@@ -650,8 +659,8 @@
       bb.last = null;
       if (on) bbCaches(true);
       document.body.classList.toggle('lampa-theme--billboard', on);
-      // виньетка афиши лежит в запечённом фоне: перезапекаем, чтобы она появилась или исчезла
-      try { if (bake.on) Lampa.Background.update(); } catch (e) {}
+      // на афише фон рисуется без затемнения Lampa, вне её с ним: перерисовываем
+      try { Lampa.Background.update(); } catch (e) {}
       if (on) bbBuild();
       shadowSync(); // card em changes with the class
       if (on) bbFillAll();
