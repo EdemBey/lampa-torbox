@@ -3,6 +3,7 @@
 //08.11.2026 - Forward URL qualities to DDD for all balancers
 //08.11.2026 - DDD quality transport via X-DDD-Quality header
 //21.11.2026 - Alloha via onomovie.ru + helper server (server/), search by kp/imdb id
+//03.12.2026 - Alloha and Turbo search api.kinobox.tv (onomovie.ru is gone); Alloha falls back to the helper's own token
 //08.11.2026 - Lazy playlist resolution, HDrezka mirror
 //08.11.2026 - Prefer fast source providers, revert direct CDN
 //08.11.2026 - DDD quality list keeps 1080p and real lower qualities
@@ -16091,18 +16092,33 @@
         audio_name: ''
       };
 
+      // The players list: api.kinobox.tv (the API onomovie.ru showed, which no longer answers). It wants a Referer, which a
+      // browser page sends by itself, and answers browsers only. Nothing there: the helper's /search, which asks Alloha's own
+      // API with the token its owner put on the server (server/.env), if any.
       function alloha_api_search(api, callback, error) {
-        network.clear();
-        network.timeout(10000);
-        // onomovie.ru no longer answers: the helper asks Alloha's own API with the owner's token (server/alloha.mjs /search)
-        network["native"](server + '/search?' + api, function (json) {
+        var pick = function (json) {
           var player = (json && json.data || []).filter(function (p) {
             return p.type === 'Alloha' && p.iframeUrl;
           })[0];
-          if (callback) callback(player && player.iframeUrl);
-        }, function (a, c) {
-          if (error) error(network.errorDecode(a, c));
-        });
+          return player && player.iframeUrl;
+        };
+        var own = function () {
+          network.clear();
+          network.timeout(10000);
+          network["native"](server + '/search?' + api, function (json) {
+            if (callback) callback(pick(json));
+          }, function (a, c) {
+            if (error) error(network.errorDecode(a, c));
+          });
+        };
+        network.clear();
+        network.timeout(10000);
+        network["native"]('https://api.kinobox.tv/api/players?' + api, function (json) {
+          var iframe = pick(json);
+          if (iframe) {
+            if (callback) callback(iframe);
+          } else own();
+        }, own);
       }
       /**
        * Начать поиск
@@ -16846,7 +16862,8 @@
           component.emptyForQuery(select_title);
         };
         var find = function (api, next) {
-          getJson('https://onomovie.ru/api/players?' + api, function (json) {
+          // api.kinobox.tv: the API onomovie.ru showed (it no longer answers); browsers only, with the page's Referer
+          getJson('https://api.kinobox.tv/api/players?' + api, function (json) {
             var p = (json && json.data || []).filter(function (x) {
               return x.type === 'Turbo' && x.iframeUrl;
             })[0];
