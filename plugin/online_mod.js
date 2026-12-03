@@ -2509,6 +2509,18 @@
       return url;
     }
 
+    // Lampa's page sends no Referer (meta referrer "never"); api.kinobox.tv answers 503 without one, so the request goes out with the origin.
+    function withReferrer(send) {
+      var meta = $('head meta[name="referrer"]');
+      var referrer = meta.attr('content') || 'never';
+      meta.attr('content', 'origin');
+      try {
+        send();
+      } finally {
+        meta.attr('content', referrer);
+      }
+    }
+
     function fixLink(link, referrer) {
       if (link) {
         if (!referrer || link.indexOf('://') !== -1) return link;
@@ -16113,12 +16125,14 @@
         };
         network.clear();
         network.timeout(10000);
-        network["native"]('https://api.kinobox.tv/api/players?' + api, function (json) {
-          var iframe = pick(json);
-          if (iframe) {
-            if (callback) callback(iframe);
-          } else own();
-        }, own);
+        withReferrer(function () {
+          network["native"]('https://api.kinobox.tv/api/players?' + api, function (json) {
+            var iframe = pick(json);
+            if (iframe) {
+              if (callback) callback(iframe);
+            } else own();
+          }, own);
+        });
       }
       /**
        * Начать поиск
@@ -16835,19 +16849,21 @@
       function getJson(url, ok, err) {
         network.clear();
         network.timeout(25000);
-        network["native"](url, function (res) {
-          if (typeof res === 'string') {
-            try {
-              res = JSON.parse(res);
-            } catch (e) {
-              res = null;
+        withReferrer(function () {
+          network["native"](url, function (res) {
+            if (typeof res === 'string') {
+              try {
+                res = JSON.parse(res);
+              } catch (e) {
+                res = null;
+              }
             }
-          }
-          ok(res);
-        }, function (a, c) {
-          err(network.errorDecode(a, c));
-        }, false, {
-          dataType: 'text'
+            ok(res);
+          }, function (a, c) {
+            err(network.errorDecode(a, c));
+          }, false, {
+            dataType: 'text'
+          });
         });
       }
 
