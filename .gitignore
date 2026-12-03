@@ -31,3 +31,6 @@ Desktop.ini
 .vscode/
 /ultra.js
 /ultra
+
+# The Alloha helper's token (ALLOHA_TOKEN for docker compose): on the host only
+server/.env

@@ -5,6 +5,9 @@ services:
     restart: unless-stopped
     # tini as PID 1: the entrypoint's watchdog signals it, and `docker stop` reaches node.
     init: true
+    environment:
+      # The owner's Alloha API token for /search: in .env next to this file (never committed).
+      ALLOHA_TOKEN: ${ALLOHA_TOKEN:-}
     volumes:
       # WireGuard profile from `wgcf generate`, kept on the host and never committed.
       - ./wireproxy.conf:/opt/wireproxy.conf:ro

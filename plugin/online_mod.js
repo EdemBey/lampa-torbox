@@ -16094,7 +16094,8 @@
       function alloha_api_search(api, callback, error) {
         network.clear();
         network.timeout(10000);
-        network["native"]('https://onomovie.ru/api/players?' + api, function (json) {
+        // onomovie.ru no longer answers: the helper asks Alloha's own API with the owner's token (server/alloha.mjs /search)
+        network["native"](server + '/search?' + api, function (json) {
           var player = (json && json.data || []).filter(function (p) {
             return p.type === 'Alloha' && p.iframeUrl;
           })[0];

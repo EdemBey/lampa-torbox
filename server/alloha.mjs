@@ -89,6 +89,26 @@ function cfetch(url, { method = 'GET', headers = {}, body, signal } = {}) {
   });
 }
 const PARENT = 'https://onomovie.ru';
+// Alloha's own API with the owner's token (ALLOHA_TOKEN, kept only in the server's environment): onomovie.ru's players API
+// no longer answers. /search answers in onomovie's shape, so the plugin reads it as it read onomovie.
+const SEARCH = 'https://api.alloha.tv/';
+
+// The query the plugin sent (kinopoisk=… or imdb=…) as Alloha's API takes it; '' for anything else.
+export function searchQuery(q) {
+  const kp = q.get('kinopoisk') || '';
+  if (/^\d+$/.test(kp)) return 'kp=' + kp;
+  const imdb = q.get('imdb') || '';
+  return /^tt\d+$/.test(imdb) ? 'imdb=' + imdb : '';
+}
+
+// Alloha's answer in onomovie's shape: {data: [{type: 'Alloha', iframeUrl}]}, or no players.
+export function searchAnswer(body) {
+  let j;
+  try { j = JSON.parse(body); } catch { return { data: [] }; }
+  const iframe = j && j.status === 'success' && j.data && typeof j.data.iframe === 'string' ? j.data.iframe : '';
+  return { data: /^https:\/\//.test(iframe) ? [{ type: 'Alloha', iframeUrl: iframe }] : [] };
+}
+
 // Alloha answers in a second or two; anything slower is a stalled proxy and Lampa has given up.
 const TIMEOUT = 20000;
 
@@ -634,6 +654,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) http.createServer(async 
   }
   try {
     const src = q.get('url');
+    if (url.pathname === '/search') {
+      const token = process.env.ALLOHA_TOKEN || '';
+      const query = searchQuery(q);
+      if (!token) return send(res, 503, 'no ALLOHA_TOKEN');
+      if (!query) return send(res, 400, 'bad query');
+      const r = await cfetch(SEARCH + '?token=' + encodeURIComponent(token) + '&' + query, { signal: AbortSignal.timeout(TIMEOUT) });
+      return send(res, 200, JSON.stringify(searchAnswer(await r.text())), 'application/json; charset=utf-8');
+    }
     if (url.pathname === '/page' || url.pathname === '/tracks') {
       if (!isAllowedIframe(src)) return send(res, 400, 'bad url');
       const page = await playerPage(src);
