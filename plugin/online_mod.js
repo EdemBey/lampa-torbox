@@ -16878,13 +16878,25 @@
           component.emptyForQuery(select_title);
         };
         var find = function (api, next) {
-          // api.kinobox.tv: the API onomovie.ru showed (it no longer answers); browsers only, with the page's Referer
-          getJson('https://api.kinobox.tv/api/players?' + api, function (json) {
+          var pick = function (json) {
             var p = (json && json.data || []).filter(function (x) {
               return x.type === 'Turbo' && x.iframeUrl;
             })[0];
-            p ? load(p.iframeUrl) : next();
-          }, component.empty.bind(component));
+            return p && p.iframeUrl;
+          };
+          // Nothing from kinobox: the helper's /search, as Alloha asks it. LampaX Mobile's helper answers with the user's own
+          // obrut link (its Turbo domain and id); server/ names Alloha only, so there the search goes on as before.
+          var own = function () {
+            getJson(server + '/search?' + api, function (json) {
+              var embed = pick(json);
+              embed ? load(embed) : next();
+            }, next);
+          };
+          // api.kinobox.tv: the API onomovie.ru showed (it no longer answers); browsers only, with the page's Referer
+          getJson('https://api.kinobox.tv/api/players?' + api, function (json) {
+            var embed = pick(json);
+            embed ? load(embed) : own();
+          }, own);
         };
         find(kp ? 'kinopoisk=' + kp : 'imdb=' + imdb, function () {
           kp && imdb ? find('imdb=' + imdb, none) : none();
