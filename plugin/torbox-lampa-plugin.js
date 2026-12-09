@@ -1066,11 +1066,65 @@ try {
         .trim();
     }
 
-    // Torrentio is keyed by IMDb, so the search no longer depends on the title.
+    // @module kitsu
+    // An anime's torrents by Kitsu's id too (LampaX's TorBoxRows, 2026-12-07): Torrentio files many anime under Kitsu only
+    // (Mugyutto! Black Clover's 7 releases by Kitsu, 0 by IMDb), and an OVA has no IMDb id at all.
+    const Kitsu = {
+      url: (mal) => 'https://kitsu.app/api/edge/mappings?filter%5BexternalSite%5D=myanimelist/anime&filter%5BexternalId%5D=' + mal + '&include=item',
+      // the mapped anime's Kitsu id; 0: none
+      of(json) {
+        const hit = (json && json.included || []).find((a) => a && a.type === 'anime' && /^\d+$/.test(String(a.id)));
+        return hit ? Number(hit.id) : 0;
+      },
+      // Kitsu has an entry per season: a TMDB season is YummyAnime's TV part of the same place and size (online_mod's
+      // watch alt: y and ys), else none
+      malFor(parts, ids, counts, season) {
+        if (!Array.isArray(parts) || !Array.isArray(ids) || season < 1 || parts.length !== Object.keys(counts).length || ids.length < parts.length) return '';
+        if (parts.some((n, i) => n !== counts[i + 1])) return '';
+        const id = String(ids[season - 1] || '');
+        return /^\d+$/.test(id) ? id : '';
+      },
+      // Kitsu numbers each entry's episodes from 1; a film (an OVA) is its episode 1, asked as a series so the answer
+      // names the file inside a pack
+      path: (kitsu, series, episode) => `series/kitsu:${kitsu}:${series ? episode || 1 : 1}`
+    };
+    // @end kitsu
+    const kitsuIds = new Map(); // MAL id -> Kitsu's, for the run
+
+    // The card's MAL id for this season: a series' season by YummyAnime's TV part in its place, a film by its own
+    // YummyAnime page (yummyani's yani_shikimori); '' when it is not an anime or none is known.
+    function malOf(movie, isSeries, season) {
+      if (!isSeries) return String((movie.yani_shikimori || [])[0] || '').replace(/\D/g, '');
+      let alts = {};
+      try {
+        alts = Lampa.Storage.get('online_mod_watch_alt', '{}') || {};
+      } catch (e) {}
+      const alt = alts[(movie.source && movie.source !== 'cub' ? movie.source : 'tmdb') + '_' + movie.id];
+      if (!alt) return '';
+      const counts = {};
+      (movie.seasons || []).forEach((s) => {
+        if (s.season_number > 0 && s.episode_count > 0) counts[s.season_number] = s.episode_count;
+      });
+      return Kitsu.malFor(alt.y, alt.ys, counts, season || 1);
+    }
+
+    async function kitsuOf(mal, signal) {
+      if (!mal) return 0;
+      if (kitsuIds.has(mal)) return kitsuIds.get(mal);
+      try {
+        const res = await fetch(Kitsu.url(mal), { signal });
+        const id = res.ok ? Kitsu.of(await res.json()) : 0;
+        if (res.ok) kitsuIds.set(mal, id);
+        return id;
+      } catch (e) {
+        return 0; // asked again next time
+      }
+    }
+
+    // Torrentio is keyed by IMDb, so the search no longer depends on the title. An anime is asked by Kitsu's id too,
+    // the two lists merged by hash (the IMDb one first).
     async function searchTorrentio(movie, signal) {
       const imdb = String(movie.imdb_id || '').trim();
-      if (!/^tt\d+$/.test(imdb)) return new Map();
-
       const season = Number(movie.season_number || movie.season || 0) || 0;
       const episode = Number(movie.episode_number || movie.episode || 0) || 0;
       const isSeries =
@@ -1078,11 +1132,29 @@ try {
         !!movie.first_air_date ||
         movie.media_type === 'tv' ||
         !!movie.number_of_seasons;
+      const kitsu = await kitsuOf(malOf(movie, isSeries, season), signal);
+      const paths = [];
+      if (/^tt\d+$/.test(imdb)) paths.push(isSeries ? `series/${imdb}:${season || 1}:${episode || 1}` : `movie/${imdb}`);
+      if (kitsu) paths.push(Kitsu.path(kitsu, isSeries, episode));
+      if (!paths.length) return new Map();
+      const out = new Map();
+      for (const [i, path] of paths.entries()) {
+        try {
+          (await torrentioAt(path, signal)).forEach((v, hash) => {
+            if (!out.has(hash)) out.set(hash, v);
+          });
+        } catch (e) {
+          if (i === 0 || paths.length === 1) throw e; // a failed Kitsu list leaves the IMDb one
+          LOG('Torrentio by Kitsu failed', e?.message || e);
+        }
+      }
+      return out;
+    }
 
-      const id = isSeries ? `${imdb}:${season || 1}:${episode || 1}` : imdb;
+    async function torrentioAt(path, signal) {
       const key = torrentioKey();
       const prefix = key ? `/torbox=${encodeURIComponent(key)}` : '';
-      const url = `${TORRENTIO_BASE}${prefix}/stream/${isSeries ? 'series' : 'movie'}/${id}.json`;
+      const url = `${TORRENTIO_BASE}${prefix}/stream/${path}.json`;
 
       LOG('Torrentio request', url.replace(/torbox=[^/]+/, 'torbox=***'));
 

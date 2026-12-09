@@ -759,6 +759,31 @@ function q(extra) { return Object.assign({ src: '', balancer: 'rezka2' }, extra)
   animeSkip.get = ownGet; watch.groups = ownG;
 }
 
+// alt: a page that is not TV itself (an ONA with its own TMDB card, Squishy! Black Clover) is its one part, not the
+// franchise's TV parts (LampaX's WatchPlaceStore.yummyTv, WatchPlaceRowTest)
+{
+  for (const k in store) delete store[k];
+  watch.alts = null;
+  const ownGet = animeSkip.get, ownG = watch.groups;
+  watch.groups = (c, all, call) => call(0);
+  const asked = [];
+  const order = [1, 2, 3, 4].map((n) => ({ anime_id: n, anime_url: 't' + n, type: { alias: 'tv' } }));
+  const page = (alias) => (path, ok) => {
+    asked.push(path);
+    if (path.indexOf('kp_ids=') > 0) return ok([{ anime_id: 9, anime_url: 'first' }]);
+    ok({ type: { alias: path.indexOf('/first?') > 0 ? alias : 'tv' }, episodes: { count: 10, aired: 10 }, viewing_order: order });
+  };
+  animeSkip.get = page('ona');
+  watch.alt({ id: 60, original_name: 'S', original_title: 'S', kinopoisk_id: 88, seasons: [{ season_number: 1, episode_count: 10 }] });
+  assert.deepStrictEqual(watch.altOf({ id: 60 }).y, [10]);
+  assert.deepStrictEqual(asked.slice(1), ['/anime/first?need_videos=false', '/anime/first?need_videos=false']);
+  watch.alts = null;
+  animeSkip.get = page('tv');
+  watch.alt({ id: 61, original_name: 'T', original_title: 'T', kinopoisk_id: 89, seasons: [{ season_number: 1, episode_count: 40 }] });
+  assert.deepStrictEqual(watch.altOf({ id: 61 }).y, [10, 10, 10, 10]);
+  animeSkip.get = ownGet; watch.groups = ownG;
+}
+
 assert.strictEqual(watch.place({}, { 1: 24, 2: 13 }, true, { src: '', balancer: 'x', season: 3, episode: 5, min: 1, max: 13, seasons: 3 }, { y: [24, 13, 13] }), null);
 
 // alt() is not triggered for a non-anime card with an unproven season

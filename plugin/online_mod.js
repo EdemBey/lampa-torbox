@@ -1063,7 +1063,10 @@
           var tv = (full.viewing_order || []).filter(function (v) {
             return v.type && v.type.alias == 'tv';
           });
-          if (!tv.length) tv = [first];
+          // A page that is not TV itself (an ONA, OVA or special with its own TMDB card, Squishy! Black Clover) is its one
+          // part: the franchise's TV parts are another show's seasons (LampaX's WatchPlaceStore.yummyTv, 2026-12-07)
+          var own = full.type && full.type.alias;
+          if (!tv.length || own && own != 'tv') tv = [first];
           var parts = [];
           var ids = [];
           var left = tv.length;
@@ -15486,18 +15489,34 @@
           } else callback({});
         };
 
+        // The card's own Shikimori id (yummyani's yani_shikimori) names one title: its first result, before the title
+        // search (LampaX's KodikRows.byShikimoriUrl, 2026-12-07). Not for a part picked from the viewing order.
+        var kodik_search_by_shikimori = function kodik_search_by_shikimori(callback, error) {
+          var shiki = String((object.movie.yani_shikimori || [])[0] || '');
+          if (object.clarification || +object.movie.yani_part_index >= 0 || !/^\d+$/.test(shiki)) return callback(null);
+          var params = Lampa.Utils.addUrlComponent('', 'token=' + token);
+          params = Lampa.Utils.addUrlComponent(params, 'limit=100');
+          params = Lampa.Utils.addUrlComponent(params, 'shikimori_id=' + shiki);
+          kodik_api_search(params, function (json) {
+            callback(json && json.results && json.results[0] || null);
+          }, error);
+        };
+
         var error = component.empty.bind(component);
         var kodik_search_usual = function () {
           kodik_search_by_id(function (json) {
             display(json && json.results, function () {
-              kodik_search_by_title_part(function (json) {
-                display(json && json.results, function () {
-                  kodik_search_by_title(function (json) {
-                    display(json && json.results, function () {
-                      component.emptyForQuery(select_title);
-                    });
-                  }, error);
-                });
+              kodik_search_by_shikimori(function (media) {
+                if (media) return success({ media: media });
+                kodik_search_by_title_part(function (json) {
+                  display(json && json.results, function () {
+                    kodik_search_by_title(function (json) {
+                      display(json && json.results, function () {
+                        component.emptyForQuery(select_title);
+                      });
+                    }, error);
+                  });
+                }, error);
               }, error);
             });
           }, error);
