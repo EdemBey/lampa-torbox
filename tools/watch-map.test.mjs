@@ -784,6 +784,29 @@ function q(extra) { return Object.assign({ src: '', balancer: 'rezka2' }, extra)
   animeSkip.get = ownGet; watch.groups = ownG;
 }
 
+// pinRow: an unproven Kodik entry is still played (LampaX's WatchPlaceRow.sourceOf guess, the owner's call 2026-12-08):
+// by the parts before it in YummyAnime's order, else by its own numbers (WatchPlaceRowTest.testSourceOf)
+{
+  const rows = (src, n) => Array.from({ length: n }, (_, i) => ({ item: 'e' + (i + 1), element: { season: '1', episode: i + 1, watch_place: null, watch_pending: true, watch_info: { src } } }));
+  const ownAlts = watch.alts;
+  // an airing show: TMDB lists 12, Kodik and YummyAnime 9 aired
+  const ongoing = { id: 313346, original_title: 'Tsuihou', original_name: 'Tsuihou', seasons: [{ season_number: 1, episode_count: 12 }] };
+  watch.alts = { tmdb_313346: { y: [9], ys: ['63431'] }, tmdb_7: { y: [12, 10], ys: ['1', '2'] } };
+  assert.strictEqual(watch.pinRow({ season: 1, episode: 1 }, rows('shiki:63431', 9), ongoing), 'e1');
+  assert.strictEqual(watch.pinRow({ season: 1, episode: 9 }, rows('shiki:63431', 9), ongoing), 'e9');
+  assert.strictEqual(watch.pinRow({ season: 1, episode: 10 }, rows('shiki:63431', 9), ongoing), null); // not out yet
+  // its second part airing (TMDB 12 + 13, Kodik's own entry 10 so far)
+  const two = { id: 7, original_title: 'Two', original_name: 'Two', seasons: [{ season_number: 1, episode_count: 12 }, { season_number: 2, episode_count: 13 }] };
+  assert.strictEqual(watch.pinRow({ season: 2, episode: 3 }, rows('shiki:2', 10), two), 'e3');
+  assert.strictEqual(watch.pinRow({ season: 1, episode: 3 }, rows('shiki:2', 10), two), null); // part 1 is another entry
+  // a placed row still wins, and without the card nothing is guessed (as before)
+  const placed = rows('shiki:2', 10);
+  placed[4].element.watch_place = { season: 2, episode: 3 };
+  assert.strictEqual(watch.pinRow({ season: 2, episode: 3 }, placed, two), 'e5');
+  assert.strictEqual(watch.pinRow({ season: 2, episode: 3 }, rows('shiki:2', 10)), null);
+  watch.alts = ownAlts;
+}
+
 assert.strictEqual(watch.place({}, { 1: 24, 2: 13 }, true, { src: '', balancer: 'x', season: 3, episode: 5, min: 1, max: 13, seasons: 3 }, { y: [24, 13, 13] }), null);
 
 // alt() is not triggered for a non-anime card with an unproven season

@@ -1385,10 +1385,11 @@
         return best;
       },
       // the list row of the pinned episode (rows: the item menu's entries, {item, element})
-      pinRow: function pinRow(pin, rows) {
+      pinRow: function pinRow(pin, rows, card) {
         // a film (no pin): its first row
         if (!pin) return rows && rows[0] ? rows[0].item : null;
         var raw = null;
+        var loose = [];
         for (var i = 0; i < (rows || []).length; i++) {
           var el = rows[i].element || {};
           var w = el.watch_place;
@@ -1396,11 +1397,31 @@
           // an episode whose place is not proven: its own numbers only move the focus; a source numbering by its own
           // releases (Kodik's parts with an OVA as a season, AniLibria) is never taken by its numbers
           if (!w && !raw && el.season == pin.season && el.episode == pin.episode && !(el.watch_info && el.watch_info.src)) raw = rows[i].item;
+          else if (!w && el.watch_pending && el.watch_info && el.watch_info.src) loose.push(rows[i]);
         }
-        return raw;
+        return raw || (card ? this.guess(pin, loose, card) : null);
+      },
+      // An entry the rules could not prove (an airing show: TMDB lists 12, Kodik 9) is still played: by the parts before
+      // it in YummyAnime's order, else by its own numbers (LampaX's WatchPlaceRow guess, the owner's call 2026-12-08)
+      guess: function guess(pin, loose, card) {
+        var abs = +pin.episode;
+        (card.seasons || []).forEach(function (s) {
+          if (s.season_number > 0 && s.season_number < pin.season) abs += s.episode_count || 0;
+        });
+        var alt = this.altOf(card);
+        var own = null;
+        for (var i = 0; i < loose.length; i++) {
+          var el = loose[i].element;
+          var m = /^shiki:(\d+)$/.exec(el.watch_info.src);
+          var k = m && alt && alt.ys && alt.y ? alt.ys.indexOf(m[1]) : -1;
+          if (k >= 0 && k < alt.y.length && +el.season === 1) {
+            if (this.bounds(alt.y)[k] + +el.episode === abs) return loose[i].item;
+          } else if (!own && el.season == pin.season && el.episode == pin.episode) own = loose[i].item;
+        }
+        return own;
       },
       // "По сериям": per voice, the row of the pinned episode (rows: {season, voice, element}, in the source's order)
-      pinVariants: function pinVariants(pin, rows) {
+      pinVariants: function pinVariants(pin, rows, card) {
         var by = {};
         var order = [];
         (rows || []).forEach(function (r) {
@@ -1412,7 +1433,7 @@
         });
         var self = this;
         return order.map(function (v) {
-          return self.pinRow(pin, by[v]);
+          return self.pinRow(pin, by[v], card);
         }).filter(Boolean);
       },
       // the balancer season whose label carries the pinned season's number, -1 if none
@@ -21050,7 +21071,7 @@
         }
 
         if (object.watch_pin && !pin_done) {
-          var pinned = watch.pinRow(object.watch_pin, contextmenu_all);
+          var pinned = watch.pinRow(object.watch_pin, contextmenu_all, object.movie);
           if (pinned) {
             last = pinned[0];
             pin_done = true;
@@ -22512,7 +22533,7 @@
         stage = 'play';
         // a film whose source has no voice list: the voice is the row with that title
         var byTitle = !pin && want != null && !(labels.voice && labels.voice.length);
-        var row = byTitle ? (rows.filter(function (r) { return ((r.element || {}).title || '') === want; })[0] || {}).item : watch.pinRow(pin, rows);
+        var row = byTitle ? (rows.filter(function (r) { return ((r.element || {}).title || '') === want; })[0] || {}).item : watch.pinRow(pin, rows, card);
         // only Lampa's timeline knows the episode: look for it in the source's other seasons; if the voice's seasons lack it, once more without the voice
         if (!row && pick.scan && (scanNext() || want != null && (want = null, scanned = {}, scanNext()))) return;
         if (!row) return fail();
@@ -22763,7 +22784,7 @@
         });
         g.rows = [];
         g.res = res;
-        g.found = res && res.status === 'ok' ? watch.pinVariants(pin, res.rows) : [];
+        g.found = res && res.status === 'ok' ? watch.pinVariants(pin, res.rows, card) : [];
         g.st = !res ? 'loading' : res.status === 'error' ? 'error' : res.status === 'choose' ? 'choose' : g.found.length ? 'ok' : 'empty';
         g.head.removeClass(STATES).addClass('online-mod-variant--' + g.st);
         g.head.find('.online-mod-variant__status').toggleClass('is-loading', !res);
