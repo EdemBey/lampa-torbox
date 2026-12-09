@@ -23258,19 +23258,7 @@
       '.focus .online-mod-variants__chip--error{background:#ff5d63;color:#fff}',
       '.online-mod-variants--static *{animation:none!important;transition:none!important}',
       '.online-mod-variants--static .focus{transform:none!important}',
-      // phone: one column; resume is the primary button; an open source's voices hang under it as one card of content-sized pills
-      '@media screen and (max-width:767px){',
-      '.online-mod-variants{padding:0 .8em}.online-mod-variants__hero{display:none}.online-mod-variants__progress{width:10em}.online-mod-variants__body{padding:.3em 0 3em}',
-      '.online-mod-variants__resume{background:#fff;color:#000;padding:.8em 1em}.online-mod-variants__resume .online-mod-variants__play{width:2.3em;height:2.3em;background:#000;color:#fff}',
-      '.online-mod-variant{padding:.75em .9em}.online-mod-variant__mono{width:2.2em;height:2.2em;margin-right:.8em}.online-mod-variant__title{font-size:1.1em}',
-      '.online-mod-variant--open{margin-bottom:0;border-radius:.9em .9em 0 0}',
-      '.online-mod-variants__voices{margin:0 0 .5em;padding:.3em .6em .6em;border-radius:0 0 .9em .9em;background:rgba(255,255,255,.06)}.online-mod-variants__voices:before{display:none}',
-      '.online-mod-variants__voice{width:auto;max-width:100%;margin:0 .4em .4em 0;padding:.6em .75em}.online-mod-variants__voice .online-mod-variants__chip--hd{display:none}',
-      '.online-mod-variant__subtitle{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}',
-      '.online-mod-variants__failed{margin:0 0 .5em;padding:.5em .5em 0;border-radius:0 0 .9em .9em;background:rgba(255,255,255,.04)}',
-      '.online-mod-variants__utils{flex-wrap:wrap}.online-mod-variants__util{flex:1 1 auto;margin-bottom:.5em;text-align:center}',
-      '.online-mod-variants .focus{transform:none!important;box-shadow:none!important}',
-      '}',
+      '@media screen and (max-width:767px){.online-mod-variants{padding:0 1em}.online-mod-variants__hero{display:none}.online-mod-variants__voices,.online-mod-variants__failed{margin-left:1em}.online-mod-variants__voice{width:49%}.online-mod-variants__progress{width:10em}}',
       '@keyframes online-mod-spin{to{transform:rotate(360deg)}}',
       '@keyframes online-mod-shimmer{from{background-position:200% 0}to{background-position:-200% 0}}'
     ].join('');
