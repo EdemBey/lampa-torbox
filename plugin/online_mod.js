@@ -1668,6 +1668,52 @@
     var watch = watchMix([watchIndex, watchProofs, watchRules, watchStores, watchTimeline, watchResume, watchMenu]);
     window.online_mod_watch = watch;
     // @end watch
+    // @module voice-keys
+    // The names one voice carries in different sources, to list it once: «Амедиа (Amedia)» and «Amedia», «Дубляж» and
+    // «Дублированный». Two names are one voice when they share a key: each part, outside and inside brackets, in Latin
+    // letters without service words. No "one name inside the other": AniDUB and AniDUB Online are two voices.
+    // whole names only: «Украинский дубляж» is not «Дубляж»
+    var VOICE_ALIAS = [[/^(дубляж|дублированный|dub|dubbed|dubbing)$/, 'dub'], [/^кубик в кубе$|\(kubik/, 'kubik'], [/^(оригинал|оригинальный|original)(\s*\(|$)/, 'orig']];
+    var VOICE_WORDS = ['озвучка', 'озвучание', 'студия', 'субтитры', 'studio', 'subtitles', 'subs', 'voice'];
+    // one voice under other names, as keys (the owner's list, 2026-12-09: AniLibria is AniLiberty now)
+    var VOICE_SAME = { aniliberty: 'anilibria', anilibriatv: 'anilibria', anilibriatop: 'anilibria', anilibriya: 'anilibria', aniliberti: 'anilibria', anilibertytv: 'anilibria' };
+    var VOICE_LAT = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'c', ч: 'ch', ш: 'sh', щ: 'sh', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya' };
+    // Brackets that tag a release, not a voice (Filmix «Дубляж [1080+, Rus]»: the owner's report, 2026-12-09): quality and
+    // Russian are dropped; another language stays as the voice's language, so «Дубляж [Ukr]» is not «Дубляж»
+    var VOICE_TAGS = ['rus', 'ru', 'рус', 'русский', 'russian', 'uhd', 'fhd', 'hd', 'sd', 'hdr', 'hdr10', 'sdr', 'dv', 'dolby', 'vision', '4k', '2k', 'web', 'dl', 'webdl', 'webrip', 'bdrip', 'hdrip', 'remux'];
+    var VOICE_LANG = { ukr: 'ukr', укр: 'ukr', ua: 'ukr', украинский: 'ukr', ukrainian: 'ukr', eng: 'eng', en: 'eng', англ: 'eng', английский: 'eng', english: 'eng' };
+    function voiceKeys(name) {
+      var lang = '';
+      var s = String(name || '').toLowerCase().replace(/[([]([^()[\]]*)[)\]]/g, function (all, inner) {
+        var tags = true;
+        var said = '';
+        inner.split(/[^a-zа-яё0-9]+/).forEach(function (w) {
+          if (!w || VOICE_TAGS.indexOf(w) >= 0 || /^\d{3,4}p?$/.test(w)) return;
+          if (VOICE_LANG[w]) said = VOICE_LANG[w];else tags = false;
+        });
+        if (tags && said) lang = said;
+        return tags ? ' ' : all;
+      }).replace(/^\s+|\s+$/g, '');
+      return voiceBase(s).map(function (k) {
+        return lang ? k + ':' + lang : k;
+      });
+    }
+    function voiceBase(s) {
+      for (var i = 0; i < VOICE_ALIAS.length; i++) if (VOICE_ALIAS[i][0].test(s)) return [VOICE_ALIAS[i][1]];
+      var keys = [];
+      s.split(/[()[\]]/).forEach(function (part) {
+        var k = part.split(/[^a-zа-яё0-9]+/).filter(function (w) {
+          return VOICE_WORDS.indexOf(w) < 0;
+        }).join('').replace(/[а-яё]/g, function (c) {
+          return VOICE_LAT[c];
+        });
+        k = VOICE_SAME[k] || k;
+        // shorter keys say too little: «(+субтитры)» or «(EN)» would join unrelated voices
+        if (k.length >= 3 && keys.indexOf(k) < 0) keys.push(k);
+      });
+      return keys.length ? keys : [s];
+    }
+    // @end voice-keys
     // @module watch-misc
     // Not episode placing, but kept beside it: they read the card id the same way (watch.id)
     // the best resolution any row names (720p, 1080p, 4K), capped at cap: the highest that really plays for this source (0 = no cap)
@@ -21250,6 +21296,8 @@
         online_mod_episode_short: { ru: 'Е', en: 'E' },
         online_mod_variants_choose: { ru: 'несколько совпадений — выберите', en: 'several matches: pick one' },
         online_mod_variants_voices: { ru: 'озвучек:', en: 'voices:' },
+        online_mod_variants_more: { ru: 'Ещё {n}', en: '{n} more' },
+        online_mod_variants_also: { ru: '{b} и ещё {n}', en: '{b} and {n} more' },
         online_mod_variants_open: { ru: 'Открыть источник', en: 'Open the source' },
         online_mod_variants_reset: { ru: 'Сбросить выбранный тайтл', en: 'Forget the picked title' },
         online_mod_variants_retry: { ru: 'Обновить', en: 'Reload' },
@@ -22637,6 +22685,10 @@
         return !!rec && rec.b === g.b.name && (r.voice === rec.v || !rec.v && g.found.length === 1);
       };
       var timeline = object.episode && object.episode.data && object.episode.data.timeline || {};
+      // a phone lists voices, not sources: what the sources found merged by voice (vlist), see voices()
+      var phone = !!(window.matchMedia && window.matchMedia('(max-width:767px)').matches);
+      var vlist = null;
+      var vAll = false;
       var cont = null;
       var stats = null;
       var left = null;
@@ -22680,9 +22732,10 @@
       var badgeChip = function badgeChip(badge) {
         return badge ? chip(badge, 'online-mod-variants__chip--' + badge.toLowerCase()) : null;
       };
-      // before any HDrezka playback there is no saved result yet: the Premium setting decides
+      // HDrezka's plain 1080p is its 720p, only «1080p Ultra» is (the owner's report, 2026-12-09): FHD once the account
+      // has played an Ultra tier (online_mod_rezka2_best), else HD whatever the Premium setting says
       var capOf = function capOf(b) {
-        return b.name === 'rezka2' ? +Lampa.Storage.get('online_mod_rezka2_best', 0) || (Lampa.Storage.field('online_mod_rezka2_show_premium') === true ? 1080 : 720) : 0;
+        return b.name === 'rezka2' ? +Lampa.Storage.get('online_mod_rezka2_best', 0) || 720 : 0;
       };
       var headSub = function headSub(g) {
         var found = g.found;
@@ -22886,6 +22939,108 @@
         cont.find('b').text(r ? time ? L('online_mod_resume') + ' ' + L('online_mod_variants_from') + ' ' + time : L('online_mod_variants_mine_play') : g.st === 'loading' ? L('online_mod_variants_finding') : g.st === 'choose' ? L('online_mod_variants_pick') : L('online_mod_variants_lost'));
         cont.find('small').text([rec.v, g.b.title, r ? qualityBadge([r.element.quality], capOf(g.b)) : ''].filter(Boolean).join(' · '));
       };
+      var pickOf = function pickOf(x) {
+        return { season: x.r.season, voice_name: x.r.voice };
+      };
+      // phone: one row per voice, its best source plays on a tap; the count lists the other sources
+      var voiceList = function voiceList() {
+        if (!vlist) return;
+        var list = [];
+        var by = {};
+        order.forEach(function (n) {
+          var g = groups[n];
+          if (g.st !== 'ok') return;
+          g.found.forEach(function (r) {
+            var name = r.voice || g.b.title;
+            var ks = r.voice ? voiceKeys(r.voice) : ['src:' + n];
+            var e = null;
+            ks.forEach(function (k) {
+              e = e || by[k] || null;
+            });
+            // a source never lists one voice twice: two of its voices on one key are two voices
+            if (e && e.all.some(function (x) { return x.g === g; })) e = null;
+            if (!e) list.push(e = { k: ks.join('|'), name: name, all: [] });
+            ks.forEach(function (k) {
+              by[k] = by[k] || e;
+            });
+            if (name.length < e.name.length) e.name = name;
+            var q = qualityBadge([r.element.quality], capOf(g.b));
+            // Alloha plays FHD or 4K whatever its list says (the owner's call, 2026-12-09)
+            if (g.b.name === 'alloha' && (RANK[q] || 0) < RANK.FHD) q = 'FHD';
+            e.all.push({ g: g, r: r, q: q });
+            if (mine(g, r)) e.mine = true;
+          });
+        });
+        // sources keep the user's order among equal qualities: sort only by rank, stably
+        var rank = function rank(x) {
+          return RANK[x.q] || 0;
+        };
+        list.forEach(function (e) {
+          // Alloha always first (the owner's call, 2026-12-09), then by quality, then the user's order
+          var alloha = function alloha(x) { return x.g.b.name === 'alloha' ? 1 : 0; };
+          e.all = e.all.map(function (x, i) { return [x, i]; }).sort(function (a, b) { return alloha(b[0]) - alloha(a[0]) || rank(b[0]) - rank(a[0]) || a[1] - b[1]; }).map(function (a) { return a[0]; });
+        });
+        // the owner's order (2026-12-09): the voice you watched, then by the best quality any source has it in, then by how
+        // many sources have it, then as found
+        var top = function top(e) {
+          return e.all.reduce(function (m, x) { return Math.max(m, rank(x)); }, 0);
+        };
+        list = list.map(function (e, i) { return [e, i]; }).sort(function (a, b) {
+          return (b[0].mine ? 1 : 0) - (a[0].mine ? 1 : 0) || top(b[0]) - top(a[0]) || b[0].all.length - a[0].all.length || a[1] - b[1];
+        }).map(function (a) { return a[0]; });
+        var keep = last && $.contains(vlist[0], last) ? $(last).closest('.online-mod-variants__vrow').data('k') : null;
+        if (keep) last = null;
+        vlist.empty().toggle(list.length > 0);
+        var MAX = 8;
+        list.slice(0, vAll || list.length <= MAX + 1 ? list.length : MAX).forEach(function (e) {
+          var best = e.all[0];
+          var item = $('<div class="online-mod-variants__vrow"><div class="online-mod-variants__vmain selector"><div class="online-mod-variants__vtext"><div class="online-mod-variants__vname"></div><div class="online-mod-variants__vsub"></div></div></div></div>').data('k', e.k);
+          var main = focusable(item.find('.online-mod-variants__vmain'));
+          main.find('.online-mod-variants__vname').text(e.name);
+          if (e.mine) main.find('.online-mod-variants__vname').append($('<i></i>').text(L('online_mod_variants_mine')));
+          main.find('.online-mod-variants__vsub').text(e.all.length > 1 ? L('online_mod_variants_also').replace('{b}', best.g.b.title).replace('{n}', e.all.length - 1) : best.g.b.title);
+          main.append(badgeChip(best.q));
+          main.on('hover:enter', function () {
+            open(best.g.b, pickOf(best));
+          });
+          // hold: the source's own menu (open it, move it, reload), as on the TV
+          main.on('hover:long', function () {
+            actions(best.g.b);
+          });
+          if (e.all.length > 1) {
+            var more = focusable($('<div class="online-mod-variants__vmore selector"><span></span></div>'));
+            more.find('span').text(e.all.length);
+            more.on('hover:enter', function () {
+              Lampa.Select.show({
+                title: e.name,
+                items: e.all.map(function (x) {
+                  return { title: x.g.b.title, subtitle: x.q || '', x: x };
+                }),
+                onBack: function onBack() {
+                  Lampa.Controller.toggle('content');
+                },
+                onSelect: function onSelect(a) {
+                  Lampa.Controller.toggle('content');
+                  open(a.x.g.b, pickOf(a.x));
+                }
+              });
+            });
+            item.append(more);
+          }
+          vlist.append(item);
+          if (keep === e.k) last = main[0];
+        });
+        if (!vAll && list.length > MAX + 1) {
+          var all = focusable($('<div class="online-mod-variants__vall selector"></div>').text(L('online_mod_variants_more').replace('{n}', list.length - MAX)));
+          all.on('hover:enter', function () {
+            vAll = true;
+            last = null;
+            voiceList();
+            refresh();
+          });
+          vlist.append(all);
+        }
+      };
       // the column's progress, the hero's totals and the «Продолжить» row
       var summary = function summary() {
         var total = order.length;
@@ -22907,6 +23062,7 @@
         stats.find('span').eq(0).text(L('online_mod_variants_best') + (top && top.badge ? ' · ' + top.b.title : ''));
         stats.find('b').eq(1).text(voices);
         if (cont) resume();
+        voiceList();
       };
       // the still's bar and «Вы остановились на …»: drawn again after «Отметить просмотренной»
       var progress = function progress(el) {
@@ -23010,6 +23166,7 @@
       this.create = function () {
         if (!$('#online-mod-variants-css').length) $('head').append('<style id="online-mod-variants-css">' + variantsScreen.css + '</style>');
         if (Lampa.Storage.field('animation') === false) html.addClass('online-mod-variants--static');
+        if (phone) html.addClass('online-mod-variants--phone');
         var enabled = Balancers.filter(function (b) {
           return !b.disabled;
         });
@@ -23027,7 +23184,9 @@
           if (!g) return;
           if (r) open(g.b, { season: r.season, voice_name: r.voice });else if (g.st === 'choose') choose(g.b);else if (g.st !== 'loading') open(g.b);
         });
-        scroll.append(cont);
+        // phone: «Продолжить» goes last and sticks to the bottom, under the thumb
+        if (!phone) scroll.append(cont);
+        if (phone) scroll.append(vlist = $('<div class="online-mod-variants__vlist"></div>').hide());
         scroll.append(main);
         enabled.forEach(function (b) {
           var g = groups[b.name] = { b: b, head: row(b.title, initials(b.title)), box: $('<div class="online-mod-variants__voices"></div>').hide(), block: $('<div></div>'), rows: [], res: null, found: [], st: 'loading', collapsed: true };
@@ -23046,7 +23205,7 @@
           });
           main.append(g.block.append(g.head, g.box));
         });
-        failed.head = row(L('online_mod_variants_failed' + F), '').addClass('online-mod-variant--empty');
+        failed.head = row(L('online_mod_variants_failed' + F), '').addClass('online-mod-variant--empty online-mod-variants__failhead');
         failed.wrap = $('<div></div>').append(failed.head, failed.box);
         failed.head.on('hover:enter', function () {
           foldFailed(!failed.open);
@@ -23095,6 +23254,27 @@
           utils.append(mark);
         }
         if (utils.children().length) scroll.append(utils);
+        // phone: the bottom buttons hide behind «⋯» in the column's head
+        if (phone && utils.children().length) {
+          var menu = $('<div class="online-mod-variants__menu selector">\u22EF</div>');
+          menu.on('hover:enter', function () {
+            Lampa.Select.show({
+              title: card.title || card.name || '',
+              items: utils.children().toArray().map(function (el) {
+                return { title: $(el).text(), el: el };
+              }),
+              onBack: function onBack() {
+                Lampa.Controller.toggle('content');
+              },
+              onSelect: function onSelect(a) {
+                Lampa.Controller.toggle('content');
+                $(a.el).trigger('hover:enter');
+              }
+            });
+          });
+          colHead.append(menu);
+        }
+        if (phone) scroll.append(cont);
         enabled.forEach(function (b) {
           fill(b, null);
         });
@@ -23259,6 +23439,33 @@
       '.online-mod-variants--static *{animation:none!important;transition:none!important}',
       '.online-mod-variants--static .focus{transform:none!important}',
       '@media screen and (max-width:767px){.online-mod-variants{padding:0 1em}.online-mod-variants__hero{display:none}.online-mod-variants__voices,.online-mod-variants__failed{margin-left:1em}.online-mod-variants__voice{width:49%}.online-mod-variants__progress{width:10em}}',
+      // phone (online-mod-variants--phone): a list of voices; sources that found them hide, «Продолжить» sticks to the bottom
+      '.online-mod-variants--phone {padding:0 .8em}.online-mod-variants--phone .online-mod-variants__hero,.online-mod-variants--phone .online-mod-variants__utils,.online-mod-variants--phone .online-mod-variant--ok,.online-mod-variants--phone .online-mod-variant--loading,.online-mod-variants--phone .online-mod-variants__voices{display:none!important}',
+      '.online-mod-variants--phone .online-mod-variants__colhead{flex-wrap:wrap;align-items:center;padding:.4em 0 .6em}.online-mod-variants--phone .online-mod-variants__colhead>div:first-child{flex:1}',
+      '.online-mod-variants--phone .online-mod-variants__progress{order:3;width:100%;margin:.7em 0 0}.online-mod-variants--phone .online-mod-variants__progress-text{text-align:left;font-size:.8em;opacity:.55}.online-mod-variants--phone .online-mod-variants__progress-bar{height:2px}',
+      '.online-mod-variants--phone .online-mod-variants__menu{width:1.9em;height:1.9em;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:1.5em;font-weight:700}',
+      '.online-mod-variants--phone .online-mod-variants__body{padding:.2em 0 1em}',
+      '.online-mod-variants--phone .online-mod-variants__vlist{border-radius:1em;background:rgba(255,255,255,.06);overflow:hidden}',
+      '.online-mod-variants--phone .online-mod-variants__vrow{display:flex;align-items:center}.online-mod-variants--phone .online-mod-variants__vrow+.online-mod-variants__vrow,.online-mod-variants--phone .online-mod-variants__vall{border-top:1px solid rgba(255,255,255,.07)}',
+      '.online-mod-variants--phone .online-mod-variants__vmain{flex:1;min-width:0;display:flex;align-items:center;min-height:3.7em;padding:.6em 1em}',
+      '.online-mod-variants--phone .online-mod-variants__vrow .online-mod-variants__vmain:not(:last-child){padding-right:.3em}',
+      '.online-mod-variants--phone .online-mod-variants__vtext{flex:1;min-width:0}',
+      '.online-mod-variants--phone .online-mod-variants__vname{font-size:1.1em;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.online-mod-variants--phone .online-mod-variants__vname i{font-style:normal;margin-left:.6em;font-size:.6em;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#3ddc84;vertical-align:.15em}',
+      '.online-mod-variants--phone .online-mod-variants__vsub{margin-top:.15em;font-size:.85em;opacity:.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.online-mod-variants--phone .online-mod-variants__vmain .online-mod-variants__chip{margin-left:.6em}',
+      '.online-mod-variants--phone .online-mod-variants__vmore{width:3em;align-self:stretch;display:flex;align-items:center;justify-content:center;flex-shrink:0}',
+      '.online-mod-variants--phone .online-mod-variants__vmore span{min-width:1.7em;height:1.7em;padding:0 .45em;box-sizing:border-box;border-radius:1em;background:rgba(255,255,255,.1);font-size:.85em;font-weight:700;display:flex;align-items:center;justify-content:center}',
+      '.online-mod-variants--phone .online-mod-variants__vall{padding:.9em;text-align:center;font-weight:600;opacity:.7}',
+      '.online-mod-variants--phone .online-mod-variants__vmain.focus,.online-mod-variants--phone .online-mod-variants__vmore.focus,.online-mod-variants--phone .online-mod-variants__vall.focus,.online-mod-variants--phone .online-mod-variants__menu.focus{background:rgba(255,255,255,.1)}',
+      '.online-mod-variants--phone .online-mod-variant--choose{margin-top:.8em;background:rgba(255,176,32,.1);box-shadow:inset 0 0 0 1px rgba(255,176,32,.25)}.online-mod-variants--phone .online-mod-variant--choose:before,.online-mod-variants--phone .online-mod-variant--choose .online-mod-variant__mono{display:none}',
+      '.online-mod-variants--phone .online-mod-variants__failhead{margin-top:.4em;padding:.8em .3em;background:none!important;box-shadow:none!important}.online-mod-variants--phone .online-mod-variants__failhead:before,.online-mod-variants--phone .online-mod-variants__failhead .online-mod-variant__mono{display:none}',
+      '.online-mod-variants--phone .online-mod-variants__failhead .online-mod-variant__title{font-size:.85em;opacity:.45}.online-mod-variants--phone .online-mod-variants__failhead .online-mod-variant__subtitle{white-space:normal;opacity:.35}',
+      '.online-mod-variants--phone .online-mod-variants__failed{margin-left:0}',
+      '.online-mod-variants--phone .online-mod-variants__resume{position:sticky;bottom:.6em;z-index:2;margin:1em 0 0;padding:.6em .7em;border:0;background:rgba(30,36,38,.96);box-shadow:0 .6em 1.8em rgba(0,0,0,.5),inset 0 0 0 1px rgba(255,255,255,.08)}',
+      '.online-mod-variants--phone .online-mod-variants__resume .online-mod-variants__play{width:2.6em;height:2.6em;margin-right:.8em;background:#ffb020;color:#241700}',
+      '.online-mod-variants--phone .online-mod-variants__resume.focus{background:rgba(48,56,58,.98);color:#fff}',
+      '.online-mod-variants--phone .focus{transform:none!important;box-shadow:none}',
       '@keyframes online-mod-spin{to{transform:rotate(360deg)}}',
       '@keyframes online-mod-shimmer{from{background-position:200% 0}to{background-position:-200% 0}}'
     ].join('');
