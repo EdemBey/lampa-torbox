@@ -22610,6 +22610,12 @@
         });
         return item;
       };
+      // Lampa binds touch and click (bindEvents) only to what enters the page already a .selector, through its MutationObserver;
+      // a row that gets the class later answers the remote only. Put back in its own place, it is seen again, with the class.
+      var touchable = function touchable(item) {
+        var n = item[0];
+        if (n && n.parentNode) n.parentNode.insertBefore(n, n.nextSibling);
+      };
       var row = function row(title, mono) {
         var item = $('<div class="online-mod-variant selector"><div class="online-mod-variant__mono"></div><div class="online-mod-variant__text"><div class="online-mod-variant__title"></div><div class="online-mod-variant__subtitle"></div></div><div class="online-mod-variant__right"></div><div class="online-mod-variant__status"></div></div>');
         item.find('.online-mod-variant__title').text(title);
@@ -22771,6 +22777,7 @@
         g.rows.forEach(function (r) {
           r.toggleClass('selector', !folded);
           if (folded && last === r[0]) last = g.head[0];
+          if (!folded) touchable(r);
         });
         var has = g.rows.length > 0;
         g.box.toggle(has && !folded);
@@ -22824,6 +22831,7 @@
       var resume = function resume() {
         var g = rec && groups[rec.b];
         cont.toggle(!!g).toggleClass('selector', !!g);
+        if (g) touchable(cont);
         if (!g) {
           if (last === cont[0]) last = null;
           return;
