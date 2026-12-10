@@ -23307,15 +23307,19 @@
           refresh();
         });
         srcs.append(all);
-        order.forEach(function (n) {
+        // only what found something, the source with the most voices first (the owner's call, 2026-12-11), the user's
+        // order among equals; an empty or broken source takes no room
+        order.filter(function (n) {
+          return groups[n].st === 'ok';
+        }).sort(function (a, b) {
+          return groups[b].found.length - groups[a].found.length;
+        }).forEach(function (n) {
           var g = groups[n];
-          var ok = g.st === 'ok';
           var chip = $('<div class="online-mod-variants__src"><span></span><b></b></div>');
           chip.find('span').text(g.b.title);
-          chip.find('b').text(g.st === 'loading' ? '\u2026' : ok ? g.found.length : g.st === 'choose' ? '?' : '\u2014');
-          chip.toggleClass('is-on', vFilter === n).toggleClass('is-off', !ok);
-          srcs.append(focusable(chip).toggleClass('selector', ok));
-          if (!ok) return;
+          chip.find('b').text(g.found.length);
+          chip.toggleClass('is-on', vFilter === n);
+          srcs.append(focusable(chip).addClass('selector'));
           chip.on('hover:enter', function () {
             pickSource(n);
           });
@@ -23861,11 +23865,9 @@
       '.online-mod-variants--phone .online-mod-variants__count{display:none}',
       '.online-mod-variants--phone .online-mod-variants__menu{width:2.2em;height:2.2em;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:1.4em;font-weight:700;background:rgba(255,255,255,.08)}',
       // the sources as chips: a thumb's height each, the picked one in the accent colour; the row scrolls on its own
-      '.online-mod-variants--phone .online-mod-variants__srcs{order:4;width:100%;display:flex;overflow-x:auto;overflow-y:hidden;margin:.55em 0 0;padding:.1em 0 .1em;-webkit-overflow-scrolling:touch;-webkit-mask-image:linear-gradient(90deg,#000 0,#000 calc(100% - 1.6em),rgba(0,0,0,0) 100%);mask-image:linear-gradient(90deg,#000 0,#000 calc(100% - 1.6em),rgba(0,0,0,0) 100%)}',
-      '.online-mod-variants--phone .online-mod-variants__srcs::-webkit-scrollbar{display:none}',
-      '.online-mod-variants--phone .online-mod-variants__src{flex:0 0 auto;display:flex;align-items:center;min-height:2.8em;margin-right:.45em;padding:0 1em;border-radius:1.4em;background:rgba(255,255,255,.08);font-size:.95em;white-space:nowrap;-webkit-tap-highlight-color:transparent;transition:background-color .15s,color .15s}',
-      '.online-mod-variants--phone .online-mod-variants__src:last-child{margin-right:1.6em}',
-      '.online-mod-variants--phone .online-mod-variants__src b{margin-left:.45em;padding:.1em .45em;border-radius:.7em;background:rgba(255,255,255,.1);font-size:.85em;font-weight:700}',
+      '.online-mod-variants--phone .online-mod-variants__srcs{order:4;width:100%;display:flex;flex-wrap:wrap;margin:.55em 0 0;padding:.1em 0 .1em}',
+            '.online-mod-variants--phone .online-mod-variants__src{flex:0 0 auto;display:flex;align-items:center;min-height:2.8em;margin:0 .45em .45em 0;padding:0 1em;border-radius:1.4em;background:rgba(255,255,255,.08);font-size:.95em;white-space:nowrap;-webkit-tap-highlight-color:transparent;transition:background-color .15s,color .15s}',
+            '.online-mod-variants--phone .online-mod-variants__src b{margin-left:.45em;padding:.1em .45em;border-radius:.7em;background:rgba(255,255,255,.1);font-size:.85em;font-weight:700}',
       '.online-mod-variants--phone .online-mod-variants__src.is-on{background:#ffb020;color:#241700;font-weight:700}',
       '.online-mod-variants--phone .online-mod-variants__src.is-on b{background:rgba(0,0,0,.14)}',
       '.online-mod-variants--phone .online-mod-variants__src.is-off{opacity:.3}',
