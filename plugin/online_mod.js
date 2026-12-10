@@ -23326,6 +23326,12 @@
         });
         // a chip picked: the folded "not found" list would name every source, not the one asked
         failed.wrap.toggle(!vFilter);
+        // the chips wrap to two or three lines on a phone: the list's height is measured again, or its end sits below
+        // the screen and nothing can scroll to it
+        if (phone && scroll && scroll.minus) {
+          scroll.minus(colHead);
+          scroll.update();
+        }
       };
       // phone: one row per voice, its best source plays on a tap; the count lists the other sources
       var voiceList = function voiceList() {
