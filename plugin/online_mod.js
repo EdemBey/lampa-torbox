@@ -1673,10 +1673,21 @@
     // «Дублированный». Two names are one voice when they share a key: each part, outside and inside brackets, in Latin
     // letters without service words. No "one name inside the other": AniDUB and AniDUB Online are two voices.
     // whole names only: «Украинский дубляж» is not «Дубляж»
-    var VOICE_ALIAS = [[/^(дубляж|дублированный|dub|dubbed|dubbing)$/, 'dub'], [/^кубик в кубе$|\(kubik/, 'kubik'], [/^(оригинал|оригинальный|original)(\s*\(|$)/, 'orig']];
-    var VOICE_WORDS = ['озвучка', 'озвучание', 'студия', 'субтитры', 'studio', 'subtitles', 'subs', 'voice'];
+    // LampaX Where.ALIAS (089ac6d)
+    var VOICE_ALIAS = [[/^((рус\.?|русский)\s+)?(дубляж|дублированный|dub|dubbed|dubbing)$/, 'dub'], [/^кубик в кубе$|\(kubik/, 'kubik'],
+      // a language tag before it, as a source's own spelling («Eng.Original», «(PT) Original»), is still the original
+      [/^(\(?[a-z]{2,3}\)?[.\s]*)?(оригинал|оригинальный|оригинальная дорожка|original)(\s*\(|$)/, 'orig'],
+      // a Ukrainian dub by any spelling, Russian, Ukrainian or English
+      [new RegExp('^((укр|украинский|украинская|український|українське|ukr|ukrainian|ua)\\.?\\s*)?' + '(дубльований|дубльована|дублювання|((укр|украинский|украинская|український|українське|ukr|ukrainian|ua)\\.?\\s+)' + '(дубляж|дублированный|дублированная|dub|dubbed|dubbing))$'), 'ukrdub'],
+      // a voice named only by the language («Украинский», Alloha's) is the Ukrainian dub too
+      [/^(укр|украинский|украинская|український|українська|ukr|ukrainian|ua)\.?$/, 'ukrdub']];
+    // a merged alias's own name, not the shortest of its sources' («Dub» beside «Дубляж»), by VOICE_ALIAS's index (8bc02cc, 089ac6d)
+    var VOICE_ALIAS_NAME = ['Дубляж', 'Кубик в Кубе', 'Оригинал', 'Украинский дубляж', 'Украинский дубляж'];
+    // the kind of voice-over is not whose («(RU) MVO | AniMaunt»)
+    var VOICE_WORDS = ['озвучка', 'озвучание', 'студия', 'субтитры', 'studio', 'subtitles', 'subs', 'voice', 'mvo', 'dvo', 'avo'];
     // one voice under other names, as keys (the owner's list, 2026-12-09: AniLibria is AniLiberty now)
-    var VOICE_SAME = { aniliberty: 'anilibria', anilibriatv: 'anilibria', anilibriatop: 'anilibria', anilibriya: 'anilibria', aniliberti: 'anilibria', anilibertytv: 'anilibria' };
+    // «Дубляж Red Head Sound» is Red Head Sound's, a source's «Dubляж» (Latin and Cyrillic) is «Дубляж», «Яроцкий Михаил | Kyberpunk» is «Яроцкий» (8bc02cc)
+    var VOICE_SAME = { aniliberty: 'anilibria', anilibriatv: 'anilibria', anilibriatop: 'anilibria', anilibriya: 'anilibria', aniliberti: 'anilibria', anilibertytv: 'anilibria', dublyazhredheadsound: 'redheadsound', dublyazh: 'dub', yarockiymihailkyberpunk: 'yarockiy', yarockiymihail: 'yarockiy' };
     var VOICE_LAT = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'c', ч: 'ch', ш: 'sh', щ: 'sh', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya' };
     // Brackets that tag a release, not a voice (Filmix «Дубляж [1080+, Rus]»: the owner's report, 2026-12-09): quality and
     // Russian are dropped; another language stays as the voice's language, so «Дубляж [Ukr]» is not «Дубляж»
@@ -1694,24 +1705,175 @@
         if (tags && said) lang = said;
         return tags ? ' ' : all;
       }).replace(/^\s+|\s+$/g, '');
+      // the original has one language; a dub tagged Ukrainian is the Ukrainian dub
       return voiceBase(s).map(function (k) {
-        return lang ? k + ':' + lang : k;
+        return !lang || k === 'orig' ? k : k === 'dub' && lang === 'ukr' ? 'ukrdub' : k + ':' + lang;
       });
     }
     function voiceBase(s) {
       for (var i = 0; i < VOICE_ALIAS.length; i++) if (VOICE_ALIAS[i][0].test(s)) return [VOICE_ALIAS[i][1]];
       var keys = [];
-      s.split(/[()[\]]/).forEach(function (part) {
-        var k = part.split(/[^a-zа-яё0-9]+/).filter(function (w) {
-          return VOICE_WORDS.indexOf(w) < 0;
-        }).join('').replace(/[а-яё]/g, function (c) {
-          return VOICE_LAT[c];
+      s.split(/[()[\]|]/).forEach(function (part) { // «A | B» names one voice twice, as brackets do
+        var ws = [];
+        var cyr = true; // every word in Cyrillic letters: a person's name, not a studio's («AniDUB Online»)
+        part.split(/[^a-zа-яё0-9]+/).forEach(function (w) {
+          if (!w || VOICE_WORDS.indexOf(w) >= 0) return;
+          cyr = cyr && /^[а-яё]+$/.test(w);
+          ws.push(w.replace(/[а-яё]/g, function (c) {
+            return VOICE_LAT[c];
+          }));
         });
-        k = VOICE_SAME[k] || k;
-        // shorter keys say too little: «(+субтитры)» or «(EN)» would join unrelated voices
-        if (k.length >= 3 && keys.indexOf(k) < 0) keys.push(k);
+        var all = [ws.join('')];
+        // one actor by initial and by name, either order (Collaps «А. Гаврилов», «В. Королев» beside «Андрей Гаврилов», «Королев»,
+        // «Назаров Вадим»): an initial's name also stands by the surname alone.
+        // shortcut: initials can't tell А. Гаврилов from В. Гаврилов, nor Андрей from Алексей; a list naming both is rare.
+        if (ws.length === 2 && /^[a-z]+$/.test(ws[0]) && /^[a-z]+$/.test(ws[1])) {
+          var a = ws[0];
+          var b = ws[1];
+          if (a.length === 1) all.push(b);else if (b.length === 1) all.push(a);else {
+            all.push(a.charAt(0) + b);
+            all.push(b.charAt(0) + a);
+            // each word as a part key («~gavrilov»): it joins the surname alone, never another full name (see voiceProbes)
+            if (cyr) {
+              all.push('~' + a);
+              all.push('~' + b);
+            }
+          }
+        }
+        all.forEach(function (k) {
+          var tilde = k.charAt(0) === '~' ? '~' : '';
+          var w = k.slice(tilde.length);
+          // shorter keys say too little: «(+субтитры)» or «(EN)» would join unrelated voices
+          var key = Object.prototype.hasOwnProperty.call(VOICE_SAME, w) ? VOICE_SAME[w] : w;
+          if (key.length >= 3 && keys.indexOf(tilde + key) < 0) keys.push(tilde + key);
+        });
       });
       return keys.length ? keys : [s];
+    }
+    // LampaX Where.probes (089ac6d): the keys a voice is looked up by: its own, and for a part key of a full name («~gavrilov») the
+    // surname alone; a plain key also finds a full name's part. Two part keys never meet: two Andreys are two voices.
+    function voiceProbes(ks) {
+      var out = [];
+      ks.forEach(function (k) {
+        if (k.charAt(0) === '~') out.push(k.slice(1));else out.push(k, '~' + k);
+      });
+      return out;
+    }
+    // LampaX Where.same (089ac6d): whether two names are one voice, as the list joins them
+    function voiceSame(a, b) {
+      var ka = voiceKeys(a);
+      var kb = voiceKeys(b);
+      return voiceProbes(ka).some(function (k) { return kb.indexOf(k) >= 0; }) || voiceProbes(kb).some(function (k) { return ka.indexOf(k) >= 0; });
+    }
+    // LampaX Where.label (6b155f4): a source's «(RU) MVO | AniMaunt» as the screens show it: AniMaunt; «(UA) DVO | X» is «X (UA)».
+    // Only for showing: the name as the source gives it stays the voice's key.
+    var VOICE_KIND = /^\s*([(\[][a-z]{2,3}[)\]])?\s*(mvo|dvo|avo|svo|vo)?\s*\|\s*(\S.*)$/i;
+    function voiceLabel(voice) {
+      var v = voice == null ? '' : String(voice);
+      var x = VOICE_KIND.exec(v);
+      if (!x || !x[1] && !x[2]) return v;
+      var lang = x[1] ? x[1].slice(1, -1).toUpperCase() : '';
+      return x[3].replace(/^\s+|\s+$/g, '') + (!lang || lang === 'RU' || lang === 'RUS' ? '' : ' (' + lang + ')');
+    }
+    // LampaX Where.voices (089ac6d, d7324f4): the sources' voices joined by name. found: [{src, title, voice}], src the source's id,
+    // title its name for a voice with none; returns [{k, name, all: [found...]}] in the order met.
+    function voiceMerge(found) {
+      var list = [];
+      var by = {};
+      found.forEach(function (f) {
+        var name = f.voice ? voiceLabel(f.voice) : f.title;
+        var ks = f.voice ? voiceKeys(f.voice) : ['src:' + f.src];
+        // Naruto Based names its own voice-over «Dub» (languageLabel): its own voice, not the dub. Here the label comes
+        // translated (online_mod_dub: ru «Озвучка», en «Dub»), the native keeps the key «Dub»
+        if (f.src === 'narutobased' && ks.length === 1 && (ks[0] === 'dub' || ks[0] === 'озвучка')) {
+          ks = ['src:' + f.src];
+          name = f.title;
+        }
+        var e = null;
+        voiceProbes(ks).forEach(function (k) {
+          e = e || by[k] || null;
+        });
+        // a source never lists one voice twice: two of its voices on one key are two voices; but every dub is «Дубляж» and every
+        // original «Оригинал», one source's two included
+        var alias = VOICE_ALIAS.some(function (a) { return a[1] === ks[0]; });
+        if (e && !alias && e.all.some(function (x) { return x.src === f.src; })) e = null;
+        if (!e) list.push(e = { k: ks.filter(function (k) { return k.charAt(0) !== '~'; }).join('|'), name: name, all: [] });
+        ks.forEach(function (k) {
+          by[k] = by[k] || e;
+        });
+        if (alias) {
+          for (var i = 0; i < VOICE_ALIAS.length; i++) if ((VOICE_ALIAS[i][1]) === ks[0]) { e.name = VOICE_ALIAS_NAME[i]; break; }
+        } else if (name.length < e.name.length) e.name = name;
+        e.all.push(f);
+      });
+      return list;
+    }
+    // LampaX CdnVideoHubRows.best (089ac6d): the best height a video's sources list (the plugin's 4K key is 2160, its 2K 1440),
+    // 0 when it lists none or only HLS
+    function cdnBest(video) {
+      var s = video && video.sources;
+      if (!s) return 0;
+      var keys = [['mpeg2kUrl', 2160], ['mpeg4kUrl', 1440], ['mpegQhdUrl', 1440], ['mpegFullHdUrl', 1080], ['mpegHighUrl', 720], ['mpegMediumUrl', 480], ['mpegLowUrl', 360], ['mpegLowestUrl', 240], ['mpegTinyUrl', 144]];
+      for (var i = 0; i < keys.length; i++) if (s[keys[i][0]]) return keys[i][1];
+      return 0;
+    }
+    // LampaX NarutoBasedRows.height (6b155f4): the best height the player route lists (1080 for «1080p»), 0 when only «auto» or none
+    function narutoBest(payload) {
+      var sources = payload && payload.sources || [];
+      if (!sources.length && payload && payload.src) sources = [{ quality: payload.quality, src: payload.src }];
+      var best = 0;
+      sources.forEach(function (x) {
+        if (x && x.src) best = Math.max(best, parseInt(x.quality, 10) || 0);
+      });
+      return best;
+    }
+    // LampaX FilmixRows.voice (8bc02cc): Filmix writes the quality into the voice («LostFilm, 4K», «LostFilm (4K)»): the badge says it,
+    // the name is the voice
+    function filmixVoice(name) {
+      var v = String(name).replace(/\s*(?:,\s*(?:4k|uhd|2160p?)|[(\[]\s*(?:4k|uhd|2160p?)\s*[)\]])\s*$/i, '');
+      return v ? v : name;
+    }
+    // LampaX NarutoBasedRows.named (8bc02cc): the catalog matches by substring (q=BB finds Orphen), so a found series or episode counts
+    // only when one of its names is one of the card's. norm: AniLibriaRows.norm, here the plugin's own title key
+    function narutoNamed(found, names, norm) {
+      var want = [];
+      (names || []).forEach(function (n) {
+        if (n != null && norm(n)) want.push(norm(n));
+      });
+      return (found || []).filter(function (x) {
+        if (!x) return false;
+        return ['titleRussian', 'titleEnglish', 'titleRomaji', 'title', 'showTitleRussian', 'showTitleEnglish', 'showTitleRomaji', 'showTitle'].some(function (k) {
+          return want.indexOf(norm(x[k] == null ? '' : x[k])) >= 0;
+        });
+      });
+    }
+    // LampaX DddExtras.ascii (089ac6d): DDD's okhttp refuses a non-ASCII header value; JSON's \uXXXX escape keeps the same text in ASCII
+    function dddAscii(json) {
+      return String(json).replace(/[^\x00-\x7f]/g, function (c) {
+        return '\\u' + ('0000' + c.charCodeAt(0).toString(16)).slice(-4);
+      });
+    }
+    // LampaX CollapsRows.audio (089ac6d): audio.names sorted by audio.order (a name without one: 1000), «delete» and empty dropped, a name
+    // twice once (its first track); each as {name, pick}, pick its index in the raw names
+    function collapsAudio(audio) {
+      var names = audio && audio.names || [];
+      var order = audio && audio.order;
+      var idx = names.map(function (n, i) { return i; });
+      idx = idx.map(function (i, k) { return [i, k]; }).sort(function (a, b) {
+        var at = function at(i) { return order && order[i] != null && !isNaN(+order[i]) ? +order[i] : 1000; };
+        return at(a[0]) - at(b[0]) || a[1] - b[1];
+      }).map(function (a) { return a[0]; });
+      var out = [];
+      idx.forEach(function (i) {
+        var n = names[i] == null ? '' : String(names[i]);
+        if (n && n !== 'delete' && !out.some(function (o) { return o.name === n; })) out.push({ name: n, pick: names.indexOf(names[i]) });
+      });
+      return out;
+    }
+    // LampaX CdnVideoHubRows.videoUrl (089ac6d): the video id, with the playlist's vt when it gave one
+    function cdnVideoUrl(base, id, vt) {
+      var t = vt == null ? '' : String(vt).replace(/^\s+|\s+$/g, '');
+      return base + 'video/' + id + (t ? '?vt=' + t : '');
     }
     // @end voice-keys
     // @module watch-misc
@@ -2176,6 +2338,22 @@
     }
 
     // @end skip
+    // LampaX DddExtras.headers (089ac6d): X-DDD-Audio, the audio track to turn on ({names, pick}) by the playlist's index as the segments
+    // are; ASCII-escaped, DDD's okhttp refuses «Рус. Дублированный»
+    function attachAudio(first, playlist) {
+      var out = {};
+      var have = false;
+      var index = 0;
+      playlist.forEach(function (item) {
+        if (!item || !item.url) return;
+        if (item.ddd_audio) {
+          out[String(index)] = item.ddd_audio;
+          have = true;
+        }
+        index++;
+      });
+      if (have) setDddHeader(first, 'X-DDD-Audio', dddAscii(JSON.stringify(out)));
+    }
     function startPlayer(first, playlist) {
       if (!first) return;
 
@@ -2188,6 +2366,7 @@
       // to the video server with every request.
       if (isExternalAndroidPlayer() && first.voiceoverPath) setDddHeader(first, 'X-DDD-Voiceover-Path', first.voiceoverPath);
       if (isExternalAndroidPlayer()) attachSkipSegments(first, playlist && playlist.length ? playlist : [first]);
+      if (isExternalAndroidPlayer()) attachAudio(first, playlist && playlist.length ? playlist : [first]);
 
       if (isExternalAndroidPlayer() && playlist && playlist.length > 1) {
         attachQualitySources(first, playlist);
@@ -2715,6 +2894,12 @@
     function helperServer() {
       var s = ((Lampa.Storage.get('online_mod_alloha_server', '') || '') + '').replace(/^\s+|\s+$/g, '').replace(/\/+$/, '');
       return s && !/^https?:\/\//i.test(s) ? 'https://' + s : s;
+    }
+
+    // The user's own Alloha token (the server's ALLOHA_TOKEN): the helper's /search asks Alloha's own API with it.
+    function helperToken() {
+      var t = ((Lampa.Storage.get('online_mod_alloha_token', '') || '') + '').replace(/^\s+|\s+$/g, '');
+      return t ? '&token=' + encodeURIComponent(t) : '';
     }
 
     var Utils = {
@@ -7151,7 +7336,8 @@
       var filter_items = {};
       var choice = {
         season: 0,
-        voice: 0
+        voice: 0,
+        voice_name: ''
       };
 
       function collaps_api_search(api, callback, error) {
@@ -7213,7 +7399,8 @@
         component.reset();
         choice = {
           season: 0,
-          voice: 0
+          voice: 0,
+          voice_name: ''
         };
         filter();
         append(filtred());
@@ -7229,6 +7416,7 @@
 
       this.filter = function (type, a, b) {
         choice[a.stype] = b.index;
+        if (a.stype == 'voice') choice.voice_name = filter_items.voice[b.index];
         component.reset();
         filter();
         append(filtred());
@@ -7285,7 +7473,40 @@
         }
 
         if (!filter_items.season[choice.season]) choice.season = 0;
+        // LampaX CollapsRows.add (089ac6d, the owner's call, 2026-12-10): each of the stream's audio names is a voice of its own
+        var seen = [];
+        var take = function take(audio) {
+          collapsAudio(audio).forEach(function (a) {
+            if (seen.indexOf(a.name) < 0) seen.push(a.name);
+          });
+        };
+        if (extract.playlist && extract.playlist.seasons) {
+          var season = extract.playlist.seasons[choice.season];
+          if (season) season.episodes.forEach(function (episode) {
+            take(episode.audio);
+          });
+        } else if (extract.source) take(extract.source.audio);
+        filter_items.voice = seen;
+        if (!filter_items.voice[choice.voice]) choice.voice = 0;
+
+        if (choice.voice_name) {
+          var inx = filter_items.voice.indexOf(choice.voice_name);
+          if (inx == -1) choice.voice = 0;else if (inx !== choice.voice) choice.voice = inx;
+        }
+
         component.filter(filter_items, choice);
+      }
+
+      // the stream's audio track the chosen voice names, as the X-DDD-Audio entry ({names, pick}); false: the episode has no names,
+      // null: it lacks the chosen voice (not listed under it)
+      function audioPick(audio) {
+        var tracks = collapsAudio(audio);
+        if (!tracks.length) return false;
+        var name = filter_items.voice[choice.voice];
+        var hit = tracks.filter(function (a) {
+          return a.name === name;
+        })[0];
+        return hit ? { names: audio.names, pick: hit.pick } : null;
       }
 
       function fixUrl(url, add) {
@@ -7311,6 +7532,8 @@
           extract.playlist.seasons.forEach(function (season, i) {
             if (i == choice.season) {
               season.episodes.forEach(function (episode) {
+                var pick = audioPick(episode.audio);
+                if (pick === null) return;
                 var audio_tracks = episode.audio.names.map(function (name) {
                   return {
                     language: name
@@ -7346,7 +7569,8 @@
                       url: component.processSubs(component.proxyLink(url, prox, prox_enc_stream))
                     };
                   }) : false,
-                  audio_tracks: audio_tracks.length ? audio_tracks : false
+                  audio_tracks: audio_tracks.length ? audio_tracks : false,
+                  audio_pick: pick
                 });
               });
             }
@@ -7358,6 +7582,7 @@
             if (!prefer_dash && quality > 720) quality = 0;
             if (quality > max_quality) max_quality = quality;
           });
+          var pick = audioPick(extract.source.audio);
           var audio_tracks = extract.source.audio.names.map(function (name) {
             return {
               language: name
@@ -7391,7 +7616,8 @@
                 url: component.processSubs(component.proxyLink(url, prox, prox_enc_stream))
               };
             }) : false,
-            audio_tracks: audio_tracks.length ? audio_tracks : false
+            audio_tracks: audio_tracks.length ? audio_tracks : false,
+            audio_pick: pick
           });
         }
 
@@ -7432,7 +7658,8 @@
                 },
                 timeline: element.timeline,
                 title: element.season ? element.title : select_title + (element.title == select_title ? '' : ' / ' + element.title),
-                headers: play_headers
+                headers: play_headers,
+                ddd_audio: element.audio_pick || undefined
               };
 
               if (element.season) {
@@ -7446,7 +7673,8 @@
                     },
                     timeline: elem.timeline,
                     title: elem.title,
-                    headers: play_headers
+                    headers: play_headers,
+                    ddd_audio: elem.audio_pick || undefined
                   });
                 });
               } else {
@@ -8545,6 +8773,12 @@
               }
             }
 
+            // LampaX FilmixRows.voice (8bc02cc): the voice drops the quality it writes in («LostFilm, 4K»); one the season already lists
+            // under that name keeps its own (the filter picks a voice by its name)
+            voices.forEach(function (v) {
+              var bare = filmixVoice(v.id);
+              if (bare !== v.id && !voices.some(function (o) { return o !== v && (o.id === bare || filmixVoice(o.id) === bare); })) v.id = bare;
+            });
             if (voices.length) {
               seasons.push({
                 id: season_id,
@@ -8591,7 +8825,7 @@
               var file_url = _stream_url.replace(/\[[\d,]*\](\.mp4)/i, '%s$1');
 
               movies.push({
-                translation: _file.translation,
+                translation: filmixVoice(_file.translation || ''),
                 file: file_url,
                 quality: _max_quality,
                 qualities: _quality_eps
@@ -13191,6 +13425,17 @@
       $('[data-component="online_mod_redheadsound"]', body).hide();
     };
 
+    // LampaX CdnVideoHubRows.ORIGIN (089ac6d): nb557's online_mod.js cdnvideohub() sends the player's site as Origin and Referer on both
+    // requests: the API answers 403 to a video asked with no Origin or with its own site's
+    var CDN_ORIGIN = 'https://b1.loftfilm3.link';
+    function cdnProxEnc(prox) {
+      return prox ? 'param/Origin=' + encodeURIComponent(CDN_ORIGIN) + '/param/Referer=' + encodeURIComponent(CDN_ORIGIN + '/') + '/param/User-Agent=' + encodeURIComponent(Utils.baseUserAgent()) + '/' : '';
+    }
+    // LampaX CdnVideoHub.get (089ac6d): without a proxy the player's site goes on the app's own request, as cdnProxEnc sends it
+    // through one (video/ answers 403 without it). The agent stays the app's: the CDN signs the link for the agent that asked
+    function cdnHeaders(prox) {
+      return prox ? {} : { Origin: CDN_ORIGIN, Referer: CDN_ORIGIN + '/' };
+    }
     function cdnvideohub(component, _object, config) {
       var network = new Lampa.Reguest();
       var extract = {};
@@ -13199,14 +13444,7 @@
       var prefer_http = Lampa.Storage.field('online_mod_prefer_http') === true;
       var prox = component.proxy('cdnvideohub');
       var user_agent = Utils.baseUserAgent();
-      var prox_enc = '';
-
-      if (prox) {
-        prox_enc += 'param/Origin=/';
-        prox_enc += 'param/Referer=/';
-        prox_enc += 'param/User-Agent=' + encodeURIComponent(user_agent) + '/';
-      }
-
+      var prox_enc = cdnProxEnc(prox);
       var embed = atob('aHR0cHM6Ly9wbGFwaS5jZG52aWRlb2h1Yi5jb20vYXBpL3YxL3BsYXllci9zdi8=');
       var filter_items = {};
       var choice = {
@@ -13229,7 +13467,8 @@
           return;
         }
 
-        var url = Lampa.Utils.addUrlComponent(embed + atob('cGxheWxpc3Q/cHViPTEyJmFnZ3I9a3A='), 'id=' + kinopoisk_id);
+        // LampaX CdnVideoHubRows.playlistUrl (089ac6d): pub=2058, aggr=kp, inct=true
+        var url = Lampa.Utils.addUrlComponent(embed + 'playlist?pub=2058&aggr=kp', 'id=' + kinopoisk_id) + '&inct=true';
         network.clear();
         network.timeout(10000);
         network["native"](component.proxyLink(url, prox, prox_enc), function (json) {
@@ -13238,7 +13477,7 @@
           if (a.status == 500 && !a.responseText || a.status == 0 && a.statusText !== 'timeout') {
             parse(null);
           } else component.empty(network.errorDecode(a, c));
-        });
+        }, false, { headers: cdnHeaders(prox) });
       };
 
       this.extendChoice = function (saved) {
@@ -13323,6 +13562,7 @@
           });
           extract = {
             title_name: json.titleName || json.title_name || select_title,
+            vt: json.vt || '',
             items: items,
             seasons: seasons
           };
@@ -13378,7 +13618,8 @@
                 data_id: data.vkId,
                 season: '' + season_id,
                 episode: data.episode,
-                media: data
+                media: data,
+                quality_ask: data.vkId ? 'cdn ' + cdnVideoUrl(embed, data.vkId, extract.vt) : ''
               });
             }
           });
@@ -13389,7 +13630,8 @@
               quality: '360p ~ 1080p',
               info: data.vkId ? ' / id: ' + data.vkId : '',
               data_id: data.vkId,
-              media: data
+              media: data,
+              quality_ask: data.vkId ? 'cdn ' + cdnVideoUrl(embed, data.vkId, extract.vt) : ''
             });
           });
         }
@@ -13502,7 +13744,7 @@
       function getStream(element, call, error) {
         if (element.stream) return call(element);
         if (!element.data_id) return error();
-        var url = embed + 'video/' + element.data_id;
+        var url = cdnVideoUrl(embed, element.data_id, extract.vt);
         network.clear();
         network.timeout(10000);
         network["native"](component.proxyLink(url, prox, prox_enc), function (json) {
@@ -13527,7 +13769,7 @@
           } else error();
         }, function (a, c) {
           error();
-        });
+        }, false, { headers: cdnHeaders(prox) });
       }
       /**
        * Показать файлы
@@ -15403,7 +15645,8 @@
         if (object.movie.original_name) orig_titles.push(object.movie.original_name);
 
         // Список вариантов без угадывания: вкус «порядка просмотра» — сезоны и OVA отдельными пунктами
-        var display = function display(results, empty) {
+        // listAll: when nothing is sure, every title found is the list to choose from (LampaX KodikRows.orAll, b73c3ce, the owner's call 2026-12-10)
+        var display = function display(results, empty, listAll) {
           if (results && results.length && results.forEach) {
             var is_sure = false;
             var is_imdb = false;
@@ -15448,6 +15691,7 @@
             }
 
             var cards = items;
+            var found = items;
 
             if (cards.length) {
               if (orig_titles.length) {
@@ -15513,6 +15757,13 @@
                 c.is_similars = true;
               });
               component.similars(items);
+              component.loading(false);
+            } else if (listAll && found.length) {
+              _this.wait_similars = true;
+              found.forEach(function (c) {
+                c.is_similars = true;
+              });
+              component.similars(found);
               component.loading(false);
             } else empty();
           } else empty();
@@ -15580,7 +15831,7 @@
                     kodik_search_by_title(function (json) {
                       display(json && json.results, function () {
                         component.emptyForQuery(select_title);
-                      });
+                      }, true);
                     }, error);
                   });
                 }, error);
@@ -15593,7 +15844,9 @@
 
         // Аниме с «порядком просмотра»: все сезоны и OVA франшизы одним списком.
         // Для Kodik каждый сезон/OVA — отдельный тайтл, поэтому сезоны склеиваем мы.
-        var yani_ids = !object.clarification && object.movie.yani_order_urls && object.movie.yani_order_urls.length && window.YummyAnime && window.YummyAnime.shikimoriIds;
+        // LampaX Kodik.order (b73c3ce): only this show's parts (yummyani.js sameShow); a card from before it: the whole order
+        var yani_urls = object.movie.yani_show_urls || object.movie.yani_order_urls;
+        var yani_ids = !object.clarification && yani_urls && yani_urls.length && window.YummyAnime && window.YummyAnime.shikimoriIds;
         // Выбор из «Порядка просмотра»: открываем именно эту часть — её озвучки или серии.
         var part = +object.movie.yani_part_index;
         var single_id = +object.movie.yani_only_shikimori || 0;
@@ -16203,7 +16456,7 @@
         var own = function () {
           network.clear();
           network.timeout(10000);
-          network["native"](server + '/search?' + api, function (json) {
+          network["native"](server + '/search?' + api + helperToken(), function (json) {
             if (callback) callback(pick(json));
           }, function (a, c) {
             if (error) error(network.errorDecode(a, c));
@@ -16871,6 +17124,22 @@
           description: Lampa.Lang.translate('online_mod_helper_server_descr')
         }
       });
+      // The server's ALLOHA_TOKEN, entered once where the server lives: the helper then asks Alloha's own API when kinobox
+      // has nothing. LampaX Mobile keeps it in the app's own settings, as its Settings screen does on TV.
+      Lampa.SettingsApi.addParam({
+        component: component_name,
+        param: {
+          name: 'online_mod_alloha_token',
+          placeholder: '',
+          type: 'input',
+          values: '',
+          "default": ''
+        },
+        field: {
+          name: Lampa.Lang.translate('online_mod_helper_token'),
+          description: Lampa.Lang.translate('online_mod_helper_token_descr')
+        }
+      });
     }
 
     function helperSettings(balanser_name, component_name) {
@@ -16961,7 +17230,8 @@
         var imdb = object.movie.imdb_id || '';
         if (!kp && !imdb) return component.emptyForQuery(select_title);
         var none = function () {
-          component.emptyForQuery(select_title);
+          // the balancer never named a player: its own address/ID is what is missing (LampaX Turbo's "No address or id")
+          component.empty(Lampa.Lang.translate('online_mod_turbo_no_embed'));
         };
         var find = function (api, next) {
           var pick = function (json) {
@@ -16973,7 +17243,7 @@
           // Nothing from kinobox: the helper's /search, as Alloha asks it. LampaX Mobile's helper answers with the user's own
           // obrut link (its Turbo domain and id); server/ names Alloha only, so there the search goes on as before.
           var own = function () {
-            getJson(server + '/search?' + api, function (json) {
+            getJson(server + '/search?' + api + helperToken(), function (json) {
               var embed = pick(json);
               embed ? load(embed) : next();
             }, next);
@@ -19108,6 +19378,7 @@
             mirrors: mirrors.map(function (mirror) {
               return { sourceCode: mirror.sourceCode, token: mirror.token };
             }),
+            quality_ask: 'nb ' + basedUrl(mirrors, episode.malId, episode.episodeNumber),
             media: [{
               label: 'auto',
               quality: 1080,
@@ -19290,9 +19561,11 @@
         }
 
         var queries = [];
+        var all = []; // every name of the card's, for narutoNamed
         var addQuery = function (value) {
           value = (value || '') + '';
           if (!value) return;
+          all.push(value);
           var normalized = component.normalizeTitle(value);
           if (!normalized) return;
           var exists = queries.some(function (query) {
@@ -19329,14 +19602,16 @@
           network.timeout(1000 * 15);
           network.silent(url, function (json) {
             var payload = payloadOf(json);
-            var cards = ((payload && payload.series) || []).map(toCard);
+            // LampaX NarutoBasedRows.named (8bc02cc): the catalog matches by substring, a hit counts only when one of its names is the card's
+            var norm = function norm(t) { return component.normalizeTitle(String(t)); };
+            var cards = narutoNamed((payload && payload.series) || [], all, norm).map(toCard);
 
             if (cards.length) {
               display(cards);
               return;
             }
 
-            var episodes = (payload && payload.episodes) || [];
+            var episodes = narutoNamed((payload && payload.episodes) || [], all, norm);
             if (episodes.length) {
               displayEpisodes(episodes);
               return;
@@ -20741,16 +21016,20 @@
           var notes = filter_items[type + '_note'] || [];
           var subitems = [];
           var value = need[type];
+          // a voice shown without its language tag and kind before the bar (LampaX Where.label, 6b155f4); the name stays the choice's key
+          var shown = function shown(name) {
+            return type === 'voice' ? voiceLabel(name) : name;
+          };
           items.forEach(function (name, i) {
             subitems.push({
-              title: notes[i] ? name + ' (' + notes[i] + ')' : name,
+              title: notes[i] ? shown(name) + ' (' + notes[i] + ')' : shown(name),
               selected: value == i,
               index: i
             });
           });
           select.push({
             title: title,
-            subtitle: items[value],
+            subtitle: items[value] == null ? items[value] : shown(items[value]),
             items: subitems,
             stype: type
           });
@@ -20823,7 +21102,7 @@
         var keys = Object.keys(need).sort(function (a, b) { return (b === 'season') - (a === 'season'); });
         keys.forEach(function (i) {
           if (i !== 'source' && filter_translate[i] && filter_items[i] && filter_items[i].length > 1) {
-            select.push(filter_translate[i] + ': ' + filter_items[i][need[i]]);
+            select.push(filter_translate[i] + ': ' + (i === 'voice' ? voiceLabel(filter_items[i][need[i]]) : filter_items[i][need[i]]));
           }
         });
 
@@ -21305,8 +21584,8 @@
         online_mod_variants_up: { ru: 'Выше', en: 'Move up' },
         online_mod_variants_down: { ru: 'Ниже', en: 'Move down' },
         online_mod_variants_where: { ru: 'Где смотреть', en: 'Where to watch' },
-        online_mod_variants_sources: { ru: 'Источников:', en: 'Sources:' },
-        online_mod_variants_found: { ru: 'Нашли в {x} из {n}', en: 'Found in {x} of {n}' },
+        online_mod_variants_sources: { ru: 'Источников:', en: 'Sources:' },        online_mod_variants_found: { ru: 'Нашли в {x} из {n}', en: 'Found in {x} of {n}' },
+        online_mod_variants_all_sources: { ru: 'Все', en: 'All' },
         online_mod_variants_searching: { ru: 'ещё ищут {k}', en: '{k} still searching' },
         online_mod_variants_failed: { ru: 'Не нашли серию', en: 'Episode not found' },
         online_mod_variants_error: { ru: 'Ошибка', en: 'Error' },
@@ -21349,6 +21628,9 @@
         online_mod_directors_cut: { ru: ' (Режиссёрская версия)', en: " (Director's cut)" },
         online_mod_helper_server: { ru: 'Адрес своего сервера (server/)', en: 'Your server address (server/)' },
         online_mod_helper_server_descr: { ru: 'Один сервер для Alloha, Turbo и HDrezka в браузере', en: 'One server for Alloha, Turbo and HDrezka in a browser' },
+        online_mod_helper_token: { ru: 'Токен Alloha', en: 'Alloha token' },
+        online_mod_helper_token_descr: { ru: 'Свой токен Alloha: поиск идёт в его API, когда kinobox не отвечает (на сервере — ALLOHA_TOKEN)', en: "Your own Alloha token: the search asks Alloha's own API when kinobox has nothing (the server's ALLOHA_TOKEN)" },
+        online_mod_turbo_no_embed: { ru: 'Нет адреса и/или ID балансера', en: 'No balancer address or id' },
         online_mod_turbo_no_server: { ru: 'Turbo работает через сервер Alloha: укажите его адрес в настройках Alloha', en: 'Turbo works through the Alloha server: set its address in the Alloha settings' },
         online_mod_turbo_qr: { ru: 'С пульта галочку не нажать? Отсканируйте код телефоном и поставьте галочку там — окно закроется само.', en: "Can't tick the box with the remote? Scan the code with your phone and tick it there; this window closes by itself." },
         online_mod_turbo_captcha: { ru: 'Turbo: поставьте галочку «Подтвердите, что вы человек»', en: 'Turbo: tick "Confirm you are human"' },
@@ -22357,6 +22639,8 @@
           element.quality_tid = r[8];
           element.quality_uhd = !!r[9];
         }
+        // CDNVideoHub's and Naruto Based's own request for the voice's real best quality (variantsScreen.qAsk)
+        if (r[10]) element.quality_ask = r[10];
         return { season: r[0], voice: s.v[r[1]], element: element };
       });
       return { res: { status: s.s, rows: rows, similars: null, message: '' }, labels: s.l || [], done: s.d || {}, all: !!s.a };
@@ -22378,7 +22662,7 @@
         var w = el.watch_place;
         // shortcut: one shared base per card; keep it per row if a card's Alloha rows ever carry two iframes
         if (!base && el.quality_base) base = el.quality_base;
-        return [row.season, index(voices, row.voice), el.season, el.episode, index(quals, el.quality || ''), w ? w.season : 0, w ? w.episode : 0, el.watch_info && el.watch_info.src ? 1 : 0, el.quality_base && el.quality_tid ? el.quality_tid : 0, el.quality_uhd ? 1 : 0];
+        return [row.season, index(voices, row.voice), el.season, el.episode, index(quals, el.quality || ''), w ? w.season : 0, w ? w.episode : 0, el.watch_info && el.watch_info.src ? 1 : 0, el.quality_base && el.quality_tid ? el.quality_tid : 0, el.quality_uhd ? 1 : 0, el.quality_ask || 0];
       });
       var one = { t: Date.now(), w: episodeVariants.rules, s: entry.res.status, l: entry.labels, d: entry.done, a: entry.all, v: voices, q: quals, r: rows };
       if (base) one.b = base;
@@ -22689,6 +22973,10 @@
       var phone = !!(window.matchMedia && window.matchMedia('(max-width:767px)').matches);
       var vlist = null;
       var vAll = false;
+      // phone: the source chip picked as a filter (null: every source), and whether the first voice row is the watched one
+      var vFilter = null;
+      var vMineTop = false;
+      var srcs = null;
       var cont = null;
       var stats = null;
       var left = null;
@@ -22697,7 +22985,6 @@
       var focusable = function focusable(item) {
         item.on('hover:focus', function (e) {
           last = e.target;
-          clearTimeout(qTimer);
           scroll.update($(e.target), true);
         });
         return item;
@@ -22740,62 +23027,101 @@
       var headSub = function headSub(g) {
         var found = g.found;
         g.badge = qualityBadge(found.map(function (r) { return r.element.quality; }), capOf(g.b));
-        var names = found.map(function (r) { return r.voice; });
+        var names = found.map(function (r) { return voiceLabel(r.voice); });
         var unproven = film ? 0 : found.filter(function (r) { return !r.element.watch_place; }).length;
         // folded: which voices are inside; open: what the tiles do not say
         var sub = g.collapsed ? names.slice(0, 3).join(', ') + (names.length > 3 ? ' +' + (names.length - 3) : '') : [g.badge ? L('online_mod_variants_best') + ' ' + g.badge : '', unproven ? L('online_mod_variants_unproven') + ' ' + unproven : ''].filter(Boolean).join(' · ');
         g.head.find('.online-mod-variant__subtitle').text(sub);
         g.head.find('.online-mod-variant__right').empty().append(badgeChip(g.badge), chip(L('online_mod_variants_voices') + ' ' + found.length));
       };
-      // Alloha does not list a voice's resolution: it is asked from the helper once the remote stays on the voice
-      var qTimer = 0;
-      var qBusy = false;
-      var qNext = null;
-      var qNet = new Lampa.Reguest();
-      var qApply = function qApply(b, r, item, max) {
+      // LampaX WhereScreen.qWatch (089ac6d, the owner's call, 2026-12-10): Alloha's, CDNVideoHub's and Naruto Based's lists name no real
+      // resolution: it is asked for every voice drawn, Q_AT_ONCE at a time, not after the remote stays on one (variantsScreen.checked
+      // keeps the answers)
+      var Q_AT_ONCE = 3;
+      var qBusy = 0;
+      var qNext = [];
+      var qWaiting = {}; // asked or waiting: a voice drawn again is not asked twice
+      var qTile = {}; // the voice's tile drawn last, where the answer goes
+      var qNets = [];
+      // an answer of 0 changes nothing
+      var qSet = function qSet(r, max) {
         var el = r.element;
-        if (!max || !alive) return;
         var i = (el.quality || '').indexOf(' / ');
         el.quality = '360p ~ ' + max + 'p' + (i < 0 ? '' : el.quality.slice(i));
-        item.find('.online-mod-variants__chip').remove();
-        item.append(badgeChip(qualityBadge([el.quality], capOf(b))));
+      };
+      var qApply = function qApply(b, r, url, max) {
+        if (!max || !alive) return;
+        qSet(r, max);
+        var item = qTile[url];
+        if (item) {
+          item.find('.online-mod-variants__chip').remove();
+          item.append(badgeChip(qualityBadge([r.element.quality], capOf(b))));
+        }
         var g = groups[b.name];
         if (g.found && g.found.indexOf(r) >= 0) {
           headSub(g);
           summary();
         }
+        voiceList(); // the voice list, when it is shown, is drawn again with the new badge
+      };
+      // what a voice is asked: its url, and how the answer is read ('a' Alloha's helper, 'cdn', 'nb'); null: nothing to ask
+      var qAsk = function qAsk(b, r) {
+        var el = r.element;
+        if (b.name === 'alloha') {
+          var server = Utils.helperServer();
+          if (!server || !el.quality_base || !el.quality_tid) return null;
+          return { k: 'a', url: server + '/qualities?url=' + encodeURIComponent(el.quality_base + '&translation=' + el.quality_tid + (el.season ? '&season=' + el.season + '&episode=' + el.episode : '')) + '&real=1' }; // no &audio=: the default track's qualities are shown
+        }
+        var m = /^(cdn|nb) (.+)$/.exec(el.quality_ask || '');
+        return m && (b.name === 'cdnvideohub' || b.name === 'narutobased') ? { k: m[1], url: m[2] } : null;
       };
       var qRun = function qRun(w) {
-        qBusy = true;
+        qBusy++;
         var done = function done() {
-          qBusy = false;
-          var n = qNext;
-          qNext = null;
+          qBusy--;
+          var n = qNext.shift();
           if (n && alive) qRun(n);
         };
-        qNet.clear();
-        qNet.timeout(15000);
-        qNet["native"](w.url, function (res) {
-          var map = res;
-          if (typeof res === 'string') {
-            try { map = JSON.parse(res); } catch (e) { map = null; }
-          }
-          var max = allohaBest(map, w.uhd);
-          variantsScreen.checked[w.url] = max;
-          qApply(w.b, w.r, w.item, max);
+        var settle = function settle(max) {
+          variantsScreen.checked[w.key] = max;
+          qApply(w.b, w.r, w.key, max);
           done();
-        }, done, false, {
-          dataType: 'text'
-        });
+        };
+        var net = new Lampa.Reguest();
+        qNets.push(net);
+        net.timeout(15000);
+        var parse = function parse(res) {
+          if (typeof res !== 'string') return res;
+          try { return JSON.parse(res); } catch (e) { return null; }
+        };
+        var fail = function fail() {
+          settle(0);
+        };
+        if (w.k === 'a') net["native"](w.url, function (res) {
+          settle(allohaBest(parse(res), w.r.element.quality_uhd));
+        }, fail, false, { dataType: 'text' });
+        else if (w.k === 'cdn') {
+          var prox = Utils.proxy('cdnvideohub');
+          net["native"](Utils.proxyLink(w.url, prox, cdnProxEnc(prox)), function (res) {
+            settle(cdnBest(parse(res)));
+          }, fail, false, { dataType: 'text', headers: cdnHeaders(prox) });
+        } else net.silent(w.url, function (res) {
+          var json = parse(res);
+          settle(narutoBest(json && json.ok !== false ? json.data || json : null));
+        }, fail, false, { dataType: 'text' });
       };
+      // item: the source's own tile, null for a row of the voice list
       var qWatch = function qWatch(b, r, item) {
-        var el = r.element;
-        var server = Utils.helperServer();
-        if (!server || !el.quality_base || !el.quality_tid) return;
-        var url = server + '/qualities?url=' + encodeURIComponent(el.quality_base + '&translation=' + el.quality_tid + (el.season ? '&season=' + el.season + '&episode=' + el.episode : '')) + '&real=1'; // no &audio=: the default track's qualities are shown
-        if (variantsScreen.checked[url] != null) return qApply(b, r, item, variantsScreen.checked[url]);
-        var w = { url: url, b: b, r: r, item: item, uhd: el.quality_uhd };
-        if (qBusy) qNext = w;else qRun(w);
+        var ask = qAsk(b, r);
+        if (!ask) return;
+        var key = ask.k + ' ' + ask.url;
+        if (item) qTile[key] = item;
+        // a row of the voice list is being drawn: the answer goes into its element only, it is not drawn again
+        if (variantsScreen.checked[key] != null) return item ? qApply(b, r, key, variantsScreen.checked[key]) : variantsScreen.checked[key] > 0 && qSet(r, variantsScreen.checked[key]);
+        if (qWaiting[key]) return;
+        qWaiting[key] = true;
+        var w = { k: ask.k, url: ask.url, key: key, b: b, r: r };
+        if (qBusy >= Q_AT_ONCE) qNext.push(w);else qRun(w);
       };
       // new rows join the remote's navigation without moving the focus
       var refresh = function refresh() {
@@ -22815,18 +23141,14 @@
       var tile = function tile(g, r) {
         var el = r.element;
         var item = focusable($('<div class="online-mod-variants__voice selector"><span class="online-mod-variants__voice-name"></span></div>'));
-        item.find('.online-mod-variants__voice-name').text(r.voice);
+        item.find('.online-mod-variants__voice-name').text(voiceLabel(r.voice)); // LampaX Where.label (6b155f4)
         if (!el.watch_place && !film) item.append('<span class="online-mod-variants__dot"></span>');
         item.append(badgeChip(qualityBadge([el.quality], capOf(g.b))));
         if (mine(g, r)) item.addClass('online-mod-variants__voice--mine').prepend($('<span class="online-mod-variants__tag"></span>').text(L('online_mod_variants_mine')));
         item.on('hover:enter', function () {
           open(g.b, { season: r.season, voice_name: r.voice });
         });
-        item.on('hover:focus', function () {
-          qTimer = setTimeout(function () {
-            qWatch(g.b, r, item);
-          }, 1000);
-        });
+        qWatch(g.b, r, item);
         return item;
       };
       var fill = function fill(b, res) {
@@ -22882,7 +23204,11 @@
       };
       // a source without the episode moves into the folded row at the end, and back when it is asked again
       var place = function place(g) {
-        var bad = g.st === 'error' || g.st === 'empty';
+        // LampaX WhereScreen.bad/asks (35c8f9a): a source that waits on the user (Turbo's human check, FanSerials' sign-in) keeps its own
+        // row instead of folding into «Episode not found», so it reads as asking, not as not found
+        var asks = g.st === 'error' && !!g.res && (g.res.message === L('online_mod_turbo_captcha') || g.res.message === L('online_mod_authorization_required') + ' FanSerials');
+        // LampaX WhereScreen.bad (2026-12-11): only a source with an empty list folds — an error keeps its row with its reason
+        var bad = g.st === 'empty';
         var box = bad ? failed.box : main;
         if (g.block.parent()[0] !== box[0]) {
           // the focus stays where it was on screen, not inside a folded row
@@ -22923,6 +23249,12 @@
       // «Продолжить» row: your source and voice, once that source has answered for this episode
       var resume = function resume() {
         var g = rec && groups[rec.b];
+        // phone: the watched voice is the list's first row already, the sticky bar would be the same button twice
+        if (phone && vMineTop) {
+          cont.hide().removeClass('selector');
+          if (last === cont[0]) last = null;
+          return;
+        }
         cont.toggle(!!g).toggleClass('selector', !!g);
         if (g) touchable(cont);
         if (!g) {
@@ -22937,38 +23269,89 @@
         cont.toggleClass('online-mod-variants__resume--wait', !r);
         cont.find('.online-mod-variants__play').toggleClass('is-loading', g.st === 'loading');
         cont.find('b').text(r ? time ? L('online_mod_resume') + ' ' + L('online_mod_variants_from') + ' ' + time : L('online_mod_variants_mine_play') : g.st === 'loading' ? L('online_mod_variants_finding') : g.st === 'choose' ? L('online_mod_variants_pick') : L('online_mod_variants_lost'));
-        cont.find('small').text([rec.v, g.b.title, r ? qualityBadge([r.element.quality], capOf(g.b)) : ''].filter(Boolean).join(' · '));
+        cont.find('small').text([voiceLabel(rec.v), g.b.title, r ? qualityBadge([r.element.quality], capOf(g.b)) : ''].filter(Boolean).join(' · '));
       };
       var pickOf = function pickOf(x) {
         return { season: x.r.season, voice_name: x.r.voice };
       };
+      // the sources as chips above the list, each one a filter: a phone narrows the voices to it, a TV hides the other
+      // sources' rows (and its own row opens as usual)
+      var pickSource = function pickSource(n) {
+        vFilter = vFilter === n ? null : n;
+        vAll = false;
+        last = null;
+        if (phone) {
+          voiceList();
+        } else {
+          order.forEach(function (x) {
+            groups[x].block.toggle(!vFilter || x === vFilter);
+          });
+          if (!vFilter || !groups[vFilter]) last = null;
+        }
+        sourceChips();
+        refresh();
+      };
+      var sourceChips = function sourceChips() {
+        if (!srcs) return;
+        srcs.empty();
+        var all = focusable($('<div class="online-mod-variants__src selector"></div>').text(L('online_mod_variants_all_sources')));
+        all.toggleClass('is-on', !vFilter);
+        all.on('hover:enter', function () {
+          vFilter = null;
+          vAll = false;
+          last = null;
+          if (phone) voiceList(); else order.forEach(function (x) {
+            groups[x].block.show();
+          });
+          sourceChips();
+          refresh();
+        });
+        srcs.append(all);
+        order.forEach(function (n) {
+          var g = groups[n];
+          var ok = g.st === 'ok';
+          var chip = $('<div class="online-mod-variants__src"><span></span><b></b></div>');
+          chip.find('span').text(g.b.title);
+          chip.find('b').text(g.st === 'loading' ? '\u2026' : ok ? g.found.length : g.st === 'choose' ? '?' : '\u2014');
+          chip.toggleClass('is-on', vFilter === n).toggleClass('is-off', !ok);
+          srcs.append(focusable(chip).toggleClass('selector', ok));
+          if (!ok) return;
+          chip.on('hover:enter', function () {
+            pickSource(n);
+          });
+        });
+        // a chip picked: the folded "not found" list would name every source, not the one asked
+        failed.wrap.toggle(!vFilter);
+      };
       // phone: one row per voice, its best source plays on a tap; the count lists the other sources
       var voiceList = function voiceList() {
         if (!vlist) return;
-        var list = [];
-        var by = {};
+        var found = [];
         order.forEach(function (n) {
           var g = groups[n];
           if (g.st !== 'ok') return;
           g.found.forEach(function (r) {
-            var name = r.voice || g.b.title;
-            var ks = r.voice ? voiceKeys(r.voice) : ['src:' + n];
-            var e = null;
-            ks.forEach(function (k) {
-              e = e || by[k] || null;
-            });
-            // a source never lists one voice twice: two of its voices on one key are two voices
-            if (e && e.all.some(function (x) { return x.g === g; })) e = null;
-            if (!e) list.push(e = { k: ks.join('|'), name: name, all: [] });
-            ks.forEach(function (k) {
-              by[k] = by[k] || e;
-            });
-            if (name.length < e.name.length) e.name = name;
-            var q = qualityBadge([r.element.quality], capOf(g.b));
-            // Alloha plays FHD or 4K whatever its list says (the owner's call, 2026-12-09)
-            if (g.b.name === 'alloha' && (RANK[q] || 0) < RANK.FHD) q = 'FHD';
-            e.all.push({ g: g, r: r, q: q });
-            if (mine(g, r)) e.mine = true;
+            found.push({ src: n, title: g.b.title, voice: r.voice, g: g, r: r });
+          });
+        });
+        // LampaX Where.voices (089ac6d): the joining is voiceMerge's; the quality and the voice you watched are added here
+        var list = voiceMerge(found);
+        // a chip picked: only the voices that source has, and it is the one to play
+        if (vFilter) list = list.filter(function (e) {
+          return e.all.some(function (f) {
+            return f.g.b.name === vFilter;
+          });
+        });
+        list.forEach(function (e) {
+          e.all = e.all.map(function (f) {
+            qWatch(f.g.b, f.r, null); // its real best quality, asked at once (the owner's call)
+            var q = qualityBadge([f.r.element.quality], capOf(f.g.b));
+            // Alloha plays FHD or 4K whatever its list says (the owner's call, 2026-12-09); Naruto Based's list names none either:
+            // FHD until its player route says (LampaX Where.sourceBadge, 6b155f4)
+            if (f.g.b.name === 'alloha' && (RANK[q] || 0) < RANK.FHD) q = 'FHD';
+            if (f.g.b.name === 'narutobased' && !q) q = 'FHD';
+            if (mine(f.g, f.r)) e.mine = true;
+            return { g: f.g, r: f.r, q: q };
           });
         });
         // sources keep the user's order among equal qualities: sort only by rank, stably
@@ -22976,9 +23359,9 @@
           return RANK[x.q] || 0;
         };
         list.forEach(function (e) {
-          // Alloha always first (the owner's call, 2026-12-09), then by quality, then the user's order
-          var alloha = function alloha(x) { return x.g.b.name === 'alloha' ? 1 : 0; };
-          e.all = e.all.map(function (x, i) { return [x, i]; }).sort(function (a, b) { return alloha(b[0]) - alloha(a[0]) || rank(b[0]) - rank(a[0]) || a[1] - b[1]; }).map(function (a) { return a[0]; });
+          // the chip picked (otherwise Alloha, the owner's call, 2026-12-09), then by quality, then the user's order
+          var pref = function pref(x) { return x.g.b.name === (vFilter || 'alloha') ? 1 : 0; };
+          e.all = e.all.map(function (x, i) { return [x, i]; }).sort(function (a, b) { return pref(b[0]) - pref(a[0]) || rank(b[0]) - rank(a[0]) || a[1] - b[1]; }).map(function (a) { return a[0]; });
         });
         // the owner's order (2026-12-09): the voice you watched, then by the best quality any source has it in, then by how
         // many sources have it, then as found
@@ -22994,7 +23377,7 @@
         var MAX = 8;
         list.slice(0, vAll || list.length <= MAX + 1 ? list.length : MAX).forEach(function (e) {
           var best = e.all[0];
-          var item = $('<div class="online-mod-variants__vrow"><div class="online-mod-variants__vmain selector"><div class="online-mod-variants__vtext"><div class="online-mod-variants__vname"></div><div class="online-mod-variants__vsub"></div></div></div></div>').data('k', e.k);
+          var item = $('<div class="online-mod-variants__vrow"><div class="online-mod-variants__vmain selector"><div class="online-mod-variants__vplay"></div><div class="online-mod-variants__vtext"><div class="online-mod-variants__vname"></div><div class="online-mod-variants__vsub"></div></div></div></div>').data('k', e.k);
           var main = focusable(item.find('.online-mod-variants__vmain'));
           main.find('.online-mod-variants__vname').text(e.name);
           if (e.mine) main.find('.online-mod-variants__vname').append($('<i></i>').text(L('online_mod_variants_mine')));
@@ -23040,6 +23423,9 @@
           });
           vlist.append(all);
         }
+        // the watched voice is already the first row: the sticky «Продолжить» below would be the same button twice
+        vMineTop = !!(list[0] && list[0].mine);
+        if (cont) resume();
       };
       // the column's progress, the hero's totals and the «Продолжить» row
       var summary = function summary() {
@@ -23056,13 +23442,16 @@
           voices += g.found.length;
           if (!top || (RANK[g.badge] || 0) > (RANK[top.badge] || 0)) top = g;
         });
-        colHead.find('.online-mod-variants__progress-text').text(L('online_mod_variants_found').replace('{x}', ok).replace('{n}', total) + (loading ? ' · ' + L('online_mod_variants_searching').replace('{k}', loading) : ''));
+        // the chips carry each source's count on a phone: the line stays only while something still searches
+        colHead.find('.online-mod-variants__progress-text').text(loading ? L('online_mod_variants_searching').replace('{k}', loading) : phone ? '' : L('online_mod_variants_found').replace('{x}', ok).replace('{n}', total));
+        colHead.find('.online-mod-variants__progress').toggle(!phone || loading > 0);
         colHead.find('.online-mod-variants__progress-bar i').css('width', (total ? (total - loading) / total * 100 : 100) + '%');
         stats.find('b').eq(0).text(top && top.badge || '—');
         stats.find('span').eq(0).text(L('online_mod_variants_best') + (top && top.badge ? ' · ' + top.b.title : ''));
         stats.find('b').eq(1).text(voices);
         if (cont) resume();
         voiceList();
+        sourceChips();
       };
       // the still's bar and «Вы остановились на …»: drawn again after «Отметить просмотренной»
       var progress = function progress(el) {
@@ -23186,8 +23575,9 @@
         });
         // phone: «Продолжить» goes last and sticks to the bottom, under the thumb
         if (!phone) scroll.append(cont);
+        if (phone) scroll.append(main);
         if (phone) scroll.append(vlist = $('<div class="online-mod-variants__vlist"></div>').hide());
-        scroll.append(main);
+        if (!phone) scroll.append(main);
         enabled.forEach(function (b) {
           var g = groups[b.name] = { b: b, head: row(b.title, initials(b.title)), box: $('<div class="online-mod-variants__voices"></div>').hide(), block: $('<div></div>'), rows: [], res: null, found: [], st: 'loading', collapsed: true };
           g.head.find('.online-mod-variant__mono').css('background-color', 'hsl(' + hue(b.name) + ',50%,40%)');
@@ -23254,7 +23644,8 @@
           utils.append(mark);
         }
         if (utils.children().length) scroll.append(utils);
-        // phone: the bottom buttons hide behind «⋯» in the column's head
+        // the bottom buttons hide behind «⋯» in the column's head (a phone only)
+        colHead.append(srcs = $('<div class="online-mod-variants__srcs"></div>'));
         if (phone && utils.children().length) {
           var menu = $('<div class="online-mod-variants__menu selector">\u22EF</div>');
           menu.on('hover:enter', function () {
@@ -23339,8 +23730,7 @@
       this.stop = function () {};
       this.destroy = function () {
         alive = false;
-        clearTimeout(qTimer);
-        qNet.clear();
+        qNets.forEach(function (n) { n.clear(); });
         scroll.destroy();
         html.remove();
       };
@@ -23371,7 +23761,17 @@
       '.online-mod-variants__hint div{margin-bottom:.5em}',
       '.online-mod-variants__hint i{font-style:normal;font-weight:800;font-size:.85em;padding:.15em .45em;border-radius:.35em;background:rgba(255,255,255,.15);margin-right:.5em}',
       '.online-mod-variants__col{flex:1;min-width:0}',
-      '.online-mod-variants__colhead{display:flex;align-items:flex-end;justify-content:space-between;padding:1em 1em .8em 0}',
+      '.online-mod-variants__colhead{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;padding:1em 1em .8em 0}',
+      // the sources as chips (a TV keeps every source's row; a chip narrows them to one)
+      '.online-mod-variants__srcs{order:3;width:100%;display:flex;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;margin:.2em 0 .7em}',
+      '.online-mod-variants__srcs::-webkit-scrollbar{display:none}',
+      '.online-mod-variants__src{flex:0 0 auto;display:flex;align-items:center;min-height:2.6em;margin:0 .5em 0 0;padding:0 1em;border-radius:1.5em;background:rgba(255,255,255,.08);font-size:.9em;white-space:nowrap}',
+      '.online-mod-variants__src b{margin-left:.5em;padding:.1em .5em;border-radius:.8em;background:rgba(255,255,255,.1);font-size:.85em;font-weight:700}',
+      '.online-mod-variants__src.is-on{background:#ffb020;color:#241700;font-weight:700}',
+      '.online-mod-variants__src.is-on b{background:rgba(0,0,0,.14)}',
+      '.online-mod-variants__src.is-off{opacity:.35}',
+      '.online-mod-variants__src.focus{background:#fff;color:#000}',
+      '.online-mod-variants__src.is-on.focus{background:#ffb020;color:#241700}',
       '.online-mod-variants__where{font-size:1.6em;font-weight:800}',
       '.online-mod-variants__count{font-size:.85em;opacity:.5;margin-top:.2em}',
       '.online-mod-variants__progress{width:16em;margin-left:2em}',
@@ -23440,31 +23840,73 @@
       '.online-mod-variants--static .focus{transform:none!important}',
       '@media screen and (max-width:767px){.online-mod-variants{padding:0 1em}.online-mod-variants__hero{display:none}.online-mod-variants__voices,.online-mod-variants__failed{margin-left:1em}.online-mod-variants__voice{width:49%}.online-mod-variants__progress{width:10em}}',
       // phone (online-mod-variants--phone): a list of voices; sources that found them hide, «Продолжить» sticks to the bottom
-      '.online-mod-variants--phone {padding:0 .8em}.online-mod-variants--phone .online-mod-variants__hero,.online-mod-variants--phone .online-mod-variants__utils,.online-mod-variants--phone .online-mod-variant--ok,.online-mod-variants--phone .online-mod-variant--loading,.online-mod-variants--phone .online-mod-variants__voices{display:none!important}',
-      '.online-mod-variants--phone .online-mod-variants__colhead{flex-wrap:wrap;align-items:center;padding:.4em 0 .6em}.online-mod-variants--phone .online-mod-variants__colhead>div:first-child{flex:1}',
-      '.online-mod-variants--phone .online-mod-variants__progress{order:3;width:100%;margin:.7em 0 0}.online-mod-variants--phone .online-mod-variants__progress-text{text-align:left;font-size:.8em;opacity:.55}.online-mod-variants--phone .online-mod-variants__progress-bar{height:2px}',
-      '.online-mod-variants--phone .online-mod-variants__menu{width:1.9em;height:1.9em;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:1.5em;font-weight:700}',
-      '.online-mod-variants--phone .online-mod-variants__body{padding:.2em 0 1em}',
-      '.online-mod-variants--phone .online-mod-variants__vlist{border-radius:1em;background:rgba(255,255,255,.06);overflow:hidden}',
-      '.online-mod-variants--phone .online-mod-variants__vrow{display:flex;align-items:center}.online-mod-variants--phone .online-mod-variants__vrow+.online-mod-variants__vrow,.online-mod-variants--phone .online-mod-variants__vall{border-top:1px solid rgba(255,255,255,.07)}',
-      '.online-mod-variants--phone .online-mod-variants__vmain{flex:1;min-width:0;display:flex;align-items:center;min-height:3.7em;padding:.6em 1em}',
+      '.online-mod-variants--phone{flex-direction:column;padding:0}.online-mod-variants--phone .online-mod-variants__col{flex:1;min-height:0;padding:0 .8em}.online-mod-variants--phone .online-mod-variants__utils,.online-mod-variants--phone .online-mod-variant--ok,.online-mod-variants--phone .online-mod-variant--loading,.online-mod-variants--phone .online-mod-variants__voices{display:none!important}',
+      // the episode's still as a full-bleed band: season and running time over it, its name, the rating and where you stopped
+      // below, so the list under it still says what is being played
+      '.online-mod-variants--phone .online-mod-variants__hero{display:flex!important;flex-direction:column;justify-content:flex-end;position:relative;width:auto;flex:none;margin:0;padding:6em 1.1em .7em;overflow:hidden;background:#14161b}',
+      '.online-mod-variants--phone .online-mod-variants__still{position:absolute;left:0;right:0;top:0;bottom:0;padding-top:0;border-radius:0;box-shadow:none;background-size:cover}',
+      '.online-mod-variants--phone .online-mod-variants__still:after{content:"";position:absolute;left:0;right:0;top:0;bottom:0;background:linear-gradient(180deg,rgba(0,0,0,0) 10%,rgba(0,0,0,.35) 40%,rgba(0,0,0,.82) 74%,rgba(0,0,0,.95) 100%)}',
+      '.online-mod-variants--phone .online-mod-variants__still-top{top:.7em;left:.9em;right:.9em}.online-mod-variants--phone .online-mod-variants__still-top span{font-size:.75em}',
+      '.online-mod-variants--phone .online-mod-variants__still-bar{display:none}',
+      // the still is absolutely positioned, so it paints over its static siblings: the text goes above it
+      '.online-mod-variants--phone .online-mod-variants__stopped,.online-mod-variants--phone .online-mod-variants__series,.online-mod-variants--phone .online-mod-variants__title,.online-mod-variants--phone .online-mod-variants__meta{position:relative;z-index:1}',
+      '.online-mod-variants--phone .online-mod-variants__series{margin-top:0;font-size:.78em;opacity:.8}',
+      '.online-mod-variants--phone .online-mod-variants__title{font-size:1.6em;margin:.15em 0 .35em;text-shadow:0 .05em .4em rgba(0,0,0,.7)}',
+      '.online-mod-variants--phone .online-mod-variants__meta span{font-size:.78em;padding:.2em .5em;margin:0 .35em .2em 0}',
+      '.online-mod-variants--phone .online-mod-variants__stopped{margin-top:.1em;font-size:.8em;opacity:.75}',
+      '.online-mod-variants--phone .online-mod-variants__overview,.online-mod-variants--phone .online-mod-variants__stats,.online-mod-variants--phone .online-mod-variants__hint{display:none!important}',
+      '.online-mod-variants--phone .online-mod-variants__colhead{flex-wrap:wrap;align-items:center;padding:.2em 0 .4em}.online-mod-variants--phone .online-mod-variants__colhead>div:first-child{flex:1}',
+      '.online-mod-variants--phone .online-mod-variants__where{font-size:1.35em;font-weight:800;letter-spacing:-.01em}',
+      '.online-mod-variants--phone .online-mod-variants__progress{order:3;width:100%;margin:.5em 0 0}.online-mod-variants--phone .online-mod-variants__progress-text{text-align:left;font-size:.8em;opacity:.55}.online-mod-variants--phone .online-mod-variants__progress-bar{height:2px}',
+      '.online-mod-variants--phone .online-mod-variants__count{display:none}',
+      '.online-mod-variants--phone .online-mod-variants__menu{width:2.2em;height:2.2em;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:1.4em;font-weight:700;background:rgba(255,255,255,.08)}',
+      // the sources as chips: a thumb's height each, the picked one in the accent colour; the row scrolls on its own
+      '.online-mod-variants--phone .online-mod-variants__srcs{order:4;width:100%;display:flex;overflow-x:auto;overflow-y:hidden;margin:.55em 0 0;padding:.1em 0 .1em;-webkit-overflow-scrolling:touch;-webkit-mask-image:linear-gradient(90deg,#000 0,#000 calc(100% - 1.6em),rgba(0,0,0,0) 100%);mask-image:linear-gradient(90deg,#000 0,#000 calc(100% - 1.6em),rgba(0,0,0,0) 100%)}',
+      '.online-mod-variants--phone .online-mod-variants__srcs::-webkit-scrollbar{display:none}',
+      '.online-mod-variants--phone .online-mod-variants__src{flex:0 0 auto;display:flex;align-items:center;min-height:2.8em;margin-right:.45em;padding:0 1em;border-radius:1.4em;background:rgba(255,255,255,.08);font-size:.95em;white-space:nowrap;-webkit-tap-highlight-color:transparent;transition:background-color .15s,color .15s}',
+      '.online-mod-variants--phone .online-mod-variants__src:last-child{margin-right:1.6em}',
+      '.online-mod-variants--phone .online-mod-variants__src b{margin-left:.45em;padding:.1em .45em;border-radius:.7em;background:rgba(255,255,255,.1);font-size:.85em;font-weight:700}',
+      '.online-mod-variants--phone .online-mod-variants__src.is-on{background:#ffb020;color:#241700;font-weight:700}',
+      '.online-mod-variants--phone .online-mod-variants__src.is-on b{background:rgba(0,0,0,.14)}',
+      '.online-mod-variants--phone .online-mod-variants__src.is-off{opacity:.3}',
+      '.online-mod-variants--phone .online-mod-variants__src.focus{background:rgba(255,255,255,.22)}',
+      '.online-mod-variants--phone .online-mod-variants__src.is-on.focus{background:#ffb020}',
+      '.online-mod-variants--phone .online-mod-variants__body{padding:.2em 0 1.2em}',
+      // the list: one tall row per voice, a play button at the thumb, the source and the quality under the name
+      '.online-mod-variants--phone .online-mod-variants__vlist{margin-top:.5em;border-radius:0;background:none;box-shadow:none;overflow:visible}',
+      '.online-mod-variants--phone .online-mod-variants__vrow{display:flex;align-items:center;margin-bottom:.45em;border-radius:1.1em;overflow:hidden;background:rgba(255,255,255,.055)}',
+      '.online-mod-variants--phone .online-mod-variants__vmain{flex:1;min-width:0;display:flex;align-items:center;min-height:3.9em;padding:.7em 1em;-webkit-tap-highlight-color:transparent;transition:background-color .15s}',
+      '.online-mod-variants--phone .online-mod-variants__vmain:active{background:rgba(255,255,255,.1)}',
       '.online-mod-variants--phone .online-mod-variants__vrow .online-mod-variants__vmain:not(:last-child){padding-right:.3em}',
+      '.online-mod-variants--phone .online-mod-variants__vplay{position:relative;width:2.6em;height:2.6em;margin-right:.85em;flex-shrink:0;border-radius:50%;background:rgba(255,255,255,.1)}',
+      '.online-mod-variants--phone .online-mod-variants__vplay:before{content:"";position:absolute;left:.97em;top:.89em;border-style:solid;border-width:.42em 0 .42em .68em;border-color:transparent transparent transparent currentColor}',
+      '.online-mod-variants--phone .online-mod-variants__vmain.focus .online-mod-variants__vplay,.online-mod-variants--phone .online-mod-variants__vmain:active .online-mod-variants__vplay{background:#ffb020;color:#241700}',
       '.online-mod-variants--phone .online-mod-variants__vtext{flex:1;min-width:0}',
-      '.online-mod-variants--phone .online-mod-variants__vname{font-size:1.1em;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.online-mod-variants--phone .online-mod-variants__vname{font-size:1.2em;font-weight:650;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
       '.online-mod-variants--phone .online-mod-variants__vname i{font-style:normal;margin-left:.6em;font-size:.6em;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#3ddc84;vertical-align:.15em}',
-      '.online-mod-variants--phone .online-mod-variants__vsub{margin-top:.15em;font-size:.85em;opacity:.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
-      '.online-mod-variants--phone .online-mod-variants__vmain .online-mod-variants__chip{margin-left:.6em}',
-      '.online-mod-variants--phone .online-mod-variants__vmore{width:3em;align-self:stretch;display:flex;align-items:center;justify-content:center;flex-shrink:0}',
-      '.online-mod-variants--phone .online-mod-variants__vmore span{min-width:1.7em;height:1.7em;padding:0 .45em;box-sizing:border-box;border-radius:1em;background:rgba(255,255,255,.1);font-size:.85em;font-weight:700;display:flex;align-items:center;justify-content:center}',
-      '.online-mod-variants--phone .online-mod-variants__vall{padding:.9em;text-align:center;font-weight:600;opacity:.7}',
+      '.online-mod-variants--phone .online-mod-variants__vsub{margin-top:.2em;font-size:.85em;opacity:.6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.online-mod-variants--phone .online-mod-variants__vmain .online-mod-variants__chip{margin-left:.7em}',
+      '.online-mod-variants--phone .online-mod-variants__vmore{width:3.4em;align-self:stretch;display:flex;align-items:center;justify-content:center;flex-shrink:0;-webkit-tap-highlight-color:transparent}',
+      '.online-mod-variants--phone .online-mod-variants__vmore span{min-width:1.9em;height:1.9em;padding:0 .5em;box-sizing:border-box;border-radius:1em;background:rgba(255,255,255,.1);font-size:.85em;font-weight:700;display:flex;align-items:center;justify-content:center}',
+      '.online-mod-variants--phone .online-mod-variants__vall{margin-bottom:.45em;padding:1.1em;border-radius:1.1em;text-align:center;font-weight:600;opacity:.7;background:rgba(255,255,255,.03)}',
       '.online-mod-variants--phone .online-mod-variants__vmain.focus,.online-mod-variants--phone .online-mod-variants__vmore.focus,.online-mod-variants--phone .online-mod-variants__vall.focus,.online-mod-variants--phone .online-mod-variants__menu.focus{background:rgba(255,255,255,.1)}',
-      '.online-mod-variants--phone .online-mod-variant--choose{margin-top:.8em;background:rgba(255,176,32,.1);box-shadow:inset 0 0 0 1px rgba(255,176,32,.25)}.online-mod-variants--phone .online-mod-variant--choose:before,.online-mod-variants--phone .online-mod-variant--choose .online-mod-variant__mono{display:none}',
-      '.online-mod-variants--phone .online-mod-variants__failhead{margin-top:.4em;padding:.8em .3em;background:none!important;box-shadow:none!important}.online-mod-variants--phone .online-mod-variants__failhead:before,.online-mod-variants--phone .online-mod-variants__failhead .online-mod-variant__mono{display:none}',
+      // a source that wants a title picked: a compact amber row, not a banner that eats half the screen
+      '.online-mod-variants--phone .online-mod-variant--choose{margin:0 0 .55em;min-height:3.6em;background:rgba(255,176,32,.12);box-shadow:inset 0 0 0 1px rgba(255,176,32,.28);border-left:.25em solid #ffb020}',
+      '.online-mod-variants--phone .online-mod-variant--choose:before,.online-mod-variants--phone .online-mod-variant--choose .online-mod-variant__mono{display:none}',
+      '.online-mod-variants--phone .online-mod-variant--choose .online-mod-variant__title{font-size:1.05em}',
+      '.online-mod-variants--phone .online-mod-variant--choose .online-mod-variant__subtitle{font-size:.85em;opacity:.6}',
+      '.online-mod-variants--phone .online-mod-variants__failhead{margin-top:.2em;padding:.9em .3em;background:none!important;box-shadow:none!important}.online-mod-variants--phone .online-mod-variants__failhead:before,.online-mod-variants--phone .online-mod-variants__failhead .online-mod-variant__mono{display:none}',
       '.online-mod-variants--phone .online-mod-variants__failhead .online-mod-variant__title{font-size:.85em;opacity:.45}.online-mod-variants--phone .online-mod-variants__failhead .online-mod-variant__subtitle{white-space:normal;opacity:.35}',
       '.online-mod-variants--phone .online-mod-variants__failed{margin-left:0}',
-      '.online-mod-variants--phone .online-mod-variants__resume{position:sticky;bottom:.6em;z-index:2;margin:1em 0 0;padding:.6em .7em;border:0;background:rgba(30,36,38,.96);box-shadow:0 .6em 1.8em rgba(0,0,0,.5),inset 0 0 0 1px rgba(255,255,255,.08)}',
-      '.online-mod-variants--phone .online-mod-variants__resume .online-mod-variants__play{width:2.6em;height:2.6em;margin-right:.8em;background:#ffb020;color:#241700}',
-      '.online-mod-variants--phone .online-mod-variants__resume.focus{background:rgba(48,56,58,.98);color:#fff}',
+      // «Продолжить» above the phone's own bar, clear of its gesture area
+      // «Продолжить» stays at the bottom of the list, under the thumb; env() without a fallback makes the whole
+      // declaration invalid in a WebView, so the bar never stuck and just sat at the end of the list
+      '.online-mod-variants--phone .online-mod-variants__resume{position:sticky;bottom:calc(.7em + env(safe-area-inset-bottom, 0px));z-index:5;margin:.8em 0 0;padding:.6em .9em;border-radius:1.6em;border:0;background:#ffb020;color:#241700;box-shadow:0 .6em 1.8em rgba(0,0,0,.55)}',
+      '.online-mod-variants--phone .online-mod-variants__resume .online-mod-variants__play{width:2.6em;height:2.6em;margin-right:.9em;background:#241700;color:#ffb020}',
+      '.online-mod-variants--phone .online-mod-variants__resume b{font-size:1.15em}',
+      '.online-mod-variants--phone .online-mod-variants__resume small{opacity:.65}',
+      '.online-mod-variants--phone .online-mod-variants__resume .online-mod-variants__play.is-loading{background:none;border-color:rgba(36,23,0,.25);border-top-color:#241700}',
+      '.online-mod-variants--phone .online-mod-variants__resume.focus{background:#ffb020;color:#241700}',
       '.online-mod-variants--phone .focus{transform:none!important;box-shadow:none}',
       '@keyframes online-mod-spin{to{transform:rotate(360deg)}}',
       '@keyframes online-mod-shimmer{from{background-position:200% 0}to{background-position:-200% 0}}'
