@@ -451,6 +451,14 @@
       var html = $('<div class="about"><div style="font-size:1.2em;line-height:1.6">На телефоне откройте <b>' + site
         + '</b><br>и введите код<div style="font-size:2.2em;font-weight:700;letter-spacing:.1em;margin:.5em 0">' + c.user_code
         + '</div>Код действует ' + Math.round((c.expires_in || 1800) / 60) + ' мин.</div></div>');
+      // one tap on a phone: Google's page takes the code from ?user_code= (measured: google.com/device redirects with it kept)
+      var link = String(c.verification_url || 'https://www.google.com/device') + '?user_code=' + encodeURIComponent(c.user_code);
+      var open = $('<div class="simple-button selector" style="margin-top:1em;display:inline-block;padding:.9em 1.4em">Открыть страницу входа</div>');
+      open.on('hover:enter click', function () {
+        try { Lampa.Utils.copyTextToClipboard(c.user_code, function () {}, function () {}); } catch (e) {} // if the page ignores the link's code
+        if (window.AndroidJS && AndroidJS.openBrowser) AndroidJS.openBrowser(link); else window.open(link, '_blank');
+      });
+      html.append(open);
       Lampa.Modal.open({
         title: 'Google Drive',
         html: html,
