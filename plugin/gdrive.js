@@ -455,7 +455,7 @@
       var link = String(c.verification_url || 'https://www.google.com/device') + '?user_code=' + encodeURIComponent(c.user_code);
       var open = $('<div class="simple-button selector" style="margin-top:1em;display:inline-block;padding:.9em 1.4em">Открыть страницу входа</div>');
       open.on('hover:enter click', function () {
-        try { Lampa.Utils.copyTextToClipboard(c.user_code, function () {}, function () {}); } catch (e) {} // if the page ignores the link's code
+        try { Lampa.Utils.copyTextToClipboard(c.user_code, function () { Lampa.Noty.show('Код скопирован'); }, function () {}); } catch (e) {} // if the page ignores the link's code
         if (window.AndroidJS && AndroidJS.openBrowser) AndroidJS.openBrowser(link); else window.open(link, '_blank');
       });
       html.append(open);
