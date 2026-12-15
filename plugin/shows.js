@@ -78,22 +78,38 @@
     Lampa.Listener.follow('activity', function (e) {
       if (e.type === 'init' || e.type === 'start') screen = e.object;
     });
-    // Rows TMDB.api does not ask (CUB's recommendations, episode releases…) lose their drawn cards on a Movies or Series
-    // screen too, once Lampa has built them; «Продолжить просмотр» is the user's own and stays
-    var continues = Lampa.Lang.translate('title_continue');
+    // Rows TMDB.api does not ask (CUB's recommendations, episode releases, «Продолжить просмотр») lose their drawn cards on
+    // a Movies or Series screen too, once Lampa has built them (the owner's call: continue too)
+    // «Продолжить просмотр» keeps no genres on its cards: TMDB is asked once per title (kept in lx_genres)
+    var known = Lampa.Storage.get('lx_genres', '{}') || {};
+    var drop = function (items, item) {
+      var at = items.indexOf(item);
+      if (at < 0) return;
+      var el = item.render && item.render(true);
+      if (el) $(el).remove();
+      items.splice(at, 1);
+    };
+    var ask = function (items, item) {
+      var d = item.data, type = d.name || d.original_name ? 'tv' : 'movie', key = type + d.id;
+      if (known[key]) return known[key].indexOf(16) >= 0 && drop(items, item);
+      new Lampa.Reguest().silent(Lampa.TMDB.api(type + '/' + d.id + '?api_key=' + Lampa.TMDB.key()), function (j) {
+        known[key] = ((j && j.genres) || []).map(function (g) { return g.id; });
+        Lampa.Storage.set('lx_genres', known);
+        if (known[key].indexOf(16) >= 0) drop(items, item);
+      }, function () {});
+    };
     Lampa.Listener.follow('line', function (e) {
       if (e.type !== 'create' && e.type !== 'append' || !Array.isArray(e.items)) return;
       try {
         var kind = kindOf(screen || Lampa.Activity.active());
         if ((kind !== 'tv' && kind !== 'movie') || !plainOn()) return;
-        if (e.data && (e.data.title === continues || e.params && e.params.name === 'continue_watch')) return;
         if (e.data && Array.isArray(e.data.results)) e.data.results = e.data.results.filter(function (d) { return !drawn(d); });
-        for (var i = e.items.length - 1; i >= 0; i--) {
-          if (!drawn(e.items[i] && e.items[i].data)) continue;
-          var el = e.items[i].render && e.items[i].render(true);
-          if (el) $(el).remove();
-          e.items.splice(i, 1);
-        }
+        e.items.slice().forEach(function (item) {
+          var d = item && item.data;
+          if (!d) return;
+          if (drawn(d)) drop(e.items, item);
+          else if (!d.genre_ids && !d.genres && d.id && (!d.source || d.source === 'tmdb')) ask(e.items, item);
+        });
       } catch (err) {}
     });
 
