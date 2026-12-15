@@ -552,7 +552,8 @@
       try {
         var html = params && params.html;
         if (html && $(html).hasClass('account-modal-split')) {
-          var row = $('<div class="simple-button selector gdrive-account-btn" style="margin:1em auto 0;display:table"></div>')
+          // Lampa's own button style, next to its «Выполнить вход»
+          var row = $('<div class="simple-button simple-button--inline selector gdrive-account-btn"></div>')
             .text(auth() ? 'Google Drive: синхронизировать' : 'Войти в Google Drive');
           // one tap comes as both click and Lampa's hover:enter: the first one acts
           row.on('hover:enter click', function () {
@@ -563,7 +564,9 @@
             Lampa.Controller.toggle('head');
             driveDo(auth() ? 'now' : 'in');
           });
-          $(html).append(row);
+          var login = $(html).find('.account-modal-split__info .simple-button').last();
+          if (login.length) row.insertAfter(login);
+          else $(html).append(row);
         }
       } catch (e) {}
       return out;
