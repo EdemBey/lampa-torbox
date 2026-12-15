@@ -51,7 +51,7 @@
     'body.lxm .navigation-bar__item{min-height:48px}',
     // the head repeats the bar (the owner's call, 2026-12-15): search and settings go from the head while the bar has them;
     // the account icon too (CUB and Google Drive sign-in are in Settings → Синхронизация)
-    'body.lxm.lxm-bar .head__actions>.open--search,body.lxm.lxm-bar .head__actions>.open--settings,body.lxm .head__actions>.open--profile{display:none!important}',
+    'body.lxm.lxm-bar .head__actions>.open--search,body.lxm.lxm-bar .head__actions>.open--settings,body.lxm .head__actions>.open--profile,body.lxm .head__actions>.full--screen{display:none!important}', // full screen: a phone app is full screen already
     // Android has its own Back: the bar's Назад gives its place to Закладки (only once that tab is in)
     'body.lxm.lxm-book .navigation-bar__item[data-action="back"]{display:none!important}'
   ].join('\n');
