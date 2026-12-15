@@ -13,8 +13,13 @@
     + '.full-start-new__buttons .full-start__button,.full-start__buttons .full-start__button,.full-start-new__buttons .full-start__button span,.full-start__buttons .full-start__button span{white-space:nowrap !important}'
     + '</style>');
 
+  // a phone with mobile_ui.js lays the buttons out itself (they wrap there)
+  function phone() {
+    return document.body.classList.contains('lxm');
+  }
+
   function fixRow(row) {
-    if (!row || !row.style) return;
+    if (!row || !row.style || phone()) return;
     row.style.setProperty('display', 'flex', 'important');
     row.style.setProperty('flex-wrap', 'nowrap', 'important');
     row.style.setProperty('overflow-x', 'auto', 'important');
@@ -27,7 +32,7 @@
   }
 
   function updateFade(row) {
-    if (!row) return;
+    if (!row || phone()) return;
     var left = row.scrollLeft > 2;
     var right = row.scrollLeft + row.clientWidth < row.scrollWidth - 2;
     var mask = 'none';

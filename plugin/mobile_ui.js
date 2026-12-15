@@ -45,6 +45,23 @@
     // the film page: online_mod's start button is the way in; its page and TorBox's list are reached from «Где смотреть».
     // Only while that button is shown (a button editor may hide it: then the other two stay)
     'body.lxm .lxm-has-main>.view--online_mod,body.lxm .lxm-has-main>.view--torbox{display:none!important}',
+    // the film page's buttons (the owner's call, 2026-12-15: icons in a scrolled row said nothing): the start button over
+    // the whole width with its label, the rest wrap in rows of four, icon in a circle and Lampa's own label under it.
+    // CSS only over Lampa's and the plugins' own buttons: none is moved, renamed or hidden; a button editor's order stays
+    'body.lxm .full-start-new__buttons{flex-wrap:wrap!important;overflow:visible!important;-webkit-mask-image:none!important;mask-image:none!important;padding:0!important;margin:1.4em 0 0!important;row-gap:.9em;-webkit-column-gap:0!important;column-gap:0!important}',
+    'body.lxm .full-start-new__buttons>.full-start__button{-webkit-box-flex:0;flex:0 0 25%!important;width:25%;min-width:0;height:auto!important;margin:0!important;padding:.2em 0!important;background:none!important;border:0!important;box-shadow:none!important;-webkit-flex-direction:column;flex-direction:column;-webkit-box-align:center;align-items:center;-webkit-box-pack:start;justify-content:flex-start;color:#fff}',
+    'body.lxm .full-start-new__buttons>.full-start__button>svg{box-sizing:border-box;width:3.6em!important;height:3.6em!important;padding:1em;margin:0!important;border-radius:50%;background:rgba(255,255,255,.12);-webkit-flex-shrink:0;flex-shrink:0}',
+    'body.lxm .full-start-new__buttons>.full-start__button.focus>svg{background:#fff;color:#000}',
+    'body.lxm .full-start-new__buttons>.full-start__button>span{display:block!important;max-width:100%;margin:.5em 0 0!important;padding:0 .2em;box-sizing:border-box;font-size:.95em;line-height:1.2;text-align:center;opacity:.8!important;white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis}',
+    // Lampa's «…» and the button editor's pencil carry no label of their own
+    'body.lxm .full-start-new__buttons>.button--options:after,body.lxm .full-start-new__buttons>.button--edit-order:after{display:block;margin-top:.5em;font-size:.95em;line-height:1.2;opacity:.8}',
+    'body.lxm .full-start-new__buttons>.button--options:after{content:"' + (Lampa.Lang.selected(['ru', 'uk', 'be']) ? 'Ещё' : 'More') + '"}',
+    'body.lxm .full-start-new__buttons>.button--edit-order:after{content:"' + (Lampa.Lang.selected(['ru', 'uk', 'be']) ? 'Кнопки' : 'Buttons') + '"}',
+    // the way in: first and over the whole width, white as Lampa's focused button
+    'body.lxm .full-start-new__buttons>.view--online_mod_resume,body.lxm .full-start-new__buttons>.view--online_mod{-webkit-box-ordinal-group:0;order:-1;flex:0 0 100%!important;width:100%;-webkit-flex-direction:row;flex-direction:row;-webkit-box-pack:center;justify-content:center;padding:1em!important;margin:0 0 .3em!important;border-radius:.8em;background:#fff!important;color:#000}',
+    'body.lxm .full-start-new__buttons>.view--online_mod_resume>svg,body.lxm .full-start-new__buttons>.view--online_mod>svg{width:1.6em!important;height:1.6em!important;padding:0;background:none!important;color:#000}',
+    'body.lxm .full-start-new__buttons>.view--online_mod_resume>span,body.lxm .full-start-new__buttons>.view--online_mod>span{margin:0 0 0 .6em!important;font-size:1.3em;font-weight:600;opacity:1!important}',
+    'body.lxm.orientation--landscape .full-start-new__buttons>.full-start__button:not(.view--online_mod_resume):not(.view--online_mod){flex-basis:12.5%!important;width:12.5%}',
     // touch areas of at least 48px around Lampa's head icons and bar items, nothing drawn
     'body.lxm .head__action,body.lxm .navigation-bar__item{position:relative}',
     'body.lxm .head__action:before{content:"";position:absolute;left:50%;top:50%;width:48px;height:48px;-webkit-transform:translate(-50%,-50%);transform:translate(-50%,-50%)}',
@@ -105,7 +122,7 @@
   // ---- the film page: online_mod's start button in place of «Смотреть онлайн» / «Смотреть торрент» ----
   // its own label stays («Начать просмотр/Продолжить»): «Смотреть» is Lampa's own play button
   function shown(el) {
-    return !!el && el.isConnected && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden' && +getComputedStyle(el).opacity > 0;
+    return !!el && el.isConnected && getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden'; // not opacity: Lampa fades its buttons in from 0
   }
   function film(root) {
     $(root || document).find('.full-start-new__buttons, .full-start__buttons').each(function () {
