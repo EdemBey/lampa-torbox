@@ -511,6 +511,65 @@
     return t ? 'Последняя синхронизация: ' + new Date(t).toLocaleString() : 'Ещё не синхронизировано';
   }
 
+  // ---- the head's profile icon: Google Drive there too (the owner's ask, 2026-12-15) ----
+  // Lampa's icon opens CUB's sign-in (not signed in) or the CUB profiles list. Our rows are added after Lampa drew its own,
+  // nothing of Lampa's replaced: the list gets Google Drive items, the sign-in window a Google Drive button under it.
+  function driveItems() {
+    if (!auth()) return [{ title: 'Войти в Google Drive', subtitle: 'Синхронизация с LampaX через lampax.json', gdrive: 'in' }];
+    return [
+      { title: 'Google Drive: синхронизировать', subtitle: synced(), gdrive: 'now' },
+      { title: 'Выйти из Google Drive', gdrive: 'out' }
+    ];
+  }
+  function driveDo(what) {
+    if (what === 'in') signIn();
+    else if (what === 'out') signOut();
+    else if (what === 'now') {
+      Lampa.Noty.show('Синхронизирую…');
+      sync(function (ok) { Lampa.Noty.show(ok ? 'Синхронизировано' : 'Не удалось синхронизировать'); });
+    }
+  }
+  function profileHook() {
+    var profiles = Lampa.Lang.translate('account_profiles');
+    var show = Lampa.Select.show;
+    Lampa.Select.show = function (params) {
+      if (params && params.title === profiles && Array.isArray(params.items)) {
+        var pick = params.onSelect;
+        params.items = params.items.concat([{ title: 'Google Drive', separator: true }], driveItems());
+        params.onSelect = function (a) {
+          if (a && a.gdrive) {
+            Lampa.Controller.toggle('head');
+            return driveDo(a.gdrive);
+          }
+          if (pick) return pick.apply(this, arguments);
+        };
+      }
+      return show.apply(this, arguments);
+    };
+    var open = Lampa.Modal.open;
+    Lampa.Modal.open = function (params) {
+      var out = open.apply(this, arguments);
+      try {
+        var html = params && params.html;
+        if (html && $(html).hasClass('account-modal-split')) {
+          var row = $('<div class="simple-button selector gdrive-account-btn" style="margin:1em auto 0;display:table"></div>')
+            .text(auth() ? 'Google Drive: синхронизировать' : 'Войти в Google Drive');
+          // one tap comes as both click and Lampa's hover:enter: the first one acts
+          row.on('hover:enter click', function () {
+            if (row.data('fired')) return;
+            row.data('fired', true);
+            setTimeout(function () { row.data('fired', false); }, 600);
+            Lampa.Modal.close();
+            Lampa.Controller.toggle('head');
+            driveDo(auth() ? 'now' : 'in');
+          });
+          $(html).append(row);
+        }
+      } catch (e) {}
+      return out;
+    };
+  }
+
   function addSettings() {
     // LampaX keeps Google Drive under Settings → Account, next to the CUB account: here under Lampa's Synchronization
     Lampa.SettingsApi.addParam({ component: 'account', param: { name: 'gdrive_title', type: 'title' }, field: { name: 'Google Drive' } });
@@ -543,6 +602,7 @@
 
   function start() {
     addSettings();
+    profileHook();
     Lampa.Listener.follow('state:changed', function (e) {
       // 'read' is our own taking in of the file: only the user's changes ask for a sync
       if (e.reason === 'update' && (e.target === 'timeline' || e.target === 'favorite')) later();
