@@ -86,7 +86,7 @@
     'body.lxm.orientation--landscape .items-line.lxm-grid .scroll--horizontal .scroll__body{grid-template-columns:repeat(6,minmax(0,1fr))}',
     'body.lxm.orientation--landscape .items-line.lxm-grid .scroll--horizontal .scroll__body.lxm-wide{grid-template-columns:repeat(4,minmax(0,1fr))}',
     // Lampa's own «Ещё» button, moved from the row's head to its end (the same element, so it looks and works as Lampa's)
-    'body.lxm .items-line.lxm-grid>.items-line__more{display:block;width:-webkit-max-content;width:max-content;margin:1em auto 0}',
+    'body.lxm .items-line.lxm-grid>.items-line__more{display:block;box-sizing:border-box;width:80%;margin:1.2em auto 0;padding:.9em 1em;border-radius:1em;text-align:center;font-size:1.1em}', // wide enough for a thumb (the owner's call, 2026-12-15)
     // the film page: online_mod's start button is the way in; its page and TorBox's list are reached from «Где смотреть».
     // Only while that button is shown (a button editor may hide it: then the other two stay)
     'body.lxm .lxm-has-main>.view--online_mod,body.lxm .lxm-has-main>.view--torbox{display:none!important}',
