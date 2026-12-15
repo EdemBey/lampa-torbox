@@ -97,6 +97,22 @@
       } catch (err) {}
     });
 
+    // «Ещё» of «Рекомендуем посмотреть» (component recomend) pages Lampa.Recomends' own list: the same list without drawn cards
+    if (Lampa.Recomends && Lampa.Recomends.page && Lampa.Recomends.get) {
+      var page = Lampa.Recomends.page;
+      Lampa.Recomends.page = function (object, call, empty) {
+        try {
+          if (plainOn() && object && (object.media === 'tv' || object.media === 'movie')) {
+            var all = (Lampa.Recomends.get(object.media) || []).filter(function (d) { return !drawn(d); });
+            var n = object.page || 1, result = all.slice((n - 1) * 20, n * 20);
+            if (!result.length) return empty({ status: 404 });
+            return call({ results: result, title: Lampa.Lang.translate('title_recomend_watch'), total_pages: Math.ceil(all.length / 20), page: n });
+          }
+        } catch (e) {}
+        return page.apply(this, arguments);
+      };
+    }
+
     var api = Lampa.TMDB.api;
     Lampa.TMDB.api = function (u) {
       try {
