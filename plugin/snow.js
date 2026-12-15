@@ -468,6 +468,11 @@ function isElVisible(el) {
   var spritesFall = null;
 
   var flakes = [];
+  // Phones and desktops: the falling snow is simulated and drawn by a worker thread on the canvas handed over to it, by the very
+  // same functions (workerSource), so the page itself draws no frame for it. The worker reports the landings, the page puts the
+  // grains on its cards. TVs and browsers without OffscreenCanvas keep the loop on the page;
+  // localStorage snowfx_engine = 'page' brings it back everywhere.
+  var worker = null, workerUrl = '', workerBroken = false, surfGen = 0, surfSig = '';
   var running = false;
   var rafId = 0;
   var lastTs = 0;
@@ -502,6 +507,7 @@ function clearAccumulationRuntime(reason) {
   try { if (surfTimer) { clearTimeout(surfTimer); surfTimer = 0; } } catch (e1) {}
   try { if (resetTimer) { clearTimeout(resetTimer); resetTimer = 0; } } catch (e2) {}
   surfaces = [];
+  tellSurfaces();
   try { if (accCtx) accCtx.clearRect(0, 0, W, accH); } catch (e3) {}
   try { stopCaps(); } catch (e4) {}
   if (!cfg_settle_user) { try { removePiles(); } catch (e5) {} }
@@ -519,6 +525,7 @@ function resetAccumulationHard(reason) {
 
   try { accCtx.clearRect(0, 0, W, accH); } catch (e) {}
   surfaces = [];
+  tellSurfaces();
 
   if (resetTimer) clearTimeout(resetTimer);
   resetTimer = setTimeout(function () {
@@ -644,7 +651,9 @@ function resetAccumulationHard(reason) {
         'pointer-events:none;z-index:999999;';
 
       document.body.appendChild(fallCanvas);
-      fallCtx = fallCanvas.getContext('2d', { alpha: true });
+      startWorker();
+      // handed over: the page draws nothing into it, the stub keeps the "is there a canvas" checks as they are
+      fallCtx = worker ? { clearRect: function () {}, setTransform: function () {} } : fallCanvas.getContext('2d', { alpha: true });
     }
 
     if (!accCanvas) {
@@ -665,6 +674,9 @@ function resetAccumulationHard(reason) {
     stopFade();
     if (rafId) cancelAnimationFrame(rafId);
     rafId = 0;
+    if (worker) { try { worker.terminate(); } catch (eW) {} }
+    worker = null;
+    surfSig = '';
 
     try { window.removeEventListener('resize', resize, false); } catch (e) {}
 
@@ -700,9 +712,10 @@ function resetAccumulationHard(reason) {
     var oldAccH = accH;
     accH = Math.min(12, H);
     var fw = (W * dpr) | 0, fh = (H * dpr) | 0, ah = (accH * dpr) | 0;
-    if (fallCanvas.width !== fw || fallCanvas.height !== fh || accCanvas.width !== fw || accCanvas.height !== ah || oldAccH !== accH) {
-      fallCanvas.width = fw;
-      fallCanvas.height = fh;
+    // the worker sizes its canvas itself (tellWorker): a canvas handed over cannot be resized from the page
+    var fallSame = worker || (fallCanvas.width === fw && fallCanvas.height === fh);
+    if (!fallSame || accCanvas.width !== fw || accCanvas.height !== ah || oldAccH !== accH) {
+      if (!worker) { fallCanvas.width = fw; fallCanvas.height = fh; }
       accCanvas.width = fw;
       accCanvas.height = ah;
       accCanvas.style.height = accH + 'px';
@@ -715,6 +728,7 @@ function resetAccumulationHard(reason) {
       accCtx.clearRect(0, 0, W, accH);
     }
 
+    tellWorker();
     // при ресайзе лучше сбрасывать оседание, чтобы не "съезжало"
     resetAccumulationHard('resize');
   }
@@ -1256,6 +1270,7 @@ function resetAccumulationHard(reason) {
       if (added >= max) break;
     }
     if (pileList.length) sweepPiles(now);
+    tellSurfaces();
   }
 
   function scheduleSurfaces() {
@@ -1432,7 +1447,7 @@ function resetAccumulationHard(reason) {
     try { window.addEventListener('resize', resize, false); } catch (e) {}
 
     flakes = [];
-    applyFlakeCount(cfg_flakes);
+    if (!worker) applyFlakeCount(cfg_flakes);
 
     // первичный расчёт поверхностей (чуть позже, когда вёрстка стабилизируется)
     if (cfg_settle && !cfg_tizen) {
@@ -1449,7 +1464,124 @@ function resetAccumulationHard(reason) {
     // включаем "стряхивание" при фактическом старте эффекта
     if (shake_enabled) ensureMotion();
 
-    rafId = requestAnimationFrame(loop);
+    if (!worker) rafId = requestAnimationFrame(loop);
+  }
+
+  // --- the worker ---
+  // Its script: the page's own functions as text, over globals named as the variables they use here.
+  function workerSource() {
+    var fns = [rand, crossedTop, crossX, drawnInterval, makeSprite, spawnFlake, applyFlakeCount, drawFrame, loop, workerFlush, workerMessage], src = '';
+    for (var i = 0; i < fns.length; i++) src += String(fns[i]) + '\n';
+    // a bundler that renames variables would cut the functions off these globals: then the loop stays on the page
+    if (!/\bfallCtx\b/.test(src) || !/\bcfg_flake_style\b/.test(src) || !/\bspritesFall\b/.test(src)) return '';
+    return 'var W=1,H=1,dpr=1,flakes=[],surfaces=[],fallCanvas=null,fallCtx=null,spriteDot=null,spritesFall=null,running=false,rafId=0,lastTs=0,' +
+      'cfg_tizen=false,cfg_fps=30,cfg_settle=0,cfg_flake_style=0,cfg_size_mult=1,cfg_fall_mult=1,accCtx=1,mobile=false,gen=0,landed=[],' +
+      'window=self,document={hidden:false,createElement:function(){return new OffscreenCanvas(1,1)}};\n' +
+      'function isMobileUA(){return mobile}\n' +
+      'function landOnFloor(f,x){landed.push(-1,x,x,f.r,f.a)}\n' +
+      'function landOnCard(f,s,cx,fx){landed.push(s.i,cx,fx,f.r,f.a)}\n' +
+      src + 'onmessage=workerMessage;setInterval(workerFlush,250);';
+  }
+  // workerFlush and workerMessage run only inside the worker: their names are the worker's globals, not the page's variables above.
+  // The landings go to the page 4 times a second: 5 numbers each, the surface's index (-1 the floor), cx, fx, r, a.
+  function workerFlush() {
+    if (!landed.length) return;
+    postMessage({ gen: gen, landed: landed });
+    landed = [];
+  }
+  function workerMessage(e) {
+    var m = e.data, i;
+    if (m.canvas) {
+      fallCanvas = m.canvas;
+      fallCtx = fallCanvas.getContext('2d', { alpha: true });
+      makeSprite();
+    }
+    if (m.cfg) {
+      var c = m.cfg, fw = (c.W * c.dpr) | 0, fh = (c.H * c.dpr) | 0, ratio = c.fall_mult / cfg_fall_mult;
+      if (c.flake_style !== cfg_flake_style || c.size_mult !== cfg_size_mult) flakes = [];
+      for (i = 0; i < flakes.length; i++) flakes[i].vy *= ratio;
+      W = c.W; H = c.H; dpr = c.dpr; mobile = c.mobile;
+      cfg_fps = c.fps; cfg_settle = c.settle; cfg_flake_style = c.flake_style; cfg_size_mult = c.size_mult; cfg_fall_mult = c.fall_mult;
+      if (fallCanvas.width !== fw || fallCanvas.height !== fh) { fallCanvas.width = fw; fallCanvas.height = fh; }
+      fallCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      applyFlakeCount(c.flakes);
+    }
+    if (m.surfaces) {
+      workerFlush(); // the landings counted so far carry indices of the old list
+      surfaces = m.surfaces;
+      gen = m.gen;
+    }
+    // the device was shaken: a gust, as doShakeEffect gives the page's own flakes
+    for (i = 0; m.gust && i < flakes.length; i++) {
+      flakes[i].vx += rand(-1.6, 1.6);
+      flakes[i].vy *= 0.80;
+      if (Math.random() < 0.35) flakes[i].y = rand(-H * 0.35, 0);
+    }
+    if (m.run !== undefined) {
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = 0;
+      lastTs = 0;
+      running = m.run;
+      if (running) rafId = requestAnimationFrame(loop);
+    }
+  }
+
+  function startWorker() {
+    var eng = '';
+    try { eng = String(localStorage.getItem('snowfx_engine') || ''); } catch (e0) {}
+    if (workerBroken || eng === 'page' || cfg_tizen || cfg_tv || !window.Worker || !window.OffscreenCanvas || !fallCanvas.transferControlToOffscreen) return;
+    try {
+      if (!workerUrl) {
+        var src = workerSource();
+        if (!src) { workerBroken = true; return; }
+        workerUrl = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+      }
+      var w = new Worker(workerUrl), off = fallCanvas.transferControlToOffscreen();
+      w.onmessage = function (e) { if (w === worker) workerLanded(e.data); };
+      // the worker did not start or broke: once, back to the loop on the page
+      w.onerror = function () {
+        if (w !== worker) return;
+        workerBroken = true;
+        stopEngine();
+        applyConfigAndState(false);
+      };
+      w.postMessage({ canvas: off }, [off]);
+      worker = w;
+    } catch (e) {
+      workerBroken = true;
+      // the canvas may be handed over already and can take no context: a new one in its place
+      var c2 = fallCanvas.cloneNode(false);
+      fallCanvas.parentNode.replaceChild(c2, fallCanvas);
+      fallCanvas = c2;
+    }
+  }
+  function tellWorker() {
+    if (!worker) return;
+    worker.postMessage({ cfg: { W: W, H: H, dpr: dpr, fps: cfg_fps, settle: cfg_settle, flake_style: cfg_flake_style, size_mult: cfg_size_mult || 1,
+      fall_mult: cfg_fall_mult || 1, flakes: cfg_flakes, mobile: isMobileUA() } });
+  }
+  // the card edges the flakes settle on; sent only when one of them moved by a pixel
+  function tellSurfaces() {
+    if (!worker) return;
+    var list = [], sig = '';
+    for (var i = 0; i < surfaces.length; i++) {
+      var s = surfaces[i];
+      list.push({ x1: s.x1, x2: s.x2, y: s.y, i: i });
+      sig += Math.round(s.x1) + ',' + Math.round(s.x2) + ',' + Math.round(s.y) + ';';
+    }
+    if (sig === surfSig) return;
+    surfSig = sig;
+    worker.postMessage({ surfaces: list, gen: ++surfGen });
+  }
+  function workerLanded(m) {
+    if (!running || !cfg_settle) return;
+    var l = m.landed;
+    for (var i = 0; i < l.length; i += 5) {
+      var f = { r: l[i + 3], a: l[i + 4] };
+      if (l[i] < 0) landOnFloor(f, l[i + 1]);
+      // a list rebuilt since then has other cards under these indices
+      else if (m.gen === surfGen && surfaces[l[i]]) landOnCard(f, surfaces[l[i]], l[i + 1], l[i + 2]);
+    }
   }
 
   function stopEngine() {
@@ -1619,6 +1751,7 @@ function resetAccumulationHard(reason) {
         // немного "подбросим" часть снежинок вверх
         if (Math.random() < 0.35) flakes[i].y = rand(-H * 0.35, 0);
       }
+      if (worker) worker.postMessage({ gust: 1 });
     } catch (e3) {}
   }
 
@@ -2272,14 +2405,15 @@ function resetAccumulationHard(reason) {
           }
         } catch (e0) {}
       }
-      applyFlakeCount(cfg_flakes);
+      if (!worker) applyFlakeCount(cfg_flakes);
       if (fallCanvas && fallCtx && accCanvas && accCtx) resize();
     }
 
     if (shouldRunNow()) {
       startEngine();
+      if (running && worker) worker.postMessage({ run: !document.hidden });
       // the loop stops itself while the page is hidden: resume it
-      if (running && !rafId && !document.hidden) { lastTs = 0; rafId = requestAnimationFrame(loop); }
+      if (running && !worker && !rafId && !document.hidden) { lastTs = 0; rafId = requestAnimationFrame(loop); }
     }
     else stopEngine();
   }
@@ -2300,7 +2434,7 @@ function resetAccumulationHard(reason) {
   function startWatcher() {
     setInterval(function () {
       // safety net: loop paused on hidden, but no visibilitychange arrived
-      if (running && !rafId && !document.hidden) { lastTs = 0; rafId = requestAnimationFrame(loop); }
+      if (running && !worker && !rafId && !document.hidden) { lastTs = 0; rafId = requestAnimationFrame(loop); }
       var en = flag(KEY_ENABLED, 1) | 0;
       // snow is off and was already handled: no layout reads, only the cheap "was it turned on" check
       if (!en && last_enabled === 0) return;
