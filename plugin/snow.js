@@ -440,9 +440,16 @@ function isElVisible(el) {
     };
   }
 
+  // Lampa's own «Анимация» switched off: no snow on phones and desktops; TVs are left as they were (the switch is often off there
+  // for speed, with the snow wanted)
+  function animationOff() {
+    try { return !cfg_tv && !cfg_tizen && Lampa.Storage.field('animation') === false; } catch (e) { return false; }
+  }
+
   function shouldRunNow() {
     var enabled = flag(KEY_ENABLED, 1) ? 1 : 0;
     if (!enabled) return false;
+    if (animationOff()) return false;
     if (in_player) return false;
     if (overlay_open) return false;      // ключевой фикс: не перекрывать настройки
 
@@ -1441,8 +1448,6 @@ function resetAccumulationHard(reason) {
   function startEngine() {
     if (running) return;
     if (prefersReduceMotion()) return;
-    // Lampa's own «Анимация» switched off; TVs are left as they were (the switch is often off there for speed, with the snow wanted)
-    try { if (!cfg_tv && !cfg_tizen && Lampa.Storage.field('animation') === false) return; } catch (eA) {}
 
     ensureCanvases();
     if (!fallCanvas || !fallCtx) return;
@@ -2458,6 +2463,7 @@ function resetAccumulationHard(reason) {
   var last_shake = null;
   var last_in_card = null;
   var last_overlay = null;
+  var last_anim = null;
 
   function startWatcher() {
     setInterval(function () {
@@ -2501,6 +2507,7 @@ function resetAccumulationHard(reason) {
       var ic = flag(KEY_IN_CARD, 1) | 0;
       ic = ic ? 1 : 0;
       var ov = overlay_open ? 1 : 0;
+      var an = animationOff() ? 1 : 0;
 
       // фоллбек: иногда после плеера флаг не сбрасывается (внешний/внутренний плеер)
       var player_fix = 0;
@@ -2511,7 +2518,7 @@ function resetAccumulationHard(reason) {
         }
       }
 
-      if (en !== last_enabled || de !== last_density || fl !== last_flake || se !== last_settle || sz !== last_size || ss !== last_settle_speed || ps !== last_pile_size || fs !== last_fall_speed || sh !== last_shake || ic !== last_in_card || ov !== last_overlay || player_fix) {
+      if (en !== last_enabled || de !== last_density || fl !== last_flake || se !== last_settle || sz !== last_size || ss !== last_settle_speed || ps !== last_pile_size || fs !== last_fall_speed || sh !== last_shake || ic !== last_in_card || ov !== last_overlay || an !== last_anim || player_fix) {
         last_enabled = en;
         last_density = de;
         last_flake = fl;
@@ -2523,6 +2530,7 @@ function resetAccumulationHard(reason) {
         last_shake = sh;
         last_in_card = ic;
         last_overlay = ov;
+        last_anim = an;
         applyConfigAndState(true);
       }
     }, 650);
