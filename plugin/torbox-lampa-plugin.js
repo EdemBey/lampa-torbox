@@ -959,8 +959,16 @@ try {
           }
         }
         if (mode === 'native') {
-          ({ status, text } = await nativeRequest(url, fetchOptions, authFor('native'), controller.signal, timeoutMs));
-        } else if (mode === 'proxy') {
+          try {
+            ({ status, text } = await nativeRequest(url, fetchOptions, authFor('native'), controller.signal, timeoutMs));
+          } catch (e) {
+            // the app's own network failed (no answer at all: DNS, network): the WebView's, through the proxy
+            if (controller.signal.aborted || !proxyBase) throw e;
+            LOG('Native request failed, trying the proxy', e?.message || e);
+            mode = 'proxy';
+          }
+        }
+        if (mode === 'proxy') {
           requireProxy(proxyBase);
           const res = await fetch(buildProxyUrl(proxyBase, url), { ...fetchOptions, headers: authFor('proxy'), signal: controller.signal });
           status = res.status;
@@ -1377,7 +1385,7 @@ try {
           LOG('Comet failed', e?.message || e);
           return new Map();
         }),
-        searchParsers(movie, signal).catch((e) => ({
+        (Store.get('torbox_parsers', 'off') === 'on' ? searchParsers(movie, signal) : Promise.resolve({ entriesByHash: new Map(), diagnostics: [] })).catch((e) => ({
           error: e,
           entriesByHash: new Map(),
           diagnostics: []
@@ -5028,6 +5036,12 @@ try {
         en: 'In a browser, TorBox requests go through this proxy, and it sees your API key. With «Own server address» set above, the key goes to your server; on Android without one, straight to TorBox',
         uk: 'У браузері запити до TorBox ідуть через цей проксі, і він бачить ваш API-ключ. Якщо вище задано «Адреса свого сервера», ключ іде на ваш сервер; на Android без свого сервера — напряму в TorBox',
       },
+      torbox_settings_parsers_name: { ru: 'Торрент-парсеры', en: 'Torrent parsers', uk: 'Торрент-парсери' },
+      torbox_settings_parsers_desc: {
+        ru: 'Искать ещё и в открытых парсерах Jackett MaxVol и Jacred (больше раздач, с датами и озвучками, но и другие тайтлы с тем же русским названием). Выкл.: Torrentio и Comet.',
+        en: 'Also search the public Jackett parsers MaxVol and Jacred (more releases, with dates and voices, but also other titles of the same Russian name). Off: Torrentio and Comet.',
+        uk: 'Шукати ще й у відкритих парсерах Jackett MaxVol і Jacred. Вимк.: Torrentio і Comet.'
+      },
       torbox_settings_comet_name: { ru: 'Comet', en: 'Comet', uk: 'Comet' },
       torbox_settings_comet_desc: {
         ru: 'Искать ещё и в Comet, дополнении Stremio вроде Torrentio (cometfortheweebs.midnightignite.me): больше раздач; ваш ключ TorBox уходит и ему. Выкл.: только Torrentio.',
@@ -5261,6 +5275,17 @@ try {
           default: 'auto',
           get: () => Store.get('torbox_playlist_mode', 'auto'),
           set: (v) => Store.set('torbox_playlist_mode', ['auto', 'on', 'off'].includes(v) ? v : 'auto'),
+        },
+        {
+          // LampaX Settings "Torrent parsers": off by default
+          key: 'torbox_parsers',
+          name: translate('torbox_settings_parsers_name'),
+          desc: translate('torbox_settings_parsers_desc'),
+          type: 'select',
+          values: { on: translate('torbox_settings_playlist_on'), off: translate('torbox_settings_playlist_off') },
+          default: 'off',
+          get: () => Store.get('torbox_parsers', 'off'),
+          set: (v) => Store.set('torbox_parsers', v === 'on' ? 'on' : 'off'),
         },
         {
           // LampaX Settings "Comet" (b3a8735): on by default
