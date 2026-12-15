@@ -391,6 +391,54 @@
     document.body.classList.remove('glass--style', 'glass--style-opacity--easy', 'glass--style-opacity--medium', 'glass--style-opacity--blacked');
   }
 
+  // ---- Settings → Interface in an order that makes sense (the owner's call, 2026-12-15) ----
+  // Plugins add their params where they load; on opening, the same elements are put in groups. Only order and group
+  // titles change; a param this list doesn't know (another plugin's) keeps its own title, under the groups
+  var IFACE = [
+    ['', ['interface_size', 'light_version', 'lx_mobile_ui']],
+    ['Содержимое', ['lx_no_animation', 'rus_movie_view', 'rus_movie_main']],
+    ['Карточка', ['card_interfice_poster', 'card_interfice_cover', 'card_interfice_reactions', 'buttons_editor_enabled']],
+    ['Тема оформления', ['lampa_theme_enabled', 'lampa_theme_preset', 'lampa_theme_poster', 'lampa_theme_billboard', 'lampa_theme_ground']],
+    ['Фон', ['background', 'background_type', 'black_style']],
+    ['Стекло', ['glass_style', 'glass_opacity']],
+    ['Эффекты оформления', ['lampa_theme_fx_shadow', 'lampa_theme_fx_blur', 'lampa_theme_fx_bg', 'lampa_theme_fx_radius', 'lampa_theme_fx_mask']],
+    ['Снег и гирлянда', ['snowfx_enabled', 'snowfx_settle', 'snowfx_quality', 'garlandfx_enabled', 'garlandfx_quality']],
+    ['Быстродействие', ['animation', 'advanced_animation', 'mask', 'scroll_type', 'lampa_theme_fast', 'lampa_theme_q_shadow']]
+  ];
+  function sortInterface(body) {
+    var first = $(body).find('.settings-param[data-name]').first();
+    if (!first.length) return;
+    var box = first.parent();
+    var kids = box.children().toArray();
+    var byName = {};
+    kids.forEach(function (el) { if (el.dataset && el.dataset.name) byName[el.dataset.name] = el; });
+    var mine = {};
+    IFACE.forEach(function (g) { g[1].forEach(function (n) { mine[n] = true; }); });
+    // a title is ours to replace when the param after it is one of ours
+    var rest = [], lead = [];
+    $(kids).filter('.lxm-other').remove();
+    kids = kids.filter(function (el) { return !$(el).hasClass('lxm-other'); });
+    kids.forEach(function (el, i) {
+      var name = el.dataset && el.dataset.name;
+      if (name && mine[name]) return;
+      if (!name && $(el).hasClass('settings-param-title')) {
+        var next = kids[i + 1];
+        if (next && next.dataset && mine[next.dataset.name]) return $(el).remove();
+      }
+      // what comes before the first of ours (the language) stays on top
+      (kids.indexOf(first[0]) > i ? lead : rest).push(el);
+    });
+    var out = lead.slice();
+    IFACE.forEach(function (g) {
+      var els = g[1].map(function (n) { return byName[n]; }).filter(Boolean);
+      if (!els.length) return;
+      if (g[0]) out.push($('<div class="settings-param-title"><span></span></div>').find('span').text(g[0]).end()[0]);
+      out = out.concat(els);
+    });
+    if (rest.length && !$(rest[0]).hasClass('settings-param-title')) out.push($('<div class="settings-param-title lxm-other"><span>Другое</span></div>')[0]);
+    box.append(out.concat(rest));
+  }
+
   function apply() {
     var on = enabled();
     document.body.classList.toggle('lxm', on);
@@ -406,6 +454,14 @@
     style.textContent = CSS;
     document.head.appendChild(style);
     // Lampa's own events, no observer on the page: a row as it is built and shown, a film page when it is complete
+    if (Lampa.Settings && Lampa.Settings.listener) Lampa.Settings.listener.follow('open', function (e) {
+      if (e.name !== 'interface' || !document.body.classList.contains('lxm')) return;
+      var sort = function () { try { sortInterface(e.body); } catch (err) {} };
+      // again after the plugins that move their own params once the page is open (rus.js)
+      sort();
+      setTimeout(sort, 50);
+      setTimeout(sort, 400);
+    });
     Lampa.Listener.follow('line', function (e) {
       if (document.body.classList.contains('lxm') && (e.type === 'create' || e.type === 'append' || e.type === 'visible')) row(lineOf(e));
     });
