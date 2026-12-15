@@ -1066,6 +1066,27 @@ try {
         .trim();
     }
 
+    // @module nextaired
+    // LampaX LocalMine.Show.after (029fbef): the aired episode after (s, e), the next season's first after a season's last;
+    // null: not known to exist, or not aired yet. seasons: [{season, episodes}], last: the card's last_episode_to_air.
+    const NextAired = {
+      after(seasons, last, s, e) {
+        const lastS = Number(last && last.season_number) || 0;
+        const lastE = Number(last && last.episode_number) || 0;
+        const list = (seasons || []).map((x) => ({ n: Number(x.season) || 0, c: Number(x.episodes) || 0 }));
+        const cur = list.find((x) => x.n === s);
+        if (!cur || !cur.c) return null;
+        let next = [s, e + 1];
+        if (e >= cur.c) {
+          const later = list.filter((x) => x.n > s && x.c > 0).sort((a, b) => a.n - b.n)[0];
+          if (!later) return null;
+          next = [later.n, 1];
+        }
+        return next[0] < lastS || (next[0] === lastS && next[1] <= lastE) ? { season: next[0], episode: next[1] } : null;
+      },
+    };
+    // @end nextaired
+
     // @module kitsu
     // An anime's torrents by Kitsu's id too (LampaX's TorBoxRows, 2026-12-07): Torrentio files many anime under Kitsu only
     // (Mugyutto! Black Clover's 7 releases by Kitsu, 0 by IMDb), and an OVA has no IMDb id at all.
@@ -1993,7 +2014,7 @@ try {
       // Lampa's built-in filter bar uses `.filter--search/.filter--sort/.filter--filter` buttons.
       // Some builds may use different class naming, so we keep a fallback.
       let items = container.find(
-        '.torbox-cached-toggle.selector, .filter--search.selector, .filter--sort.selector, .filter--filter.selector'
+        '.torbox-cached-toggle.selector, .torbox-balancer.selector, .filter--search.selector, .filter--sort.selector, .filter--filter.selector'
       );
 
       if (!items || !items.length) {
@@ -3207,6 +3228,54 @@ try {
       }
     };
 
+    // LampaX 029fbef: a torrent episode watched to the end with nothing after it in the player's list opens the next aired
+    // episode's torrents. Lampa's player has no "ended" event the plugin can rely on: its 'destroy' (closing) is read, and
+    // the timeline (96 %, as LampaX) says whether it was watched out. An external player sends nothing, so Lampa coming
+    // back to the front (visibility, focus) is the cue, a moment later for the timeline it hands back.
+    let endWatch = null;
+    const offerNextOnEnd = (cfg, last) => {
+      if (endWatch) endWatch();
+      const m = object.movie || {};
+      const pick = cfg.season != null && cfg.episode != null ? cfg : state.picked;
+      const s = Number(pick && pick.season) || 0;
+      const e = Number(pick && pick.episode) || 0;
+      const seasons = (m.seasons || []).map((x) => ({ season: x.season_number, episodes: x.episode_count }));
+      if (!s || !e || !seasons.length || !m.last_episode_to_air) return;
+
+      const listener = Lampa.Player && Lampa.Player.listener;
+      const external = usesExternalPlayer();
+      let timer = null;
+      const stop = () => {
+        clearTimeout(timer);
+        if (listener) listener.remove('destroy', onGone);
+        document.removeEventListener('visibilitychange', onBack);
+        window.removeEventListener('focus', onBack);
+        endWatch = null;
+      };
+      const fire = () => {
+        stop();
+        if (!last.value || !scroll || Lampa.Activity.active()?.activity !== this.activity) return;
+        const view = (cfg.timeline && Lampa.Timeline?.view?.(cfg.timeline.hash)) || cfg.timeline;
+        if (!view || !(view.percent >= 96)) return;
+        const next = NextAired.after(seasons, m.last_episode_to_air, s, e);
+        if (next) search(false, null, { season: next.season, episode: next.episode, title: '' });
+      };
+      const onGone = () => {
+        if (!external) timer = setTimeout(fire, 300);
+      };
+      const onBack = () => {
+        if (document.visibilityState === 'hidden') return;
+        clearTimeout(timer);
+        timer = setTimeout(fire, 1500);
+      };
+      if (listener) listener.follow('destroy', onGone);
+      if (external) {
+        document.addEventListener('visibilitychange', onBack);
+        window.addEventListener('focus', onBack);
+      }
+      endWatch = stop;
+    };
+
     const play = async (torrentData, file, callbacks = {}) => {
       const { onSuccess, onFail, onFinally, onStart } = callbacks || {};
       let playbackStarted = false;
@@ -3228,6 +3297,12 @@ try {
         const hasPack =
           isSeriesContent() && Array.isArray(torrentData?.files) && torrentData.files.length > 1;
         const wantPlaylist = hasPack && mode !== 'off';
+        // 029fbef offers the next episode only when nothing follows in the player's list: unknown yet counts as last
+        const playlistLast = { value: true };
+        const thisName = String(file?.name || '').split('/').pop();
+        const noteLast = (list) => {
+          if (list.length > 1) playlistLast.value = list[list.length - 1].title === thisName;
+        };
 
         // An external player receives the list once, inside the launch intent,
         // so it has to be ready before start. Bound the wait.
@@ -3236,6 +3311,7 @@ try {
             .then((list) => {
               if (list.length > 1 && Lampa.Player && typeof Lampa.Player.playlist === 'function') {
                 Lampa.Player.playlist(list);
+                noteLast(list);
               }
             })
             .catch((e) => LOG('Playlist build failed', e?.message || e));
@@ -3256,7 +3332,10 @@ try {
                 $('.loading-layer .loading-layer__text').text(loadingText(done, total));
               } catch (e) {}
             });
-            if (list.length > 1) playbackConfig.playlist = list;
+            if (list.length > 1) {
+              playbackConfig.playlist = list;
+              noteLast(list);
+            }
           } catch (e) {
             LOG('Playlist build failed', e?.message || e);
           } finally {
@@ -3268,6 +3347,7 @@ try {
 
         const startResult = Lampa.Player.play(playbackConfig);
         playbackStarted = startResult !== false;
+        if (playbackStarted) offerNextOnEnd(playbackConfig, playlistLast);
         if (!playbackStarted) {
           throw { type: 'cancel', message: translate('torbox_error_player_cancelled') };
         }
@@ -4459,6 +4539,21 @@ try {
       filter.render().find('.filter--sort').before(cachedToggleBtn);
       updateCachedToggleVisual();
 
+      // LampaX 6e41928: the way back to the online sources for the same card and episode (online_mod's «Где смотреть»);
+      // it opens over this list, so Back returns here.
+      if (typeof Lampa.Component.get === 'function' && Lampa.Component.get('online_mod_variants')) {
+        const balancerBtn = $(
+          `<div class="simple-button simple-button--filter selector torbox-balancer" role="button"><span>${Utils.escapeHtml(translate('torbox_all_sources'))}</span></div>`
+        );
+        balancerBtn.on('hover:enter', () => {
+          const movie = object.movie || {};
+          const act = { url: '', title: movie.title || movie.name || '', component: 'online_mod_variants', card: movie, name: '', page: 1 };
+          if (seriesInfo() && state.picked) act.pin = { season: state.picked.season, episode: state.picked.episode };
+          Lampa.Activity.push(act);
+        });
+        filter.render().find('.filter--sort').before(balancerBtn);
+      }
+
       empty(translate('torbox_loading_initial'));
       search();
     };
@@ -4584,6 +4679,7 @@ try {
     Lampa.Lang.add({
       torbox_watch: { ru: 'Смотреть через TorBox', en: 'Watch via TorBox', uk: 'Дивитися через TorBox' },
       title_torbox: { ru: 'TorBox', uk: 'TorBox', en: 'TorBox' },
+      torbox_all_sources: { ru: 'Все источники', en: 'All sources', uk: 'Усі джерела' },
       torbox_cached_toggle_all: { ru: 'Все торренты', en: 'All torrents', uk: 'Усі торренти' },
       torbox_cached_toggle_cached: { ru: 'Только кешированные', en: 'Cached only', uk: 'Лише кешовані' },
       torbox_cached_toggle_hint_all: { ru: 'Показаны все торренты', en: 'Showing all torrents', uk: 'Показано всі торренти' },
