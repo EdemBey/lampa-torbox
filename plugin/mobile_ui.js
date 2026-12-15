@@ -439,11 +439,36 @@
     box.append(out.concat(rest));
   }
 
+  // ---- the menu's order, once (the owner's call, 2026-12-16): what to watch, what's new, the user's own, tools ----
+  // By data-action (any language); plugins' items without one by their title. Lampa keeps the order by title in menu_sort
+  // and the user's Edit wins afterwards
+  var MENU = [
+    'main', 'movie', 'tv', 'lx_shows', 'cartoon', 'anime', 'YummyAnime', 'Русское', // what to watch
+    'Shots', 'feed', 'relise', 'timetable', // what's new
+    'favorite', 'history', 'subscribes', 'mytorrents', // the user's own
+    'catalog', 'filter', 'myperson', 'Спорт', 'achievements' // tools and the rest
+  ];
+  function menuOnce() {
+    if (Lampa.Storage.get('lxm_menu_v1', false)) return;
+    var list = $('.menu .menu__list').first();
+    var items = list.children('.menu__item').toArray();
+    if (items.length < 10) return; // the menu isn't built yet
+    var key = function (el) { return el.dataset.action || $(el).find('.menu__text').text().trim(); };
+    var rank = function (el) { var i = MENU.indexOf(key(el)); return i < 0 ? MENU.length : i; };
+    var sorted = items.map(function (el, i) { return { el: el, r: rank(el), i: i }; })
+      .sort(function (a, b) { return a.r - b.r || a.i - b.i; }).map(function (x) { return x.el; });
+    list.append(sorted);
+    Lampa.Storage.set('menu_sort', sorted.map(function (el) { return $(el).find('.menu__text').text().trim(); }));
+    Lampa.Storage.set('lxm_menu_v1', true);
+  }
+
   function apply() {
     var on = enabled();
     document.body.classList.toggle('lxm', on);
     if (!on) return;
     glassOffOnce();
+    // plugins add their menu items as they load
+    setTimeout(menuOnce, 3000);
     bar();
     rows();
     film();
