@@ -13,6 +13,7 @@
   // @module shows-core
   var SHOWS = '10763%7C10764%7C10767'; // News | Reality | Talk ("|" is "any of" to discover)
   var PLAIN = 'lx_no_animation';
+  var LISTS = ['category_full', 'recomend']; // screens a Movies/Series row opens («Ещё», «Рекомендуем посмотреть»)
 
   // The request for a category screen: what LampaX's Categories.rows asks. kind: 'shows', 'tv', 'movie' (anything else: no
   // change); plain: Settings' «Не показывать аниме и мультфильмы…». u: Lampa's path and query before TMDB.api.
@@ -45,6 +46,7 @@
   // The screen shown: Lampa's Movies / Series category (no genre), or ours
   function kindOf(act) {
     if (!act || act.source && act.source !== 'tmdb') return '';
+    if (act.lx_kind) return act.lx_kind; // a list opened from Movies or Series («Ещё», recommendations)
     // a Shows row's «Ещё»: Lampa asks discover/trending/tv/week there, which TMDB answers with nothing
     if (act.component === 'category_full' && act.genres === SHOWS) return 'shows';
     if (act.component !== 'category') return '';
@@ -76,7 +78,13 @@
     // then), 'start' when Back shows one again
     var screen = null;
     Lampa.Listener.follow('activity', function (e) {
+      // a list opened from Movies or Series is filtered as they are
+      if (e.type === 'init' && e.object && LISTS.indexOf(e.object.component) >= 0 && !e.object.lx_kind) {
+        var from = kindOf(screen || Lampa.Activity.active());
+        if (from === 'tv' || from === 'movie') e.object.lx_kind = from;
+      }
       if (e.type === 'init' || e.type === 'start') screen = e.object;
+      if (e.type === 'start') watch(e.object);
     });
     // Rows TMDB.api does not ask (CUB's recommendations, episode releases, «Продолжить просмотр») lose their drawn cards on
     // a Movies or Series screen too, once Lampa has built them (the owner's call: continue too)
@@ -97,6 +105,34 @@
         Lampa.Storage.set('lx_genres', known);
         if (known[key].indexOf(16) >= 0) drop(items, item);
       }, function () {});
+    };
+    // Every card a filtered screen shows (rows, «Ещё» grids, recommendations…): Lampa keeps its data on the element
+    // (card_data); drawn ones go, ones without genres are asked once
+    var card = function (el) {
+      var d = el.card_data;
+      if (!d || el.lx_seen) return;
+      el.lx_seen = true;
+      var gone = function () { $(el).remove(); };
+      if (drawn(d)) return gone();
+      if (d.genre_ids || d.genres || !d.id || d.source && d.source !== 'tmdb') return;
+      var type = d.name || d.original_name ? 'tv' : 'movie', key = type + d.id;
+      if (known[key]) return known[key].indexOf(16) >= 0 && gone();
+      new Lampa.Reguest().silent(Lampa.TMDB.api(type + '/' + d.id + '?api_key=' + Lampa.TMDB.key()), function (j) {
+        known[key] = ((j && j.genres) || []).map(function (g) { return g.id; });
+        Lampa.Storage.set('lx_genres', known);
+        if (known[key].indexOf(16) >= 0) gone();
+      }, function () {});
+    };
+    var watch = function (act) {
+      var kind = kindOf(act);
+      if ((kind !== 'tv' && kind !== 'movie') || !plainOn() || !act.activity || !act.activity.render) return;
+      var root = $(act.activity.render())[0];
+      if (!root || root.lx_plain) return;
+      root.lx_plain = true;
+      var all = function () { root.querySelectorAll('.card').forEach(card); };
+      all();
+      // until the screen goes (the observer goes with its element)
+      new MutationObserver(all).observe(root, { childList: true, subtree: true });
     };
     Lampa.Listener.follow('line', function (e) {
       if (e.type !== 'create' && e.type !== 'append' || !Array.isArray(e.items)) return;
