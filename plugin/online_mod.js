@@ -467,6 +467,11 @@
         var first = r && alt && alt.a ? this.runOn(alt.a, r.season, counts) : 0;
         return first && r.episode < first && (r.episode <= counts[r.season] || !counts[r.season + 1]) ? { season: r.season, episode: r.episode + first - 1 } : r;
       },
+      // TMDB's own number beside ours where it numbers the season on (One Piece S2E3 (64)): ' (64)', '' when the same
+      tmdbNumber: function tmdbNumber(alt, season, episode, counts) {
+        var first = alt && alt.a ? this.runOn(alt.a, season, counts) : 0;
+        return first > 1 ? ' (' + (episode + first - 1) + ')' : '';
+      },
       // the source's absolute episode n as TMDB numbers it: false below 1, null when TMDB has seasons after the
       // group's last one (the group is stale, n is unknown); otherwise a past-the-end n runs on in the last season (TMDB lags)
       absolute: function absolute(a, n, counts) {
@@ -23555,7 +23560,7 @@
         var img = d.still_path || card.backdrop_path;
         if (img && Lampa.Api && Lampa.Api.img) el.find('.online-mod-variants__still').css('background-image', 'url("' + Lampa.Api.img(img, 'w780') + '")');
         var top = el.find('.online-mod-variants__still-top span');
-        if (film) top.eq(0).remove();else top.eq(0).text(L('online_mod_season_short') + pin.season + ' · ' + L('online_mod_episode_short') + pin.episode);
+        if (film) top.eq(0).remove();else top.eq(0).text(L('online_mod_season_short') + pin.season + ' · ' + L('online_mod_episode_short') + pin.episode + watch.tmdbNumber(watch.altOf(card), +pin.season, +pin.episode, watch.counts(card)));
         if (d.runtime) top.eq(1).text(d.runtime + ' ' + L('online_mod_variants_min'));else top.eq(1).remove();
         progress(el);
         var name = card.name || card.title || '';

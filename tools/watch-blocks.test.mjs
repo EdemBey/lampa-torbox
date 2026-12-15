@@ -54,6 +54,12 @@ const build = (list, stub) => {
   assert.strictEqual(w.whole(24, { 1: 12, 2: 12 }), true);
   assert.deepStrictEqual(w.absolute([[1, 1, 1, 61], [62, 2, 62, 16]], 66, { 1: 61, 2: 16 }), { season: 2, episode: 66 });
   assert.deepStrictEqual(w.tmdb({ a: [[1, 1, 1, 61], [62, 2, 62, 16]] }, { season: 2, episode: 5 }, { 1: 61, 2: 16 }), { season: 2, episode: 66 });
+  // TMDB's number beside ours only where it numbers the season on (One Piece S2E3 -> (64)); none otherwise
+  const alt = { a: [[1, 1, 1, 61], [62, 2, 62, 16]] };
+  assert.strictEqual(w.tmdbNumber(alt, 2, 3, { 1: 61, 2: 16 }), ' (64)');
+  assert.strictEqual(w.tmdbNumber(alt, 1, 3, { 1: 61, 2: 16 }), '');
+  assert.strictEqual(w.tmdbNumber(null, 2, 3, { 1: 61, 2: 16 }), '');
+  assert.strictEqual(w.tmdbNumber({ a: [[1, 1, 1, 12]] }, 1, 3, { 1: 12 }), '');
   assert.strictEqual(w.key({ original_title: 'T' }, 11, 5), '11:5T');
   assert.strictEqual(w.rule, undefined);
 }
