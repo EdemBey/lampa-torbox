@@ -546,31 +546,6 @@
       }
       return show.apply(this, arguments);
     };
-    var open = Lampa.Modal.open;
-    Lampa.Modal.open = function (params) {
-      var out = open.apply(this, arguments);
-      try {
-        var html = params && params.html;
-        if (html && $(html).hasClass('account-modal-split')) {
-          // Lampa's own button style, next to its «Выполнить вход»
-          var row = $('<div class="simple-button simple-button--inline selector gdrive-account-btn"></div>')
-            .text(auth() ? 'Google Drive: синхронизировать' : 'Войти в Google Drive');
-          // one tap comes as both click and Lampa's hover:enter: the first one acts
-          row.on('hover:enter click', function () {
-            if (row.data('fired')) return;
-            row.data('fired', true);
-            setTimeout(function () { row.data('fired', false); }, 600);
-            Lampa.Modal.close();
-            Lampa.Controller.toggle('head');
-            driveDo(auth() ? 'now' : 'in');
-          });
-          var login = $(html).find('.account-modal-split__info .simple-button').last();
-          if (login.length) row.insertAfter(login);
-          else $(html).append(row);
-        }
-      } catch (e) {}
-      return out;
-    };
   }
 
   function addSettings() {
