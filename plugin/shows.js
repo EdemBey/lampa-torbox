@@ -52,9 +52,21 @@
     if (act.genres || act.keywords) return '';
     return act.url === 'tv' ? 'tv' : act.url === 'movie' ? 'movie' : '';
   }
+  // A card drawn (TMDB's Animation, 16; anime is animation too), as LampaX's Categories.noAnimation: by the card's genres,
+  // or its show's for an episode card (CUB's «Ближайшие выходы эпизодов»)
+  function drawn(d) {
+    if (!d) return false;
+    var g = [].concat(d.genre_ids || [], (d.genres || []).map(function (x) { return x && x.id; }));
+    if (g.some(function (id) { return +id === 16; })) return true;
+    return d !== d.card && d !== d.show && (drawn(d.card) || drawn(d.show));
+  }
   // @end shows-core
 
   // on by default on a phone (the owner's call, 2026-12-15), off elsewhere as in LampaX
+  function plainOn() {
+    var v = Lampa.Storage.get(PLAIN, phone());
+    return v === true || v === 'true';
+  }
   function phone() {
     return document.body.classList.contains('true--mobile');
   }
@@ -66,11 +78,30 @@
     Lampa.Listener.follow('activity', function (e) {
       if (e.type === 'init' || e.type === 'start') screen = e.object;
     });
+    // Rows TMDB.api does not ask (CUB's recommendations, episode releases…) lose their drawn cards on a Movies or Series
+    // screen too, once Lampa has built them; «Продолжить просмотр» is the user's own and stays
+    var continues = Lampa.Lang.translate('title_continue');
+    Lampa.Listener.follow('line', function (e) {
+      if (e.type !== 'create' && e.type !== 'append' || !Array.isArray(e.items)) return;
+      try {
+        var kind = kindOf(screen || Lampa.Activity.active());
+        if ((kind !== 'tv' && kind !== 'movie') || !plainOn()) return;
+        if (e.data && (e.data.title === continues || e.params && e.params.name === 'continue_watch')) return;
+        if (e.data && Array.isArray(e.data.results)) e.data.results = e.data.results.filter(function (d) { return !drawn(d); });
+        for (var i = e.items.length - 1; i >= 0; i--) {
+          if (!drawn(e.items[i] && e.items[i].data)) continue;
+          var el = e.items[i].render && e.items[i].render(true);
+          if (el) $(el).remove();
+          e.items.splice(i, 1);
+        }
+      } catch (err) {}
+    });
+
     var api = Lampa.TMDB.api;
     Lampa.TMDB.api = function (u) {
       try {
         var kind = kindOf(screen || Lampa.Activity.active());
-        if (kind && typeof u === 'string') u = rewrite(u, kind, Lampa.Storage.get(PLAIN, phone()) === true || Lampa.Storage.get(PLAIN, phone()) === 'true');
+        if (kind && typeof u === 'string') u = rewrite(u, kind, plainOn());
       } catch (e) {}
       return api.apply(this, [u].concat([].slice.call(arguments, 1)));
     };

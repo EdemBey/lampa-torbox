@@ -475,7 +475,7 @@ function isElVisible(el) {
   var CSS_DF = 2, CSS_STEP = CSS_DF * 1000 / 60; // the canvas loop drew every second frame of a 60 Hz screen
   // 16 fall speeds instead of one per flake: an animation, even a compositor one, is sampled by the page in every frame the page
   // itself draws (200 of them doubled the cost of a scroll)
-  var sheets = [], SHEETS = 16, SHEET_MS = 600000;
+  var sheets = [], SHEETS = 16, SHEET_MS = 600000, CSS_TICK = 250;
   var running = false;
   var rafId = 0;
   var lastTs = 0;
@@ -800,7 +800,7 @@ function resetAccumulationHard(reason) {
   // (measured: 240 style recalcs in 4 s), so it is cancelled with its element.
   function dropFlakes(from) {
     for (var i = from; cfg_css && i < flakes.length; i++) {
-      try { flakes[i].el.parentNode.removeChild(flakes[i].el); } catch (e) {}
+      hideFlake(flakes[i]);
     }
     flakes.length = from;
     if (from) return;
@@ -875,7 +875,7 @@ function resetAccumulationHard(reason) {
     // the sway: one cosine, its length a whole number of steps
     var per = Math.max(1, Math.round(2 * Math.PI / (0.01 * vy * 0.06) / CSS_STEP)) * CSS_STEP, amp = sheetAmp(vy, CSS_DF), kf = [];
     for (var k = 0; k <= 16; k++) kf.push({ transform: 'translate3d(' + (-amp * Math.cos(k * Math.PI / 8)).toFixed(1) + 'px,0,0)' });
-    g = sheets[lvl] = { vx: rand(-0.30, 0.30), vy: vy, vx6: 0, vy6: 0, t0: now, amp: amp, w: 2 * Math.PI / per, s0: now - Math.random() * per, out: null };
+    g = sheets[lvl] = { vx: rand(-0.30, 0.30), vy: vy, vx6: 0, vy6: 0, t0: now, amp: amp, w: 2 * Math.PI / per, s0: now - Math.round(Math.random() * per / CSS_STEP) * CSS_STEP, out: null };
     g.el = document.createElement('div');
     g.inner = g.el.appendChild(document.createElement('div'));
     fallCanvas.appendChild(g.el);
@@ -884,28 +884,40 @@ function resetAccumulationHard(reason) {
     fallSheet(g, now);
     return g;
   }
-  function moveFlake(f) { f.el.style.transform = 'translate3d(' + f.bx.toFixed(1) + 'px,' + f.by.toFixed(1) + 'px,0)'; }
+  function moveFlake(f) { if (f.el) f.el.style.transform = 'translate3d(' + f.bx.toFixed(1) + 'px,' + f.by.toFixed(1) + 'px,0)'; }
+  // A flake has an element only while it is on the screen: most of them wait above it (the snow starts up to a screen higher and
+  // settles on the first row of cards), and every element is a layer the page pays for in each frame it draws.
+  function showFlake(f) {
+    var size = (f.r * 2.0) | 0;
+    f.el = document.createElement('i');
+    f.el.className = 'k' + f.k;
+    f.el.style.cssText = 'width:' + size + 'px;height:' + size + 'px;opacity:' + f.a.toFixed(2);
+    moveFlake(f);
+    f.g.inner.appendChild(f.el);
+  }
+  function hideFlake(f) {
+    if (f.el && f.el.parentNode) f.el.parentNode.removeChild(f.el);
+    f.el = null;
+  }
   // the flake is put at x, y of the screen and gets its landing
   function placeFlake(f, x, y, now) {
     f.bx = x - sheetX(f.g, now);
     f.by = y - sheetY(f.g, now);
-    moveFlake(f);
+    hideFlake(f);
     planFlake(f, now);
   }
   function planFlake(f, now) {
+    var y = f.by + sheetY(f.g, now);
     f.land = cfg_settle ? sheetLanding(f.bx, f.by, f.g, now, surfaces, H - 8, W) : null;
-    f.landT = f.land ? f.land.t : now + (H + 12 - f.by - sheetY(f.g, now)) / f.g.vy6;
+    f.landT = f.land ? f.land.t : now + (H + 12 - y) / f.g.vy6;
+    f.showT = now + (-14 - y) / f.g.vy6; // the largest flake is 13 px (24 at the largest size setting, which then pops in 10 px low)
   }
   function addFlakeEl(f) {
-    var size = (f.r * 2.0) | 0;
     f.g = sheetFor(f);
-    f.el = document.createElement('i');
-    f.el.className = 'k' + f.k;
-    f.el.style.cssText = 'width:' + size + 'px;height:' + size + 'px;opacity:' + f.a.toFixed(2);
-    f.g.inner.appendChild(f.el);
     placeFlake(f, f.x, f.y, gridNow());
   }
-  // 8 times a second: a flake that has landed leaves its grains and starts again above the screen. Nothing else is done by the page.
+  // 4 times a second: a flake that has landed (to the nearest tick) leaves its grains and starts again above the screen, a flake
+  // about to come into view gets its element. Nothing else is done by the page.
   function cssTick() {
     if (!running || document.hidden) return;
     var now = document.timeline.currentTime || 0, i;
@@ -917,7 +929,7 @@ function resetAccumulationHard(reason) {
     }
     for (i = 0; i < flakes.length; i++) {
       var f = flakes[i];
-      if (now >= f.landT) {
+      if (now >= f.landT - CSS_TICK / 2) {
         if (f.land && cfg_settle) {
           if (f.land.s) landOnCard(f, f.land.s, f.land.x, f.land.x);
           else landOnFloor(f, f.land.x);
@@ -925,6 +937,7 @@ function resetAccumulationHard(reason) {
         placeFlake(f, rand(0, W), cfg_settle ? rand(-H, 0) : -12, now);
         continue;
       }
+      if (!f.el && now >= f.showT - CSS_TICK) showFlake(f);
       var x = f.bx + f.g.x;
       if (x < -12 || x > W + 12) { f.bx += wrapX(x, W) - x; moveFlake(f); }
     }
@@ -1649,7 +1662,7 @@ function resetAccumulationHard(reason) {
     // включаем "стряхивание" при фактическом старте эффекта
     if (shake_enabled) ensureMotion();
 
-    if (cfg_css) cssTimer = setInterval(cssTick, 125);
+    if (cfg_css) cssTimer = setInterval(cssTick, CSS_TICK);
     else rafId = requestAnimationFrame(loop);
   }
 

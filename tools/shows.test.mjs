@@ -1,7 +1,7 @@
 import assert from 'node:assert';
 import { read, slice } from './_slice.mjs';
 
-const { rewrite, kindOf } = new Function(slice(read('shows.js'), 'shows-core') + '\nreturn { rewrite, kindOf };')();
+const { rewrite, kindOf, drawn } = new Function(slice(read('shows.js'), 'shows-core') + '\nreturn { rewrite, kindOf, drawn };')();
 const S = '10763%7C10764%7C10767';
 
 // Series: the shows' genres go, Popular (trending) as discover's popularity
@@ -31,3 +31,10 @@ assert.strictEqual(kindOf({ component: 'category', url: 'tv', source: 'cub' }), 
 assert.strictEqual(kindOf({ component: 'category_full', url: 'discover/tv' }), '');
 assert.strictEqual(kindOf(null), '');
 console.log('shows OK');
+// drawn: by genre ids, by genre objects, by an episode card's show
+assert.strictEqual(drawn({ genre_ids: [18, 16] }), true);
+assert.strictEqual(drawn({ genres: [{ id: 16, name: 'Анимация' }] }), true);
+assert.strictEqual(drawn({ episode_number: 3, card: { genre_ids: [16] } }), true);
+assert.strictEqual(drawn({ genre_ids: [18, 80] }), false);
+assert.strictEqual(drawn(null), false);
+console.log('shows drawn OK');
