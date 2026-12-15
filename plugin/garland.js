@@ -7,6 +7,8 @@
 //     интервалом (42 мс low на ТВ/мобильных, иначе 16). Фаза мигания и так по Date.now().
 //  3. При скрытой вкладке и скрытой гирлянде rAF не крутится, только таймер 500-1000 мс;
 //     destroy() теперь гасит и таймеры (в оригинале цикл переживал destroy).
+//  4. Phones and desktops (LAYERS): the canvas is painted once (wire and sockets), each bulb is a small layer whose opacity the
+//     browser's compositor animates; the page draws no frames for the garland. TVs keep the redrawn canvas.
 (function () {
   'use strict';
 
@@ -60,6 +62,12 @@
   function prefersReduceMotion() {
     try { return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches; }
     catch (e) { return false; }
+  }
+
+  // the system's "reduce motion" or Lampa's own «Анимация» switched off: the bulbs are lit and do not blink
+  function noMotion() {
+    try { if (window.Lampa && Lampa.Storage && Lampa.Storage.field('animation') === false) return true; } catch (e) {}
+    return prefersReduceMotion();
   }
 
   function storageGet(key, def) {
@@ -620,7 +628,13 @@
 
     var canvas = document.createElement('canvas');
     canvas.id = CANVAS_ID;
-    root.appendChild(canvas);
+    // localStorage garlandfx_engine = 'page' brings the redrawn canvas back
+    var LAYERS = false;
+    try { LAYERS = !TIZEN && !TV && !!canvas.animate && !!document.timeline && localStorage.getItem('garlandfx_engine') !== 'page'; } catch (eL) {}
+    // the bulbs are placed over the canvas, so both sit in one box below the phone's status bar inset (the root's padding)
+    var box = LAYERS ? root.appendChild(document.createElement('div')) : root;
+    if (LAYERS) box.style.position = 'relative';
+    box.appendChild(canvas);
 
     var ctx = canvas.getContext('2d', { alpha: true });
 
@@ -664,6 +678,7 @@
       c.closePath();
     }
 
+    // @module garland-blink
     function blinkState(p) {
       function lerp(a, b, t) { return a + (b - a) * t; }
 
@@ -683,6 +698,10 @@
       }
       return { a: 0.95, g: 1.0 };
     }
+    // blinkState's alpha as opacity keyframes [offset, opacity]; two at one offset are a jump. The bulb keeps its glow sprite through
+    // the 3 % of the period it is nearly out (alpha 0.08), where the redrawn canvas shows the sprite without glow.
+    var BLINK = [[0, 0.95], [0.01, 0.95], [0.01, 0.08], [0.04, 0.08], [0.10, 0.95], [0.38, 0.95], [0.45, 0.45], [0.60, 0.85], [0.60, 0.95], [1, 0.95]];
+    // @end garland-blink
 
     function drawBulbBody(c, cx, cy, size, color) {
       c.save();
@@ -777,6 +796,7 @@
     }
 
     function buildBulbs(w) {
+      if (LAYERS) stopBlink(); // before the old bulbs are forgotten
       bulbs = [];
 
       var count = getBulbCount(w);
@@ -804,6 +824,54 @@
         });
       }
       bakeStatic(w);
+      if (LAYERS) layBulbs(w);
+    }
+
+    // LAYERS: the canvas shows the wire and the sockets, painted here once; every bulb is its sprite in an element of its own
+    var blinking = false, layTimer = 0;
+    function layBulbs(w) {
+      stopBlink();
+      var old = box.querySelectorAll('i'), urls = {}, i;
+      for (i = 0; i < old.length; i++) box.removeChild(old[i]);
+      clearAll(w, canvas.height / dpr);
+      ctx.drawImage(staticLayer, 0, 0, staticLayer.width / dpr, staticLayer.height / dpr);
+      for (i = 0; i < bulbs.length; i++) {
+        var b = bulbs[i], sp = spritesGlow[b.color];
+        if (!urls[b.color]) urls[b.color] = sp.toDataURL();
+        b.el = document.createElement('i');
+        b.el.style.cssText = 'position:absolute;left:' + (b.t * w - sp.width / 2) + 'px;top:' + (bulbY(b) - sp.height / 2) + 'px;width:' + sp.width +
+          'px;height:' + sp.height + 'px;background:url(' + urls[b.color] + ') 0 0/100% 100%;opacity:0.95;will-change:opacity;';
+        box.appendChild(b.el);
+      }
+      syncLayers();
+    }
+    // An animation left on a removed or hidden bulb would tick the page on every frame, so they are cancelled, not paused.
+    function stopBlink() {
+      blinking = false;
+      for (var i = 0; i < bulbs.length; i++) {
+        if (bulbs[i].anim) bulbs[i].anim.cancel();
+        bulbs[i].anim = null;
+      }
+    }
+    // The redrawn canvas showed a phone 20 frames a second (Q low): the bulbs step together on that grid, so the screen is redrawn
+    // 20 times a second for them, not on every frame. Periods and delays are rounded to the grid (under 1 % of a period).
+    function startBlink() {
+      var step = (Q === 'low' && MOBILE) ? 50 : 0, t0 = document.timeline.currentTime || 0, kf = [], k;
+      if (step) t0 = Math.ceil(t0 / step) * step;
+      for (k = 0; k < BLINK.length; k++) kf.push({ offset: BLINK[k][0], opacity: BLINK[k][1] });
+      for (k = 0; k < bulbs.length; k++) {
+        var b = bulbs[k], per = step ? Math.round(b.period / step) * step : b.period;
+        b.anim = b.el.animate(kf, { duration: per, iterations: Infinity, easing: step ? 'steps(' + (per / step) + ',end)' : 'linear' });
+        b.anim.startTime = t0 - (step ? Math.round(b.delay / step) * step : b.delay);
+      }
+      blinking = true;
+    }
+    function syncLayers() {
+      var hidden = shouldHideNow();
+      root.classList.toggle('hidden', hidden);
+      var blink = !hidden && !document.hidden && !noMotion();
+      if (blink && !blinking) startBlink();
+      else if (!blink && blinking) stopBlink();
     }
 
     function drawWire(ctx, w) {
@@ -970,12 +1038,13 @@ function drawBulb(b, w, now) {
     window.addEventListener('resize', onResize);
 
     setupCanvasSize();
-    scheduleNext(50);
+    if (LAYERS) layTimer = setInterval(syncLayers, 500);
+    else scheduleNext(50);
 
     return {
       destroy: function () {
         try { if (rafId) cancelAnimationFrame(rafId); } catch (e) {}
-        try { clearTimeout(timerId); clearTimeout(scrollTimer); clearTimeout(resizeTimer); } catch (e0) {}
+        try { clearTimeout(timerId); clearTimeout(scrollTimer); clearTimeout(resizeTimer); clearInterval(layTimer); stopBlink(); } catch (e0) {}
         try { window.removeEventListener('scroll', onScroll); } catch (e2) {}
         try { window.removeEventListener('resize', onResize); } catch (e3) {}
         try { if (root && root.parentNode) root.parentNode.removeChild(root); } catch (e4) {}
