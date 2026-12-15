@@ -4,6 +4,7 @@
     { "src": "torbox-lampa-plugin.js", "about": "Торренты через TorBox (Torrentio, MaxVol/Jacred); наш, локально" },
     { "src": "yummyani.js", "about": "Меню «Аниме»: каталог YummyAnime с постерами TMDB; наш, локально" },
     { "src": "lang_menu.js", "about": "Пункты «Аниме», «Лента», «Релизы» для всех языков интерфейса; наш, локально" },
+    { "src": "shows.js", "about": "Раздел «Шоу» (ток-шоу, реалити, новости) отдельно от сериалов и «Не показывать аниме и мультфильмы в Фильмах и Сериалах», как в LampaX; наш, локально" },
     { "src": "shikimori.js", "about": "Оценка Шикимори на постерах и в карточке аниме; наш, локально" },
     { "src": "https://nb557.github.io/plugins/rating.js", "about": "Кинопоиск и IMDb в карточке; nb557, с его сайта. rating_omdb сам КП и IMDb сейчас не получает" },
     { "src": "https://and7ey.github.io/lampa/head_filter.js", "about": "Скрывает элементы шапки (Настройки → Интерфейс → Шапка); and7ey, с его сайта" },

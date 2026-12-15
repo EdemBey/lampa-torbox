@@ -1875,6 +1875,17 @@
       var t = vt == null ? '' : String(vt).replace(/^\s+|\s+$/g, '');
       return base + 'video/' + id + (t ? '?vt=' + t : '');
     }
+    // LampaX FilmixRows.isAbuse/blocked (07604ea, the owner's call 2026-12-13): checkAbuse's copyright stub is no voice; a post whose
+    // film links are all the stub (no playlist) is blocked, said as an error
+    function filmixAbuse(file) {
+      return !!file && file.translation === 'Заблокировано правообладателем!' && String(file.link || '').indexOf('/abuse_') !== -1;
+    }
+    function filmixBlocked(post) {
+      var links = post && post.player_links;
+      if (!links || links.playlist && Object.keys(links.playlist).length) return false;
+      var movie = links.movie || {}, ids = Object.keys(movie);
+      return ids.length > 0 && ids.every(function (id) { return filmixAbuse(movie[id]); });
+    }
     // @end voice-keys
     // @module watch-misc
     // Not episode placing, but kept beside it: they read the card id the same way (watch.id)
@@ -8670,6 +8681,11 @@
 
       function success(json, low_quality) {
         component.loading(false);
+        if (filmixBlocked(json)) return component.empty(Lampa.Lang.translate('online_mod_filmix_blocked'));
+        var movie = json && json.player_links && json.player_links.movie;
+        if (movie) Object.keys(movie).forEach(function (id) {
+          if (filmixAbuse(movie[id])) delete movie[id];
+        });
         extractData(json, low_quality);
         filter();
         append(filtred());
@@ -15683,7 +15699,9 @@
               });
             }
 
-            if (!object.clarification && (object.movie.imdb_id || +kinopoisk_id)) {
+            var has_id = !object.clarification && !!(object.movie.imdb_id || +kinopoisk_id);
+
+            if (has_id) {
               var imdb_id = object.movie.imdb_id;
               var kp_id = +kinopoisk_id;
               var tmp = items.filter(function (c) {
@@ -15737,6 +15755,10 @@
                 if (_tmp3.length) cards = _tmp3;
               }
             }
+
+            // LampaX KodikRows.pick (07604ea, the owner's call 2026-12-13): the card has a Kinopoisk or IMDb id and no result
+            // matched it: never picked by title alone, the candidates are listed (Korean «Подмена» 2026 played for Phony 2026)
+            if (cards.length == 1 && is_sure && !is_imdb && has_id) is_sure = false;
 
             if (cards.length == 1 && is_sure && !is_imdb) {
               if (search_year && cards[0].year) {
@@ -21662,6 +21684,7 @@
         online_mod_turbo_id: { ru: 'ID Turbo', en: 'Turbo id' },
         online_mod_turbo_id_descr: { ru: 'Второе значение из ссылки балансера; без него Turbo ищет только через kinobox', en: 'The second value of the balancer link; without it Turbo asks kinobox only' },
         online_mod_turbo_no_embed: { ru: 'Нет адреса и/или ID балансера', en: 'No balancer address or id' },
+        online_mod_filmix_blocked: { ru: 'Filmix: недоступно по запросу правообладателей', en: "Filmix: not available at the copyright holders' request" },
         online_mod_turbo_no_server: { ru: 'Turbo работает через сервер Alloha: укажите его адрес в настройках Alloha', en: 'Turbo works through the Alloha server: set its address in the Alloha settings' },
         online_mod_turbo_qr: { ru: 'С пульта галочку не нажать? Отсканируйте код телефоном и поставьте галочку там — окно закроется само.', en: "Can't tick the box with the remote? Scan the code with your phone and tick it there; this window closes by itself." },
         online_mod_turbo_captcha: { ru: 'Turbo: поставьте галочку «Подтвердите, что вы человек»', en: 'Turbo: tick "Confirm you are human"' },

@@ -1,0 +1,30 @@
+import assert from 'node:assert';
+import { read, slice } from './_slice.mjs';
+
+const { rewrite, kindOf } = new Function(slice(read('shows.js'), 'shows-core') + '\nreturn { rewrite, kindOf };')();
+const S = '10763%7C10764%7C10767';
+
+// Series: the shows' genres go, Popular (trending) as discover's popularity
+assert.strictEqual(rewrite('discover/tv?first_air_date_year=2025', 'tv', false), 'discover/tv?first_air_date_year=2025&without_genres=' + S);
+assert.strictEqual(rewrite('trending/tv/week', 'tv', false), 'discover/tv?sort_by=popularity.desc&without_genres=' + S);
+// Shows: only the shows' genres; Lampa's own discover/trending prefix (genres set) fixed
+assert.strictEqual(rewrite('discover/trending/tv/week?with_genres=' + S, 'shows', false), 'discover/tv?sort_by=popularity.desc&with_genres=' + S);
+assert.strictEqual(rewrite('discover/tv?with_genres=' + S + '&page=1', 'shows', false), 'discover/tv?with_genres=' + S + '&page=1');
+assert.strictEqual(rewrite('discover/tv', 'shows', false), 'discover/tv?with_genres=' + S);
+// Hide animation: Movies and Series only
+assert.strictEqual(rewrite('discover/movie?with_release_type=1', 'movie', true), 'discover/movie?with_release_type=1&without_genres=16');
+assert.strictEqual(rewrite('discover/tv', 'tv', true), 'discover/tv?without_genres=' + S + '%7C16');
+assert.strictEqual(rewrite('discover/movie', 'movie', false), 'discover/movie');
+assert.strictEqual(rewrite('discover/tv', 'shows', true), 'discover/tv?with_genres=' + S);
+// Other requests and screens: unchanged
+for (const u of ['movie/upcoming', 'tv/123', 'search/multi?query=x', 'person/5']) assert.strictEqual(rewrite(u, 'tv', true), u);
+assert.strictEqual(rewrite('trending/tv/week', '', true), 'trending/tv/week');
+
+assert.strictEqual(kindOf({ component: 'category', url: 'tv', source: 'tmdb' }), 'tv');
+assert.strictEqual(kindOf({ component: 'category', url: 'movie' }), 'movie');
+assert.strictEqual(kindOf({ component: 'category', url: 'tv', lx_shows: true, genres: S, source: 'tmdb' }), 'shows');
+assert.strictEqual(kindOf({ component: 'category', url: 'movie', genres: 16 }), '');
+assert.strictEqual(kindOf({ component: 'category', url: 'tv', source: 'cub' }), '');
+assert.strictEqual(kindOf({ component: 'category_full', url: 'discover/tv' }), '');
+assert.strictEqual(kindOf(null), '');
+console.log('shows OK');

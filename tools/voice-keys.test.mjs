@@ -1,8 +1,8 @@
 import assert from 'node:assert';
 import { read, slice } from './_slice.mjs';
 
-const { voiceKeys, voiceSame, voiceLabel, voiceMerge, cdnBest, narutoBest, filmixVoice, narutoNamed, dddAscii, collapsAudio, cdnVideoUrl } = new Function(
-  slice(read('online_mod.js'), 'voice-keys') + '\nreturn { voiceKeys, voiceSame, voiceLabel, voiceMerge, cdnBest, narutoBest, filmixVoice, narutoNamed, dddAscii, collapsAudio, cdnVideoUrl };',
+const { voiceKeys, voiceSame, voiceLabel, voiceMerge, cdnBest, narutoBest, filmixVoice, narutoNamed, dddAscii, collapsAudio, cdnVideoUrl, filmixAbuse, filmixBlocked } = new Function(
+  slice(read('online_mod.js'), 'voice-keys') + '\nreturn { voiceKeys, voiceSame, voiceLabel, voiceMerge, cdnBest, narutoBest, filmixVoice, narutoNamed, dddAscii, collapsAudio, cdnVideoUrl, filmixAbuse, filmixBlocked };',
 )();
 const same = voiceSame;
 
@@ -122,5 +122,14 @@ assert.strictEqual(JSON.parse(dddAscii('{"n":"Рус. Дублированный
 const raw = { names: ['Eng', 'delete', 'Дубляж', 'Дубляж'], order: [2, 0, 1] };
 assert.deepStrictEqual(collapsAudio(raw), [{ name: 'Дубляж', pick: 2 }, { name: 'Eng', pick: 0 }]);
 assert.deepStrictEqual(collapsAudio({}), []);
+
+// FilmixRows.isAbuse/blocked (07604ea): the copyright stub is no voice; all film links the stub and no playlist: blocked
+const stub = { translation: 'Заблокировано правообладателем!', link: 'https://x/s/abc/abuse_1.mp4' };
+const real = { translation: 'LostFilm', link: 'https://x/s/abc/1.mp4' };
+assert(filmixAbuse(stub) && !filmixAbuse(real) && !filmixAbuse({ translation: stub.translation, link: 'https://x/1.mp4' }) && !filmixAbuse(null));
+assert(filmixBlocked({ player_links: { movie: { 1: stub } } }));
+assert(!filmixBlocked({ player_links: { movie: { 1: stub, 2: real } } }));
+assert(!filmixBlocked({ player_links: { movie: { 1: stub }, playlist: { 1: {} } } }));
+assert(!filmixBlocked({ player_links: { movie: {} } }) && !filmixBlocked(null));
 
 console.log('voice-keys OK');
