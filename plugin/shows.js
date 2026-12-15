@@ -54,6 +54,11 @@
   }
   // @end shows-core
 
+  // on by default on a phone (the owner's call, 2026-12-15), off elsewhere as in LampaX
+  function phone() {
+    return document.body.classList.contains('true--mobile');
+  }
+
   function start() {
     // The screen asking: 'init' comes before a category asks its first rows (Activity.active() is still the last screen
     // then), 'start' when Back shows one again
@@ -65,7 +70,7 @@
     Lampa.TMDB.api = function (u) {
       try {
         var kind = kindOf(screen || Lampa.Activity.active());
-        if (kind && typeof u === 'string') u = rewrite(u, kind, !!Lampa.Storage.get(PLAIN, false));
+        if (kind && typeof u === 'string') u = rewrite(u, kind, Lampa.Storage.get(PLAIN, phone()) === true || Lampa.Storage.get(PLAIN, phone()) === 'true');
       } catch (e) {}
       return api.apply(this, [u].concat([].slice.call(arguments, 1)));
     };
@@ -102,7 +107,7 @@
 
     Lampa.SettingsApi.addParam({
       component: 'interface',
-      param: { name: PLAIN, type: 'trigger', default: false },
+      param: { name: PLAIN, type: 'trigger', default: phone() },
       field: {
         name: ru ? 'Не показывать аниме и мультфильмы в Фильмах и Сериалах' : 'Hide anime and cartoons in Movies and Series',
         description: ru ? 'Кнопка «Ещё» в рядах показывает всё' : 'A row\'s More still lists everything'
