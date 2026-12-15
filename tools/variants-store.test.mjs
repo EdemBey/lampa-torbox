@@ -72,4 +72,13 @@ disk.online_mod_variants_v2 = JSON.stringify(kept);
 const nowRules = { cache: {} };
 new Function('episodeVariants', 'Lampa', code)(nowRules, Lampa);
 assert.strictEqual(nowRules.load('kodik:tmdb_3'), null);
+// CDNVideoHub's and Naruto Based's own quality request is kept with the row (variantsScreen.qAsk reads it)
+const asked = { cache: {} };
+new Function('episodeVariants', 'Lampa', code)(asked, Lampa);
+asked.save('cdnvideohub:tmdb_9', { res: { status: 'ok', rows: [{ season: 0, voice: 'LostFilm', element: { quality: '360p ~ 1080p', quality_ask: 'cdn https://p/video/1?vt=x' } }, { season: 0, voice: 'Dub', element: { quality: 'auto' } }] }, labels: [], done: {}, all: true });
+const reload = { cache: {} };
+new Function('episodeVariants', 'Lampa', code)(reload, Lampa);
+const rows = reload.load('cdnvideohub:tmdb_9').res.rows;
+assert.strictEqual(rows[0].element.quality_ask, 'cdn https://p/video/1?vt=x');
+assert.strictEqual(rows[1].element.quality_ask, undefined);
 console.log('variants-store OK');

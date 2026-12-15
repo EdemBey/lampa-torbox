@@ -198,6 +198,18 @@
     return card.tmdb ? card.tmdb.method + card.tmdb.id : card.kp ? 'kp' + card.kp : 'y' + card.id;
   }
 
+  // LampaX YaniOrder.sameShow (b73c3ce, the owner's call 2026-12-10): Kodik joins only the parts with this page's TMDB key
+  // into one show's seasons; a part that is a film or a show of its own on TMDB stays apart.
+  function sameShow(order, pageKey) {
+    return order.filter(function (c) { return keyOf(c) === pageKey; }).map(function (c) { return c.yani_url; });
+  }
+
+  // LampaX YaniOrder.around: the parts Kodik may open in place of a picked one it lacks: this show's parts when the pick
+  // is one of them, else the pick alone (a film or another show has no neighbour to stand in for it).
+  function around(show, url) {
+    return show.indexOf(url) >= 0 ? show : [url];
+  }
+
   // Drops a card when any of its ids (TMDB, KP, yani) was already seen or belongs to this page.
   function uniq(cards, skip) {
     var seen = {};
@@ -377,6 +389,7 @@
               users: uniq(lists[1], self),
               // Franchise entry pages for the Kodik balancer: seasons and OVA are separate there.
               urls: order.map(function (c) { return c.yani_url; }),
+              show: sameShow(order, pageKey),
               shikimori: anime.remote_ids && anime.remote_ids.shikimori_id ? [anime.remote_ids.shikimori_id] : []
             });
           };
@@ -421,6 +434,7 @@
           }
           if (res && res.urls.length) {
             data.movie.yani_order_urls = res.urls;
+            data.movie.yani_show_urls = res.show;
             data.movie.yani_shikimori = res.shikimori;
           }
           if (res && res.order.length) {
@@ -473,7 +487,9 @@
       var movie = {};
       for (var k in base) movie[k] = base[k];
       movie.yani_only_shikimori = shiki;
-      movie.yani_part_index = (base.yani_order_urls || []).indexOf(card.yani_url);
+      var parts = around(base.yani_show_urls || base.yani_order_urls || [], card.yani_url);
+      movie.yani_show_urls = parts;
+      movie.yani_part_index = parts.indexOf(card.yani_url);
       Lampa.Activity.push({
         url: '',
         title: 'Онлайн',
@@ -618,7 +634,7 @@
   // Shikimori ids of the whole viewing order for the Kodik balancer (online_mod).
   // Starter page's own id is already known; other parts need their record, cached by `get`.
   function shikimoriIds(movie, done) {
-    var urls = (movie.yani_order_urls || []).slice();
+    var urls = (movie.yani_show_urls || movie.yani_order_urls || []).slice(); // Kodik's parts: this show's only (sameShow)
     // Viewing-order sequence matters: Kodik seasons are numbered in this order.
     var own = (movie.yani_shikimori || []).slice();
     var ids = new Array(urls.length);

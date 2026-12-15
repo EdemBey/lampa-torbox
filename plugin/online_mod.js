@@ -2902,6 +2902,13 @@
       return t ? '&token=' + encodeURIComponent(t) : '';
     }
 
+    // Turbo's own balancer address and id, set in its section: the app keeps them as Settings → Turbo does (own_domain/own_id).
+    function helperTurbo() {
+      var d = ((Lampa.Storage.get('online_mod_turbo_domain', '') || '') + '').replace(/^\s+|\s+$/g, '');
+      var i = ((Lampa.Storage.get('online_mod_turbo_id', '') || '') + '').replace(/^\s+|\s+$/g, '');
+      return (d ? '&domain=' + encodeURIComponent(d) : '') + (i ? '&id=' + encodeURIComponent(i) : '');
+    }
+
     var Utils = {
       decodeSecret: decodeSecret,
       isDebug: isDebug,
@@ -17124,22 +17131,6 @@
           description: Lampa.Lang.translate('online_mod_helper_server_descr')
         }
       });
-      // The server's ALLOHA_TOKEN, entered once where the server lives: the helper then asks Alloha's own API when kinobox
-      // has nothing. LampaX Mobile keeps it in the app's own settings, as its Settings screen does on TV.
-      Lampa.SettingsApi.addParam({
-        component: component_name,
-        param: {
-          name: 'online_mod_alloha_token',
-          placeholder: '',
-          type: 'input',
-          values: '',
-          "default": ''
-        },
-        field: {
-          name: Lampa.Lang.translate('online_mod_helper_token'),
-          description: Lampa.Lang.translate('online_mod_helper_token_descr')
-        }
-      });
     }
 
     function helperSettings(balanser_name, component_name) {
@@ -17174,7 +17165,24 @@
       addHelperServerParam(component_name);
     }
 
-    alloha.initSettings = function () { helperSettings('Alloha', 'online_mod_alloha'); };
+    alloha.initSettings = function () {
+      helperSettings('Alloha', 'online_mod_alloha');
+      // Alloha's own token, only in its section: the helper asks Alloha's API with it when kinobox has nothing
+      Lampa.SettingsApi.addParam({
+        component: 'online_mod_alloha',
+        param: {
+          name: 'online_mod_alloha_token',
+          placeholder: '',
+          type: 'input',
+          values: '',
+          "default": ''
+        },
+        field: {
+          name: Lampa.Lang.translate('online_mod_helper_token'),
+          description: Lampa.Lang.translate('online_mod_helper_token_descr')
+        }
+      });
+    };
 
     alloha.hideSettings = function (body) {
       $('[data-component="online_mod_alloha"]', body).hide();
@@ -17228,7 +17236,8 @@
         if (!server) return component.empty(Lampa.Lang.translate('online_mod_turbo_no_server'));
         var kp = parseInt(kinopoisk_id, 10) || 0;
         var imdb = object.movie.imdb_id || '';
-        if (!kp && !imdb) return component.emptyForQuery(select_title);
+        // nothing to ask the balancer with: its own address/ID is what is missing (the same note the TV app gives)
+        if (!kp && !imdb) return component.empty(Lampa.Lang.translate('online_mod_turbo_no_embed'));
         var none = function () {
           // the balancer never named a player: its own address/ID is what is missing (LampaX Turbo's "No address or id")
           component.empty(Lampa.Lang.translate('online_mod_turbo_no_embed'));
@@ -17243,10 +17252,11 @@
           // Nothing from kinobox: the helper's /search, as Alloha asks it. LampaX Mobile's helper answers with the user's own
           // obrut link (its Turbo domain and id); server/ names Alloha only, so there the search goes on as before.
           var own = function () {
-            getJson(server + '/search?' + api + helperToken(), function (json) {
+            // the helper answered nothing (or refused): the balancer names no player, and its address/ID is what is missing
+            getJson(server + '/search?' + api + helperToken() + helperTurbo(), function (json) {
               var embed = pick(json);
-              embed ? load(embed) : next();
-            }, next);
+              embed ? load(embed) : none();
+            }, none);
           };
           // api.kinobox.tv: the API onomovie.ru showed (it no longer answers); browsers only, with the page's Referer
           getJson('https://api.kinobox.tv/api/players?' + api, function (json) {
@@ -17819,6 +17829,22 @@
 
     turbo.initSettings = function () {
       helperSettings('Turbo', 'online_mod_turbo');
+      [['online_mod_turbo_domain', 'online_mod_turbo_domain'], ['online_mod_turbo_id', 'online_mod_turbo_id']].forEach(function (p) {
+        Lampa.SettingsApi.addParam({
+          component: 'online_mod_turbo',
+          param: {
+            name: p[0],
+            placeholder: '',
+            type: 'input',
+            values: '',
+            "default": ''
+          },
+          field: {
+            name: Lampa.Lang.translate(p[1]),
+            description: Lampa.Lang.translate(p[1] + '_descr')
+          }
+        });
+      });
     };
 
     turbo.hideSettings = function (body) {
@@ -21583,6 +21609,7 @@
         online_mod_variants_top: { ru: 'Сделать первым', en: 'Move to the top' },
         online_mod_variants_up: { ru: 'Выше', en: 'Move up' },
         online_mod_variants_down: { ru: 'Ниже', en: 'Move down' },
+        online_mod_variants_torrents: { ru: 'Торренты', en: 'Torrents' },
         online_mod_variants_where: { ru: 'Где смотреть', en: 'Where to watch' },
         online_mod_variants_sources: { ru: 'Источников:', en: 'Sources:' },        online_mod_variants_found: { ru: 'Нашли в {x} из {n}', en: 'Found in {x} of {n}' },
         online_mod_variants_all_sources: { ru: 'Все', en: 'All' },
@@ -21630,6 +21657,10 @@
         online_mod_helper_server_descr: { ru: 'Один сервер для Alloha, Turbo и HDrezka в браузере', en: 'One server for Alloha, Turbo and HDrezka in a browser' },
         online_mod_helper_token: { ru: 'Токен Alloha', en: 'Alloha token' },
         online_mod_helper_token_descr: { ru: 'Свой токен Alloha: поиск идёт в его API, когда kinobox не отвечает (на сервере — ALLOHA_TOKEN)', en: "Your own Alloha token: the search asks Alloha's own API when kinobox has nothing (the server's ALLOHA_TOKEN)" },
+        online_mod_turbo_domain: { ru: 'Домен Turbo', en: 'Turbo domain' },
+        online_mod_turbo_domain_descr: { ru: 'Свой балансер obrut: домен и id из его ссылки (на сервере — TURBO_DOMAIN и TURBO_ID)', en: 'Your own obrut balancer: its domain and id (the server\'s TURBO_DOMAIN and TURBO_ID)' },
+        online_mod_turbo_id: { ru: 'ID Turbo', en: 'Turbo id' },
+        online_mod_turbo_id_descr: { ru: 'Второе значение из ссылки балансера; без него Turbo ищет только через kinobox', en: 'The second value of the balancer link; without it Turbo asks kinobox only' },
         online_mod_turbo_no_embed: { ru: 'Нет адреса и/или ID балансера', en: 'No balancer address or id' },
         online_mod_turbo_no_server: { ru: 'Turbo работает через сервер Alloha: укажите его адрес в настройках Alloha', en: 'Turbo works through the Alloha server: set its address in the Alloha settings' },
         online_mod_turbo_qr: { ru: 'С пульта галочку не нажать? Отсканируйте код телефоном и поставьте галочку там — окно закроется само.', en: "Can't tick the box with the remote? Scan the code with your phone and tick it there; this window closes by itself." },
@@ -22387,11 +22418,17 @@
       var slow = false;
       var cut = false;
       var finished = false;
+      // what went wrong while the source was walked: the row says it instead of "the source has no such episode"
+      var problem = '';
       // a film has no season filter: its voices (or the first draw's rows) are the answer
       var film = !(card.original_name || card.number_of_seasons);
       var noop = function noop() {};
       var probe;
       var obj = { movie: card, balancer: balancer, search: card.title, search_one: card.title, search_two: card.original_title, page: 1 };
+      // no rows at all: a reported error keeps its row and its reason; without one it really is "nothing here"
+      var givesUp = function givesUp() {
+        if (problem) finish('error', { message: problem }); else finish('none');
+      };
       var finish = function finish(status, extra) {
         if (finished) return;
         finished = true;
@@ -22514,9 +22551,10 @@
         if (seasons) return;
         // a «Show more» page that answers nothing leaves the list already held
         if (held) return finish('choose', { similars: held });
-        finish('none');
+        givesUp();
       };
       probe.empty = function (message) {
+        if (typeof message == 'string' && message) problem = message;
         if (step) return stepDone(false);
         if (seasons) return;
         // a «Show more» page that failed: the list held is cut
@@ -22524,7 +22562,7 @@
           cut = true;
           return finish('choose', { similars: held });
         }
-        finish('error', { message: typeof message == 'string' ? message : '' });
+        finish('error', { message: problem });
       };
       // several titles: the user settles it once (similarTitles.save), the next probe goes straight to it
       var replays = 0;
@@ -22588,7 +22626,7 @@
           return setTimeout(next, 0);
         }
         // shortcut: a source that lists a series without a season filter shows nothing here; open it from its row
-        if (!labels || !labels.season || !labels.season.length) return finish('none');
+        if (!labels || !labels.season || !labels.season.length) return givesUp();
         wanted = pin ? watch.pinSeason(pin, labels.season) : -1;
         seasons = labels.season.map(function (n, i) {
           return i;
@@ -22619,7 +22657,7 @@
     // @module variants-store
     episodeVariants.store = 'online_mod_variants_v2';
     // bump when the placement rules change: answers saved under older rules are not reused
-    episodeVariants.rules = 6;
+    episodeVariants.rules = 7;
     episodeVariants.all = function () {
       if (!episodeVariants.mem) {
         var old = Lampa.Storage.get('online_mod_variants', '{}');
@@ -23167,7 +23205,9 @@
         var right = g.head.find('.online-mod-variant__right').empty();
         if (!res) sub.append('<span class="online-mod-variants__shimmer"></span>');
         else if (g.st === 'error') {
-          sub.text(res.message || '');
+          // Turbo's usual refusal is its human check: without a word from it, that is what the row says (the check itself is
+          // opened by the app's own screen), so an error never reads as a bare "Error"
+          sub.text(res.message || (b.name === 'turbo' ? L('online_mod_turbo_captcha') : ''));
           right.append(chip(L('online_mod_variants_error'), 'online-mod-variants__chip--error'));
         } else if (g.st === 'choose') {
           sub.text(L('online_mod_variants_choose'));
@@ -23326,12 +23366,7 @@
         });
         // a chip picked: the folded "not found" list would name every source, not the one asked
         failed.wrap.toggle(!vFilter);
-        // the chips wrap to two or three lines on a phone: the list's height is measured again, or its end sits below
-        // the screen and nothing can scroll to it
-        if (phone && scroll && scroll.minus) {
-          scroll.minus(colHead);
-          scroll.update();
-        }
+
       };
       // phone: one row per voice, its best source plays on a tap; the count lists the other sources
       var voiceList = function voiceList() {
@@ -23585,9 +23620,12 @@
         });
         // phone: «Продолжить» goes last and sticks to the bottom, under the thumb
         if (!phone) scroll.append(cont);
-        if (phone) scroll.append(main);
-        if (phone) scroll.append(vlist = $('<div class="online-mod-variants__vlist"></div>').hide());
-        if (!phone) scroll.append(main);
+        // a phone: the voices first, then what went wrong or waits for a pick, then the folded "not found" (the owner's
+        // order, 2026-12-11): an error reads under the list it belongs to, above the sources that simply have nothing
+        if (phone) {
+          scroll.append(vlist = $('<div class="online-mod-variants__vlist"></div>').hide());
+          scroll.append(main);
+        } else scroll.append(main);
         enabled.forEach(function (b) {
           var g = groups[b.name] = { b: b, head: row(b.title, initials(b.title)), box: $('<div class="online-mod-variants__voices"></div>').hide(), block: $('<div></div>'), rows: [], res: null, found: [], st: 'loading', collapsed: true };
           g.head.find('.online-mod-variant__mono').css('background-color', 'hsl(' + hue(b.name) + ',50%,40%)');
@@ -23630,9 +23668,31 @@
         if (object.focus_source && groups[object.focus_source]) last = groups[object.focus_source].head[0];
         var utils = $('<div class="online-mod-variants__utils"></div>');
         if (Lampa.Component.get && Lampa.Component.get('torbox_main')) {
-          var torbox = util('TorBox');
+          var torbox = util(L('online_mod_variants_torrents'));
           torbox.on('hover:enter', function () {
-            Lampa.Activity.push({ component: 'torbox_main', title: 'TorBox - ' + (card.title || card.name || ''), movie: card });
+            // LampaX Mobile: the very screen the TV's WhereScreen opens for its Torrents button (the app's own source list,
+            // TorBox picked), instead of the TorBox plugin's front page
+            if (window.AndroidJS && AndroidJS.openSources) {
+              AndroidJS.openSources(JSON.stringify({
+                id: card.id,
+                type: card.name ? 'tv' : 'movie',
+                name: card.title || card.name || '',
+                original: card.original_title || card.original_name || '',
+                year: (card.release_date || card.first_air_date || '').slice(0, 4),
+                imdb: card.imdb_id || '',
+                poster: card.poster_path || '',
+                backdrop: card.backdrop_path || '',
+                season: pin && pin.season || 0,
+                episode: pin && pin.episode || 0
+              }));
+              return;
+            }
+            var m = $.extend({}, card);
+            if (pin && pin.season) {
+              m.season_number = pin.season;
+              m.episode_number = pin.episode;
+            }
+            Lampa.Activity.push({ component: 'torbox_main', title: 'TorBox - ' + (card.title || card.name || ''), movie: m });
           });
           utils.append(torbox);
         }
@@ -23653,10 +23713,10 @@
           });
           utils.append(mark);
         }
-        if (utils.children().length) scroll.append(utils);
+        if (utils.children().length && !phone) scroll.append(utils);
         // the bottom buttons hide behind «⋯» in the column's head (a phone only)
         colHead.append(srcs = $('<div class="online-mod-variants__srcs"></div>'));
-        if (phone && utils.children().length) {
+        if (false && phone && utils.children().length) { // the buttons are in the list now, no «⋯» to find them
           var menu = $('<div class="online-mod-variants__menu selector">\u22EF</div>');
           menu.on('hover:enter', function () {
             Lampa.Select.show({
@@ -23679,7 +23739,16 @@
         enabled.forEach(function (b) {
           fill(b, null);
         });
-        html.append(left, $('<div class="online-mod-variants__col"></div>').append(colHead, scroll.render()));
+        // a phone: the header (with the chips) scrolls together with the list — Lampa.Scroll's height is measured from the
+        // header once, and a row of chips that wraps after that left the list's end below the screen, unscrollable
+        if (phone) {
+          scroll.body().prepend(colHead);
+          // «Торренты» and «Отметить просмотренное» stay where the TV puts them: under the header, above the voices
+          if (utils.children().length) colHead.after(utils);
+          html.append(left, $('<div class="online-mod-variants__col"></div>').append(scroll.render()));
+        } else {
+          html.append(left, $('<div class="online-mod-variants__col"></div>').append(colHead, scroll.render()));
+        }
         // sources that need the user's IP or the FanSerials mirror get them first, as loadOnline does
         checkMyIp(function () {
           checkCurrentFanserialsHost(function () {
@@ -23850,7 +23919,7 @@
       '.online-mod-variants--static .focus{transform:none!important}',
       '@media screen and (max-width:767px){.online-mod-variants{padding:0 1em}.online-mod-variants__hero{display:none}.online-mod-variants__voices,.online-mod-variants__failed{margin-left:1em}.online-mod-variants__voice{width:49%}.online-mod-variants__progress{width:10em}}',
       // phone (online-mod-variants--phone): a list of voices; sources that found them hide, «Продолжить» sticks to the bottom
-      '.online-mod-variants--phone{flex-direction:column;padding:0}.online-mod-variants--phone .online-mod-variants__col{flex:1;min-height:0;padding:0 .8em}.online-mod-variants--phone .online-mod-variants__utils,.online-mod-variants--phone .online-mod-variant--ok,.online-mod-variants--phone .online-mod-variant--loading,.online-mod-variants--phone .online-mod-variants__voices{display:none!important}',
+      '.online-mod-variants--phone{flex-direction:column;padding:0}.online-mod-variants--phone .online-mod-variants__col{flex:1;min-height:0;padding:0 .8em}.online-mod-variants--phone .online-mod-variant--ok,.online-mod-variants--phone .online-mod-variant--loading,.online-mod-variants--phone .online-mod-variants__voices{display:none!important}',
       // the episode's still as a full-bleed band: season and running time over it, its name, the rating and where you stopped
       // below, so the list under it still says what is being played
       '.online-mod-variants--phone .online-mod-variants__hero{display:flex!important;flex-direction:column;justify-content:flex-end;position:relative;width:auto;flex:none;margin:0;padding:6em 1.1em .7em;overflow:hidden;background:#14161b}',
@@ -23879,7 +23948,10 @@
       '.online-mod-variants--phone .online-mod-variants__src.is-off{opacity:.3}',
       '.online-mod-variants--phone .online-mod-variants__src.focus{background:rgba(255,255,255,.22)}',
       '.online-mod-variants--phone .online-mod-variants__src.is-on.focus{background:#ffb020}',
-      '.online-mod-variants--phone .online-mod-variants__body{padding:.2em 0 1.2em}',
+      '.online-mod-variants--phone .online-mod-variants__utils{display:flex;margin:0 0 .6em;padding:0;border:0}',
+      '.online-mod-variants--phone .online-mod-variants__util{flex:0 1 auto;min-height:2.9em;display:flex;align-items:center;padding:0 1.1em;margin:0 .45em 0 0;border-radius:1.45em;font-size:.95em;font-weight:600;background:rgba(255,255,255,.08);white-space:nowrap}',
+      '.online-mod-variants--phone .online-mod-variants__util.focus{background:#fff;color:#000}',
+      '.online-mod-variants--phone .online-mod-variants__body{padding:.2em 0 1.2em}.online-mod-variants--phone .online-mod-variants__colhead{padding-top:.2em}',
       // the list: one tall row per voice, a play button at the thumb, the source and the quality under the name
       '.online-mod-variants--phone .online-mod-variants__vlist{margin-top:.5em;border-radius:0;background:none;box-shadow:none;overflow:visible}',
       '.online-mod-variants--phone .online-mod-variants__vrow{display:flex;align-items:center;margin-bottom:.45em;border-radius:1.1em;overflow:hidden;background:rgba(255,255,255,.055)}',

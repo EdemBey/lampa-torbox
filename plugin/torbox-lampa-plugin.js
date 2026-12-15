@@ -1123,7 +1123,7 @@ try {
 
     // Torrentio is keyed by IMDb, so the search no longer depends on the title. An anime is asked by Kitsu's id too,
     // the two lists merged by hash (the IMDb one first).
-    async function searchTorrentio(movie, signal) {
+    async function torrentioPaths(movie, signal) {
       const imdb = String(movie.imdb_id || '').trim();
       const season = Number(movie.season_number || movie.season || 0) || 0;
       const episode = Number(movie.episode_number || movie.episode || 0) || 0;
@@ -1136,6 +1136,13 @@ try {
       const paths = [];
       if (/^tt\d+$/.test(imdb)) paths.push(isSeries ? `series/${imdb}:${season || 1}:${episode || 1}` : `movie/${imdb}`);
       if (kitsu) paths.push(Kitsu.path(kitsu, isSeries, episode));
+      return paths;
+    }
+
+    async function searchTorrentio(movie, signal) {
+      // No IMDb id (and no Kitsu one): Torrentio knows titles by IMDb id alone, so it is not asked (LampaX TorBoxDirect.listed, ba9614c);
+      // the parsers search such a title by its name and year (searchParsers' qsCommon)
+      const paths = await torrentioPaths(movie, signal);
       if (!paths.length) return new Map();
       const out = new Map();
       for (const [i, path] of paths.entries()) {
@@ -1175,6 +1182,12 @@ try {
       if (tbError) {
         throw { type: 'api', message: `Torrentio: ${Utils.escapeHtml(String(tbError.title || 'TB error'))}` };
       }
+      const out = torrentioStreams(streams);
+      LOG('Torrentio streams', streams.length, 'with hash', out.size, 'direct', [...out.values()].filter((v) => v._directUrl).length);
+      return out;
+    }
+
+    function torrentioStreams(streams) {
       const out = new Map();
 
       streams.forEach((s) => {
@@ -1182,7 +1195,7 @@ try {
         // fileIdx are stripped, and bingeGroup carries the hash only for packs.
         // The hash is in the URL: /resolve/<moch>/<key>/<hash>/<file>/<idx|undefined>/<file>
         const resolve = String(s?.url || '').match(/\/resolve\/[^/]+\/[^/]*\/([a-f0-9]{40})/i);
-        const bingeHash = String(s?.behaviorHints?.bingeGroup || '').match(/torrentio\|([a-f0-9]{40})/i);
+        const bingeHash = String(s?.behaviorHints?.bingeGroup || '').match(/(?:torrentio|comet\|[a-z]+)\|([a-f0-9]{40})/i); // LampaX TorBoxRows.BINGE (b3a8735)
         const hash = String(
           s?.infoHash || (bingeHash && bingeHash[1]) || (resolve && resolve[1]) || ''
         ).toLowerCase();
@@ -1193,6 +1206,7 @@ try {
           MagnetUri: `magnet:?xt=urn:btih:${hash}`,
           Title: title,
           Size: parseTorrentioSize(title),
+          _bytes: StreamsRows.bytesOf(title),
           Seeders: parseTorrentioSeeders(title),
           Peers: 0,
           Tracker: 'torrentio',
@@ -1217,17 +1231,117 @@ try {
         out.set(hash, merged);
       });
 
-      LOG('Torrentio streams', streams.length, 'with hash', out.size, 'direct', [...out.values()].filter((v) => v._directUrl).length);
       return out;
+    }
+
+    // @module comet
+    const StreamsRows = {
+      // LampaX TorBoxRows.SIZE: a title's "💾 <n> <K|M|G|T>B" in bytes, decimal (Entry.bytes); 0 when none
+      bytesOf(title) {
+        const m = String(title || '').match(/💾\s*(([\d.]+)\s*([KMGT])B)/);
+        const n = m ? parseFloat(m[2]) : NaN;
+        return isNaN(n) ? 0 : n * Math.pow(1000, 'KMGT'.indexOf(m[3]) + 1);
+      },
+      // LampaX TorBoxRows.cometConfig (b3a8735): Comet takes its settings as a base64 JSON config in its path: the user's
+      // TorBox key, or none ('': plain torrents with infoHash, played as a magnet); 50 releases a resolution (a film is ~1500)
+      cometConfig(key) {
+        const c = {
+          maxResultsPerResolution: 50,
+          maxSize: 0,
+          cachedOnly: false,
+          removeTrash: true,
+          deduplicateStreams: true,
+          enableTorrent: !key,
+          debridServices: key ? [{ service: 'torbox', apiKey: key }] : [],
+          languages: { required: [], allowed: ['en', 'ru'], exclude: [], preferred: ['ru'] }
+        };
+        return btoa(unescape(encodeURIComponent(JSON.stringify(c))));
+      },
+      // LampaX TorBoxRows.cometEntries (b3a8735): Comet's streams as Torrentio's. Its description "📄 <file>\n[📹 …\n⭐ …\n]💾 <size>
+      // 🔎 <tracker>[\n<flags>]" becomes "<file>\n👤 0 💾 <size> ⚙️ <tracker>\n<flags>\n<the rest>" (no seeders). An uncached
+      // release ([TB⬇️]) loses its link: TorBox's own check and download play it. The streams go on to torrentioStreams.
+      cometStreams(streams) {
+        const statsRe = /💾\s*([\d.]+\s*[KMGT]B)(?:\s*🔎\s*(.*))?/;
+        streams.forEach((st) => {
+          if (!st || typeof st !== 'object') return;
+          const d = String(st.description == null ? '' : st.description).split('\n');
+          let size = '', tracker = '', flags = '', rest = '';
+          for (let j = 1; j < d.length; j++) {
+            const m = d[j].match(statsRe);
+            if (m) {
+              size = m[1];
+              tracker = m[2] == null ? '' : m[2].trim();
+            } else if (d[j].startsWith('📹') || d[j].startsWith('⭐')) rest += '\n' + d[j];
+            else flags = d[j];
+          }
+          st.title = d[0].replace(/^📄\s*/, '') + '\n👤 0 💾 ' + size + ' ⚙️ ' + tracker + '\n' + flags + rest;
+          if (String(st.name == null ? '' : st.name).includes('⬇')) delete st.url;
+        });
+        return streams;
+      },
+      // LampaX TorBoxRows.dedupe (b3a8735): one row per release: the same file and size under another hash (Torrentio's and
+      // Comet's copies of it from other trackers) is a duplicate; the one with a link to play at once is kept, else the first
+      dedupe(all) {
+        const out = new Map();
+        all.forEach((e, hash) => {
+          const name = String(e._filename || String(e.Title || '').split('\n')[0]).toLowerCase();
+          const bytes = e._bytes != null ? e._bytes : Number(e.Size) || 0;
+          const k = bytes > 0 ? name + '|' + Math.round(bytes / 1e8) : hash; // 0.1 GB: Comet rounds to it
+          const had = out.get(k);
+          if (!had || (!had.e._directUrl && e._directUrl)) out.set(k, { e, hash });
+        });
+        const res = new Map();
+        out.forEach((v) => res.set(v.hash, v.e));
+        return res;
+      },
+      // LampaX TorBoxRows.merge(tio, comet): Torrentio's row keeps its own; Comet's fills the file index, name and link
+      merge(base, extra) {
+        extra.forEach((c, hash) => {
+          const p = base.get(hash);
+          base.set(hash, !p ? c : Object.assign({}, p, {
+            _fileIdx: c._fileIdx != null ? c._fileIdx : p._fileIdx,
+            _filename: c._filename || p._filename || '',
+            _directUrl: c._directUrl || p._directUrl || ''
+          }));
+        });
+        return base;
+      }
+    };
+    // @end comet
+
+    // LampaX TorBoxDirect.comet (b3a8735): Comet beside Torrentio, by the same id; one that fails leaves Torrentio's rows
+    const COMET_BASE = 'https://cometfortheweebs.midnightignite.me'; // the owner's own Comet instance
+    async function searchComet(movie, signal) {
+      if (Store.get('torbox_comet', 'on') === 'off') return new Map();
+      const paths = await torrentioPaths(movie, signal);
+      if (!paths.length) return new Map();
+      const ctl = new AbortController();
+      const stop = () => ctl.abort();
+      const timer = setTimeout(stop, 10000);
+      if (signal) signal.addEventListener('abort', stop, { once: true });
+      try {
+        const url = `${COMET_BASE}/${StreamsRows.cometConfig(torrentioKey())}/stream/${paths[0]}.json`;
+        const res = await fetch(url, { signal: ctl.signal, cache: 'no-store', redirect: 'manual' });
+        if (!res.ok) throw new Error(`Comet HTTP ${res.status}`); // not the URL: it holds the key
+        const json = await res.json();
+        return torrentioStreams(StreamsRows.cometStreams(Array.isArray(json?.streams) ? json.streams : []));
+      } finally {
+        clearTimeout(timer);
+        if (signal) signal.removeEventListener('abort', stop);
+      }
     }
 
     // Both indexers run in parallel; Torrentio wins on hash collisions because
     // it is the only one that can carry a ready-to-play TorBox link.
     async function searchPublicTrackers(movie, signal) {
-      const [tio, parsers] = await Promise.all([
+      const [tio, comet, parsers] = await Promise.all([
         searchTorrentio(movie, signal).catch((e) => {
           LOG('Torrentio failed', e?.message || e);
           if (e && e.type === 'api' && e.message) Lampa.Noty.show(e.message);
+          return new Map();
+        }),
+        searchComet(movie, signal).catch((e) => {
+          LOG('Comet failed', e?.message || e);
           return new Map();
         }),
         searchParsers(movie, signal).catch((e) => ({
@@ -1237,7 +1351,8 @@ try {
         }))
       ]);
 
-      const merged = new Map();
+      StreamsRows.merge(tio, comet); // LampaX TorBoxDirect.listed (b3a8735): tio = merge(tio, comet)
+      let merged = new Map();
       (parsers.entriesByHash || new Map()).forEach((value, hash) => merged.set(hash, value));
       tio.forEach((value, hash) => {
         const existing = merged.get(hash);
@@ -1256,6 +1371,7 @@ try {
         );
       });
 
+      merged = StreamsRows.dedupe(merged); // TorBoxRows.dedupe(merge(found, tio))
       if (!merged.size) {
         throw (
           parsers.error || { type: 'api', message: translate('torbox_error_public_parsers_empty') }
@@ -4804,6 +4920,12 @@ try {
         en: 'In a browser, TorBox requests go through this proxy, and it sees your API key. With «Own server address» set above, the key goes to your server; on Android without one, straight to TorBox',
         uk: 'У браузері запити до TorBox ідуть через цей проксі, і він бачить ваш API-ключ. Якщо вище задано «Адреса свого сервера», ключ іде на ваш сервер; на Android без свого сервера — напряму в TorBox',
       },
+      torbox_settings_comet_name: { ru: 'Comet', en: 'Comet', uk: 'Comet' },
+      torbox_settings_comet_desc: {
+        ru: 'Искать ещё и в Comet, дополнении Stremio вроде Torrentio (cometfortheweebs.midnightignite.me): больше раздач; ваш ключ TorBox уходит и ему. Выкл.: только Torrentio.',
+        en: 'Also search Comet, a Stremio addon like Torrentio (cometfortheweebs.midnightignite.me): more releases; your TorBox key goes to it too. Off: Torrentio only.',
+        uk: 'Шукати ще й у Comet, додатку Stremio на кшталт Torrentio (cometfortheweebs.midnightignite.me): більше роздач; ваш ключ TorBox іде і йому. Вимк.: лише Torrentio.',
+      },
       torbox_settings_api_name: { ru: 'API‑ключ', en: 'API key', uk: 'API-ключ' },
       torbox_settings_api_desc: {
         ru: 'Введите ваш API‑ключ от TorBox',
@@ -5031,6 +5153,17 @@ try {
           default: 'auto',
           get: () => Store.get('torbox_playlist_mode', 'auto'),
           set: (v) => Store.set('torbox_playlist_mode', ['auto', 'on', 'off'].includes(v) ? v : 'auto'),
+        },
+        {
+          // LampaX Settings "Comet" (b3a8735): on by default
+          key: 'torbox_comet',
+          name: translate('torbox_settings_comet_name'),
+          desc: translate('torbox_settings_comet_desc'),
+          type: 'select',
+          values: { on: translate('torbox_settings_playlist_on'), off: translate('torbox_settings_playlist_off') },
+          default: 'on',
+          get: () => Store.get('torbox_comet', 'on'),
+          set: (v) => Store.set('torbox_comet', v === 'off' ? 'off' : 'on'),
         },
         {
           key: 'torbox_api_key',
