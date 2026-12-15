@@ -1,6 +1,6 @@
 import assert from 'node:assert';
 import vm from 'node:vm';
-import { read } from './_slice.mjs';
+import { read, slice } from './_slice.mjs';
 
 // The worker's script is the page's own functions as text over the worker's globals: run it alone, in strict mode (a name it uses
 // but does not declare throws), and let it snow on one wide card.
@@ -62,4 +62,23 @@ self.onmessage({ data: { gust: 1 } });
 self.onmessage({ data: { run: true } });
 raf(1e6); raf(1e6 + 40);
 assert.strictEqual(drawn - before, 120, 'one frame of 120 flakes');
+
+// Late frames (60 ms apart) for 3 s: the worker draws half as often; 12 s of frames on time: back to every second 60 Hz frame
+const perSec = (t0, step) => { const d0 = drawn; for (let t = t0; t < t0 + 1000; t += step) raf(t); return (drawn - d0) / 120; };
+let t = 2e6;
+const full = (n) => n >= 29 && n <= 31; // every second frame of a 60 Hz screen
+assert(full(perSec(t, 16.67)));
+for (let k = 0; k < 50; k++) raf(t += 60);
+assert(perSec(t += 16.67, 16.67) <= 21, 'half the frames when the device is late');
+for (let k = 0; k < 720; k++) raf(t += 16.67);
+assert(full(perSec(t + 16.67, 16.67)), 'and all of them again');
+
+const paceStep = new Function(slice(src, 'snow-pace') + '\nreturn paceStep;')();
+assert.deepStrictEqual(paceStep(1, 30, 100, 3), [2, 0]);
+assert.deepStrictEqual(paceStep(3, 90, 100, 0), [3, 0], 'never below a third');
+assert.deepStrictEqual(paceStep(2, 5, 100, 3), [2, 0], 'a few late frames: stay, the calm count starts again');
+assert.deepStrictEqual(paceStep(2, 0, 100, 3), [2, 4]);
+assert.deepStrictEqual(paceStep(2, 0, 100, 4), [1, 0]);
+assert.deepStrictEqual(paceStep(1, 0, 100, 4), [1, 5]);
+assert.deepStrictEqual(paceStep(1, 0, 0, 0), [1, 1], 'no frames at all (paused)');
 console.log('snow-worker ok');

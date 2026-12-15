@@ -473,6 +473,7 @@ function isElVisible(el) {
   // grains on its cards. TVs and browsers without OffscreenCanvas keep the loop on the page;
   // localStorage snowfx_engine = 'page' brings it back everywhere.
   var worker = null, workerUrl = '', workerBroken = false, surfGen = 0, surfSig = '';
+  var paceDiv = 1; // the page's loop always draws at cfg_fps; the worker lowers its rate when the device is late (workerPace)
   var running = false;
   var rafId = 0;
   var lastTs = 0;
@@ -1423,7 +1424,7 @@ function resetAccumulationHard(reason) {
       return;
     }
 
-    var interval = 1000 / cfg_fps;
+    var interval = 1000 / cfg_fps * paceDiv;
     if (!lastTs) lastTs = ts;
     var dt = ts - lastTs;
 
@@ -1440,6 +1441,8 @@ function resetAccumulationHard(reason) {
   function startEngine() {
     if (running) return;
     if (prefersReduceMotion()) return;
+    // Lampa's own «Анимация» switched off; TVs are left as they were (the switch is often off there for speed, with the snow wanted)
+    try { if (!cfg_tv && !cfg_tizen && Lampa.Storage.field('animation') === false) return; } catch (eA) {}
 
     ensureCanvases();
     if (!fallCanvas || !fallCtx) return;
@@ -1470,17 +1473,42 @@ function resetAccumulationHard(reason) {
   // --- the worker ---
   // Its script: the page's own functions as text, over globals named as the variables they use here.
   function workerSource() {
-    var fns = [rand, crossedTop, crossX, drawnInterval, makeSprite, spawnFlake, applyFlakeCount, drawFrame, loop, workerFlush, workerMessage], src = '';
+    var fns = [rand, crossedTop, crossX, drawnInterval, makeSprite, spawnFlake, applyFlakeCount, drawFrame, loop, paceStep, workerPace, workerFlush, workerMessage], src = '';
     for (var i = 0; i < fns.length; i++) src += String(fns[i]) + '\n';
     // a bundler that renames variables would cut the functions off these globals: then the loop stays on the page
     if (!/\bfallCtx\b/.test(src) || !/\bcfg_flake_style\b/.test(src) || !/\bspritesFall\b/.test(src)) return '';
     return 'var W=1,H=1,dpr=1,flakes=[],surfaces=[],fallCanvas=null,fallCtx=null,spriteDot=null,spritesFall=null,running=false,rafId=0,lastTs=0,' +
       'cfg_tizen=false,cfg_fps=30,cfg_settle=0,cfg_flake_style=0,cfg_size_mult=1,cfg_fall_mult=1,accCtx=1,mobile=false,gen=0,landed=[],' +
+      'paceDiv=1,paceCalm=0,paceLast=0,paceFrom=0,paceN=0,paceLate=0,' +
       'window=self,document={hidden:false,createElement:function(){return new OffscreenCanvas(1,1)}};\n' +
       'function isMobileUA(){return mobile}\n' +
       'function landOnFloor(f,x){landed.push(-1,x,x,f.r,f.a)}\n' +
       'function landOnCard(f,s,cx,fx){landed.push(s.i,cx,fx,f.r,f.a)}\n' +
-      src + 'onmessage=workerMessage;setInterval(workerFlush,250);';
+      src + 'var pageLoop=loop;loop=function(ts){workerPace(ts);pageLoop(ts)};onmessage=workerMessage;setInterval(workerFlush,250);';
+  }
+  // @module snow-pace
+  // The worker times its own animation frames, 2 s at a time. More than a fifth of them over 45 ms apart: the device cannot show
+  // even the 30 frames a second the snow draws, so the snow draws half as many, then a third (div 2, 3). Five such spans in a row
+  // (10 s) without a late frame: one step back. Returns [div, calm spans so far].
+  function paceStep(div, late, total, calm) {
+    if (total && late / total > 0.2) return [Math.min(3, div + 1), 0];
+    if (late) return [div, 0];
+    return calm >= 4 && div > 1 ? [div - 1, 0] : [div, calm + 1];
+  }
+  // @end snow-pace
+  function workerPace(ts) {
+    if (paceLast) {
+      paceN++;
+      if (ts - paceLast > 45) paceLate++;
+    }
+    else paceFrom = ts;
+    paceLast = ts;
+    if (ts - paceFrom < 2000) return;
+    var r = paceStep(paceDiv, paceLate, paceN, paceCalm);
+    paceDiv = r[0];
+    paceCalm = r[1];
+    paceFrom = ts;
+    paceN = paceLate = 0;
   }
   // workerFlush and workerMessage run only inside the worker: their names are the worker's globals, not the page's variables above.
   // The landings go to the page 4 times a second: 5 numbers each, the surface's index (-1 the floor), cx, fx, r, a.
@@ -1520,7 +1548,7 @@ function resetAccumulationHard(reason) {
     if (m.run !== undefined) {
       if (rafId) cancelAnimationFrame(rafId);
       rafId = 0;
-      lastTs = 0;
+      lastTs = paceLast = 0; // the pause is not a late frame
       running = m.run;
       if (running) rafId = requestAnimationFrame(loop);
     }
