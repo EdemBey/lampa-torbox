@@ -92,6 +92,30 @@ const PARENT = 'https://onomovie.ru';
 // Alloha's own API with the owner's token (ALLOHA_TOKEN, kept only in the server's environment): onomovie.ru's players API
 // no longer answers. /search answers in onomovie's shape, so the plugin reads it as it read onomovie.
 const SEARCH = 'https://api.alloha.tv/';
+// Alloha's mirror of its API, the same answers by the same token (lampa-native 6990285): asked when api.alloha.tv is
+// blocked on the network (a provider's or an ad filter's block by name).
+const MIRROR = 'https://api.apbugall.org/';
+
+// Only Alloha's own JSON ends the walk; a block page comes back 200 as HTML.
+export function isApiAnswer(status, body) { return status === 200 && String(body).startsWith('{'); }
+
+// The API's answer body, from the mirror when api.alloha.tv can't be reached or answers a block page. Never logged: the url holds the token.
+export async function apiGet(token, query) {
+  const ask = (host) => cfetch(host + '?token=' + encodeURIComponent(token) + '&' + query, { signal: AbortSignal.timeout(TIMEOUT) })
+    .then(async (r) => ({ status: r.status, body: await r.text() }));
+  try {
+    const a = await ask(SEARCH);
+    if (isApiAnswer(a.status, a.body)) return a.body;
+    console.log('alloha api', a.status, ', the mirror');
+  } catch (e) { console.log('alloha api unreachable, the mirror'); }
+  return (await ask(MIRROR)).body;
+}
+
+// The playing track's audioId is the socket's track_id (the player's AA(), lampa-native Alloha.trackOf); '1' when unknown.
+export function trackOf(info, src) {
+  const id = sourceFor(info, src)?.audioId;
+  return id ? String(id) : '1';
+}
 
 // The query the plugin sent (kinopoisk=… or imdb=…) as Alloha's API takes it; '' for anything else.
 export function searchQuery(q) {
@@ -250,7 +274,7 @@ function report(s, type) {
   // A throw inside an undici event listener is an uncaught exception, and that is fatal.
   try {
     if (s.ws?.readyState !== 1) return false;
-    s.ws.send(JSON.stringify({ type, current_time: Math.floor(s.pos || 0), resolution: s.q, track_id: '1', speed: 1, subtitle: -1, ts: Date.now() }));
+    s.ws.send(JSON.stringify({ type, current_time: Math.floor(s.pos || 0), resolution: s.q, track_id: s.track || '1', speed: 1, subtitle: -1, ts: Date.now() }));
     console.log('ws>', type, Math.floor(s.pos || 0), s.q);
     return true;
   } catch (e) { return false; }
@@ -342,11 +366,12 @@ async function sessionFor(src, want) {
   const source = sourceFor(info, src);
   const q = pickQuality(source.qualities, want);
   const key = keyOf(src);
+  const track = trackOf(info, src);
   const hit = sessions.get(key);
   // The heartbeat reports the quality currently being played, which changes on every switch.
   if (hit && hit.s.edge) { hit.t = Date.now(); hit.s.q = q; return hit.s; }
   if (!pendingSessions.has(key)) {
-    const s = { key, src, info, q, edge: null, ws: null, playerInitAt: Date.now(), clientSessionId: crypto.randomBytes(16).toString('hex') };
+    const s = { key, src, info, q, track, edge: null, ws: null, playerInitAt: Date.now(), clientSessionId: crypto.randomBytes(16).toString('hex') };
     pendingSessions.set(key, connect(s)
       .then(() => { sessions.set(key, { t: Date.now(), s }); return s; })
       .finally(() => pendingSessions.delete(key)));
@@ -596,6 +621,14 @@ async function playlist(base, src, want) {
   const source = sourceFor(info, src);
   const q = pickQuality(source.qualities, want);
   const masterUrl = source.qualities[q];
+  // A new quality or track is a new playback_start (native Alloha.playlist): its edge hash is the one the CDN takes for
+  // that track's segments; with the old socket's, films of many tracks answered stream_token_invalid after ~16 s.
+  const old = sessions.get(keyOf(src))?.s;
+  if (old && (old.q !== q || old.track !== trackOf(info, src))) {
+    dropSession(old);
+    const s = await sessionFor(src, q);
+    s.pos = old.pos; s.reportedPos = old.reportedPos; s.bytes = old.bytes;
+  }
   const masterRes = await cdnFetch(src, q, masterUrl);
   const master = await masterRes.text();
   if (!masterRes.ok) throw new Error('master: ' + masterRes.status);
@@ -659,8 +692,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) http.createServer(async 
       const query = searchQuery(q);
       if (!token) return send(res, 503, 'no ALLOHA_TOKEN');
       if (!query) return send(res, 400, 'bad query');
-      const r = await cfetch(SEARCH + '?token=' + encodeURIComponent(token) + '&' + query, { signal: AbortSignal.timeout(TIMEOUT) });
-      return send(res, 200, JSON.stringify(searchAnswer(await r.text())), 'application/json; charset=utf-8');
+      return send(res, 200, JSON.stringify(searchAnswer(await apiGet(token, query))), 'application/json; charset=utf-8');
     }
     if (url.pathname === '/page' || url.pathname === '/tracks') {
       if (!isAllowedIframe(src)) return send(res, 400, 'bad url');
