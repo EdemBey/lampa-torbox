@@ -1312,6 +1312,27 @@ function resetAccumulationHard(reason) {
   }
   // @end snow-cross
 
+  // a flake (its r and a) reached the bottom of the screen at x
+  function landOnFloor(f, x) {
+    var si = Math.max(0, cfg_settle_intensity || 1);
+    if (!allowDeposit(si)) return;
+    drawAccDot(x, accH - 10, f.r, Math.min(0.9, f.a + 0.1));
+    if (Math.random() < settleP(0.18, 0.55, si)) drawAccDot(x + rand(-4, 4), accH - 10, f.r * 0.85, Math.min(0.85, f.a + 0.05));
+  }
+  // a flake crossed the top edge of the card s at cx (fx: where the flake itself is)
+  function landOnCard(f, s, cx, fx) {
+    var si = Math.max(0, cfg_settle_intensity || 1);
+    // grains per landing = 7.1 * si (2x the old ~3.55 at "auto"); si is 0.4 / 1 / 1.6 for speed 1 / 2(auto) / 3, so 3 fills 4x faster than 1.
+    // On a small interface (settleMul > 1) more grains per landing keep the fill time; settleMul < 1 thins them out.
+    var ne = 7.1 * si * Math.min(1, settleMul) + (settleMul > 1 ? 2 * (settleMul - 1) * si : 0);
+    var nn = ne | 0;
+    if (Math.random() < ne - nn) nn++;
+    for (var gk = 0; gk < nn; gk++) {
+      if (gk) depositOnCard(s, fx + rand(-6, 6), f.r, Math.min(0.75, f.a));
+      else depositOnCard(s, cx, f.r, Math.min(0.9, f.a + 0.15));
+    }
+  }
+
   function drawFrame(dt) {
     if (!fallCtx) return;
 
@@ -1328,14 +1349,9 @@ function resetAccumulationHard(reason) {
 
       // --- оседание ---
       if (cfg_settle && !cfg_tizen && accCtx && spriteDot) {
-        var si = (cfg_settle_intensity || 1);
-        if (si < 0) si = 0;
         // низ экрана
         if (f.y >= H - 8) {
-          if (allowDeposit(si)) {
-            drawAccDot(f.x, accH - 10, f.r, Math.min(0.9, f.a + 0.1));
-            if (Math.random() < settleP(0.18, 0.55, si)) drawAccDot(f.x + rand(-4, 4), accH - 10, f.r * 0.85, Math.min(0.85, f.a + 0.05));
-          }
+          landOnFloor(f, f.x);
           f.x = rand(0, W);
           f.y = rand(-H, 0);
           continue;
@@ -1349,15 +1365,7 @@ function resetAccumulationHard(reason) {
             if (!crossedTop(py, f.y, s.y)) continue;
             var cx = crossX(px, f.x, py, f.y, s.y);
             if (cx >= s.x1 && cx <= s.x2) {
-              // grains per landing = 7.1 * si (2x the old ~3.55 at "auto"); si is 0.4 / 1 / 1.6 for speed 1 / 2(auto) / 3, so 3 fills 4x faster than 1.
-              // On a small interface (settleMul > 1) more grains per landing keep the fill time; settleMul < 1 thins them out.
-              var ne = 7.1 * si * Math.min(1, settleMul) + (settleMul > 1 ? 2 * (settleMul - 1) * si : 0);
-              var nn = ne | 0;
-              if (Math.random() < ne - nn) nn++;
-              for (var gk = 0; gk < nn; gk++) {
-                if (gk) depositOnCard(s, f.x + rand(-6, 6), f.r, Math.min(0.75, f.a));
-                else depositOnCard(s, cx, f.r, Math.min(0.9, f.a + 0.15));
-              }
+              landOnCard(f, s, cx, f.x);
 
               f.x = rand(0, W);
               f.y = rand(-H, 0);
