@@ -2,8 +2,9 @@
 // a few changes on top and nothing restyled: rows of posters as a grid of six (four episodes) with Lampa's «Ещё» at
 // their end instead of a sideways scroll; on a film page online_mod's «Начать просмотр/Продолжить» (it opens «Где
 // смотреть», where torrents are a chip) in place of «Смотреть онлайн» and «Смотреть торрент»; in Lampa's bottom bar
-// Shots, and on Android Закладки in place of Назад (the system Back is there); touch areas of at least 48px. Only on a
-// phone (Lampa's body.true--mobile); Settings → Interface → «Мобильный интерфейс» turns it off.
+// Shots, and on Android История in place of Назад (the system Back is there): what was watched by day, as LampaX's
+// History, with Lampa's bookmark lists one tap away; touch areas of at least 48px. Only on a phone (Lampa's
+// body.true--mobile); Settings → Interface → «Мобильный интерфейс» turns it off.
 // Compatible by rule (research 2026-12-15): CSS over Lampa's own nodes, Lampa's events (line, full, activity) instead of
 // watching the page, nothing cloned, nothing moved but a row's «Ещё» (moving keeps its native listeners); a bottom bar
 // another plugin rebuilt (navigation_bar.js, tricks NavyBar, IPTV mode) is left alone.
@@ -23,9 +24,46 @@
     return classNames.length > 0 && classNames.every(function (c) { return STD.test(c) && !/(^|\s)card--wide(\s|$)/.test(c); });
   }
   // A bottom bar another plugin rebuilt: items of its own (navigation_bar.js copies the menu's), or hidden (tricks NavyBar)
-  var CORE_BAR = ['back', 'main', 'search', 'settings', 'lxm_shots', 'lxm_book'];
+  var CORE_BAR = ['back', 'main', 'search', 'settings', 'lxm_shots', 'lxm_history'];
   function foreignBar(actions, hidden) {
     return hidden || actions.some(function (a) { return CORE_BAR.indexOf(a) < 0; });
+  }
+  // History by day, newest first: each title once, on the day it was last played, with the marks of that day (as
+  // LampaX's History, Cub.days). keys: the history's cards in Lampa's order, as Timeline.link names them; roads: Lampa's
+  // timeline marks ({card, season, episode, percent, time, updated}); log: {key: ms} of plays we saw start (a source that
+  // writes no linked mark still gets its day). A title with no date at all goes last, day 0.
+  function dayOf(ms) {
+    return ms ? new Date(ms).setHours(0, 0, 0, 0) : 0;
+  }
+  function historyDays(keys, roads, log) {
+    var by = {};
+    for (var hash in roads) {
+      var r = roads[hash];
+      if (!r || typeof r != 'object' || !r.card || !r.updated || !(r.percent || r.time)) continue;
+      (by[r.card] = by[r.card] || []).push({ hash: hash, road: r });
+    }
+    var items = keys.map(function (key, i) {
+      var marks = (by[key] || []).sort(function (a, b) { return b.road.updated - a.road.updated; });
+      var t = Math.max(log[key] || 0, marks.length ? marks[0].road.updated : 0);
+      return { index: i, key: key, t: t, marks: marks.filter(function (m) { return dayOf(m.road.updated) === dayOf(t); }) };
+    });
+    items.sort(function (a, b) { return b.t - a.t || a.index - b.index; });
+    var days = [];
+    items.forEach(function (it) {
+      var day = dayOf(it.t);
+      if (!days.length || days[days.length - 1].day !== day) days.push({ day: day, items: [] });
+      days[days.length - 1].items.push(it);
+    });
+    return days;
+  }
+  // "S2 E4", "S2 E3, E4", "S2 E3–E7" for the day's marks of one season (newest first); with several seasons, the newest
+  function episodesOf(marks) {
+    var eps = marks.filter(function (m) { return m.road.season > 0 && m.road.episode > 0; });
+    if (!eps.length) return '';
+    var s = eps[0].road.season;
+    var n = eps.every(function (m) { return m.road.season === s; }) ? eps.map(function (m) { return m.road.episode; }) : [eps[0].road.episode];
+    n = n.filter(function (e, i) { return n.indexOf(e) === i; }).sort(function (a, b) { return a - b; });
+    return 'S' + s + ' E' + (n.length > 2 ? n[0] + '–E' + n[n.length - 1] : n.join(', E'));
   }
   // @end mobile-core
 
@@ -37,6 +75,13 @@
     'body.lxm .items-line.lxm-grid .scroll--horizontal .scroll__body>*:nth-child(n+7){display:none!important}',
     'body.lxm .items-line.lxm-grid .scroll--horizontal .scroll__body.lxm-wide{grid-template-columns:repeat(2,minmax(0,1fr))}',
     'body.lxm .items-line.lxm-grid .scroll--horizontal .scroll__body.lxm-wide>*:nth-child(n+5){display:none!important}',
+    // История: a day shows all it has (no «Ещё» to reach the rest); under a poster what was played and how far, the
+    // mark's bar (Lampa's own time-line) along the poster's foot
+    'body.lxm .lxm-history .items-line.lxm-grid .scroll--horizontal .scroll__body>*:nth-child(n+7){display:block!important}',
+    '.lxm-history .lxm-played{margin-top:.3em;font-size:1.1em;line-height:1.25;opacity:.6}',
+    '.lxm-history .lxm-played b{font-weight:600;color:#4ade80}',
+    '.lxm-history .card__view>.time-line{position:absolute;left:.5em;right:.5em;bottom:.5em;width:auto;margin:0;z-index:2}',
+    '.lxm-history .lxm-empty{padding:1.5em 1.5em 0;font-size:1.3em;line-height:1.4;opacity:.6}',
     'body.lxm .items-line.lxm-grid .card .card__view{width:100%!important}',
     'body.lxm.orientation--landscape .items-line.lxm-grid .scroll--horizontal .scroll__body{grid-template-columns:repeat(6,minmax(0,1fr))}',
     'body.lxm.orientation--landscape .items-line.lxm-grid .scroll--horizontal .scroll__body.lxm-wide{grid-template-columns:repeat(4,minmax(0,1fr))}',
@@ -70,11 +115,14 @@
     'body.lxm .head__action,body.lxm .navigation-bar__item{position:relative}',
     'body.lxm .head__action:before{content:"";position:absolute;left:50%;top:50%;width:48px;height:48px;-webkit-transform:translate(-50%,-50%);transform:translate(-50%,-50%)}',
     'body.lxm .navigation-bar__item{min-height:48px}',
+    // «Где смотреть»'s chips (online_mod's own, 28px high): 40px, what the 6px between their rows lets them have
+    'body.lxm .online-mod-variants__src,body.lxm .online-mod-variants__util{position:relative}',
+    'body.lxm .online-mod-variants__src:before,body.lxm .online-mod-variants__util:before{content:"";position:absolute;left:0;right:0;top:50%;height:40px;-webkit-transform:translateY(-50%);transform:translateY(-50%)}',
     // the head repeats the bar (the owner's call, 2026-12-15): search and settings go from the head while the bar has them;
     // the account icon too (CUB and Google Drive sign-in are in Settings → Синхронизация)
     'body.lxm.lxm-bar .head__actions>.open--search,body.lxm.lxm-bar .head__actions>.open--settings,body.lxm .head__actions>.open--profile,body.lxm .head__actions>.full--screen{display:none!important}', // full screen: a phone app is full screen already
-    // Android has its own Back: the bar's Назад gives its place to Закладки (only once that tab is in)
-    'body.lxm.lxm-book .navigation-bar__item[data-action="back"]{display:none!important}'
+    // Android has its own Back: the bar's Назад gives its place to История (only once that tab is in)
+    'body.lxm.lxm-noback .navigation-bar__item[data-action="back"]{display:none!important}'
   ].join('\n');
 
   var ICON_SHOTS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="6" y="3" width="13" height="18" rx="2.5"/><path d="M3 6v12"/><path d="M11 9.5v5l4-2.5z" fill="currentColor"/></svg>';
@@ -167,18 +215,139 @@
     Array.prototype.unshift.apply(options, items);
   }
 
-  // ---- Lampa's bottom bar: Shots after Главная; on Android Закладки in place of Назад ----
-  var ICON_BOOK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6 3h12v18l-6-4-6 4z"/></svg>';
+  // ---- История: what was watched, by day (the owner's call, 2026-12-15: as LampaX's History) ----
+  // Lampa's own screen, rows and cards (Maker: Main, Line, Card, Register), so its card menu on a long press and other
+  // plugins' card hooks work as anywhere; ours are the grouping, the line under a poster and the mark's bar on it.
+  // The day comes from Lampa's timeline marks (updated, with the card and episode they belong to); a play that leaves
+  // no such mark (a source that writes by hash only) is dated by our own log, kept from Favorite's add to history.
+  var LOG = 'lx_history_log';
+  function keyOf(card) {
+    var l = Lampa.Timeline.link && Lampa.Timeline.link(card, 1, 1); // a series' key needs any episode
+    return l ? l.card : '';
+  }
+  function logPlay(e) {
+    if (!e || e.where !== 'history' || !e.card) return;
+    var key = keyOf(e.card);
+    if (!key) return;
+    var log = Lampa.Storage.get(LOG, '{}') || {};
+    log[key] = Date.now();
+    var keys = Object.keys(log);
+    if (keys.length > 300) keys.sort(function (a, b) { return log[a] - log[b]; }).slice(0, keys.length - 300).forEach(function (k) { delete log[k]; });
+    Lampa.Storage.set(LOG, log);
+  }
+  function dayName(day) {
+    if (!day) return ru() ? 'Ранее' : 'Earlier';
+    var today = dayOf(Date.now());
+    var cap = Lampa.Utils.capitalizeFirstLetter;
+    if (day >= today) return cap(Lampa.Lang.translate('watch_history_today'));
+    if (dayOf(day + 36 * 3600000) >= today) return cap(Lampa.Lang.translate('watch_history_yesterday')); // 36h: a day of 23 or 25 hours
+    var d = new Date(day);
+    return d.toLocaleDateString(Lampa.Storage.get('language', 'ru'), d.getFullYear() === new Date().getFullYear()
+      ? { day: 'numeric', month: 'long' } : { day: 'numeric', month: 'long', year: 'numeric' });
+  }
+  // "S2 E3, E4 · осталось 32 м.", "S5 E14 · досмотрен", "осталось 1 ч. 3 м."; nothing for a play with no mark
+  function played(it) {
+    var m = it.marks[0];
+    if (!m) return null;
+    var box = $('<div class="lxm-played"></div>');
+    var eps = episodesOf(it.marks);
+    var left = m.road.duration - m.road.time;
+    if (eps) box.append(document.createTextNode(eps + ' · '));
+    if (m.road.percent >= 90) box.append($('<b></b>').text(Lampa.Lang.translate('watch_history_done_one')));
+    else if (m.road.duration && left > 0) box.append(document.createTextNode(Lampa.Lang.translate('title_left').toLowerCase() + ' ' + Lampa.Utils.secondsToTimeHuman(left)));
+    else box.append(document.createTextNode(Math.round(m.road.percent) + '%'));
+    return box;
+  }
+  function historyLines() {
+    var Maker = Lampa.Maker;
+    var all = Lampa.Favorite.all();
+    // Lampa's bookmark lists, one tap away: the tiles its «Избранное» screen starts with; the three everyone has always
+    var lists = ['book', 'like', 'wath', 'look', 'viewed', 'scheduled', 'continued', 'thrown'].filter(function (a, i) {
+      return i < 3 || (all[a] || []).length;
+    });
+    var lines = [{
+      results: lists.map(function (a) {
+        return {
+          title: Lampa.Lang.translate('title_' + a),
+          count: (all[a] || []).length,
+          params: {
+            module: Maker.module('Register').only('Line', 'Callback'),
+            createInstance: function (item) { return new (Maker.get('Register'))(item); },
+            emit: { onEnter: function () { Lampa.Router.call('favorite', { type: a }); } }
+          }
+        };
+      }),
+      params: { module: Maker.module('Line').toggle(Maker.module('Line').MASK.base, 'More', 'Event'), items: { view: 20 } }
+    }];
+    var cards = (Lampa.Favorite.get({ type: 'history' }) || []).filter(function (c) { return c && c.id; });
+    var roads = Lampa.Storage.get(Lampa.Timeline.filename(), '{}') || {};
+    historyDays(cards.map(keyOf), roads, Lampa.Storage.get(LOG, '{}') || {}).forEach(function (day) {
+      lines.push({
+        title: dayName(day.day),
+        results: day.items.map(function (it) {
+          var card = Lampa.Arrays.clone(cards[it.index]);
+          card.params = {
+            emit: {
+              onEnter: function () { Lampa.Router.call('full', card); },
+              onFocus: function () { Lampa.Background.change(Lampa.Utils.cardImgBackground(card)); },
+              onCreate: function () {
+                var line = played(it);
+                if (!line) return;
+                var html = $(this.html);
+                html.append(line);
+                if (it.marks[0].road.percent < 90) html.find('.card__view').append(Lampa.Timeline.render(Lampa.Timeline.view(it.marks[0].hash)));
+              }
+            }
+          };
+          return card;
+        }),
+        params: { module: Maker.module('Line').toggle(Maker.module('Line').MASK.base, 'More'), items: { view: day.items.length } }
+      });
+    });
+    return lines;
+  }
+  function historyScreen(object) {
+    var comp = Lampa.Utils.createInstance(Lampa.Maker.get('Main'), object);
+    comp.use({
+      onCreate: function () {
+        var lines = historyLines();
+        this.build(lines);
+        $(this.render()).addClass('lxm-history');
+        if (lines.length < 2) $(this.render()).find('.scroll__body').first().append($('<div class="lxm-empty"></div>').text(Lampa.Lang.translate('empty_watch_history_title')));
+      }
+    });
+    return comp;
+  }
+  function openHistory() {
+    var to = { url: '', component: 'lxm_history', title: Lampa.Lang.translate('menu_history'), page: 1 };
+    var now = Lampa.Activity.active();
+    if (now && now.component === 'lxm_history') Lampa.Activity.replace(to); // a second tap: the list again, as it is now
+    else Lampa.Activity.push(to);
+  }
+
+  // ---- Lampa's bottom bar: Shots after Главная; on Android История in place of Назад ----
+  var ICON_HISTORY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1"/><path d="M3 4v4h4"/><path d="M12 7.5V12l3 2"/></svg>';
   function tab(action, icon, label, onTap) {
     return $('<div class="navigation-bar__item" data-action="' + action + '"><div class="navigation-bar__icon">' + icon
       + '</div><div class="navigation-bar__label"></div></div>').find('.navigation-bar__label').text(label).end().on('click', onTap);
   }
   function bar() {
     var body = $('.navigation-bar__body');
-    if (!body.length || body.find('[data-action="lxm_shots"]').length) return;
+    if (!body.length) return;
     var actions = body.find('.navigation-bar__item').map(function () { return $(this).attr('data-action') || ''; }).get();
     var hidden = !$('.navigation-bar').is(':visible');
-    if (foreignBar(actions, hidden) || (window.lampa_settings && window.lampa_settings.iptv)) return; // not ours to change
+    var ours = body.find('[data-action^="lxm_"]');
+    if (foreignBar(actions, hidden) || (window.lampa_settings && window.lampa_settings.iptv)) {
+      // not ours to change, also when the other plugin came after ours went in (navigation_bar.js waits for the menu)
+      ours.remove();
+      document.body.classList.remove('lxm-bar', 'lxm-noback');
+      return;
+    }
+    if (ours.length) return;
+    if (!body[0].lxm) {
+      body[0].lxm = true;
+      new MutationObserver(bar).observe(body[0], { childList: true }); // the bar's own items only
+    }
     // The Shots item asks «Смотреть ленту» or tags; the tab goes straight to the feed (Netflix's Clips)
     var shots = tab('lxm_shots', ICON_SHOTS, 'Shots', function () {
       var it = $('.menu .menu__item[data-action="shots"]').first();
@@ -199,14 +368,12 @@
     else body.append(shots);
     // Lampa's own bar, with its search and settings: the head need not repeat them
     if (body.find('[data-action="search"]').length && body.find('[data-action="settings"]').length) document.body.classList.add('lxm-bar');
-    if (document.body.classList.contains('platform--android')) {
-      var book = tab('lxm_book', ICON_BOOK, Lampa.Lang.translate('menu_bookmark'), function () {
-        fire($('.menu .menu__item[data-action="favorite"]')[0]);
-      });
+    if (document.body.classList.contains('platform--android') && Lampa.Maker && Lampa.Router && Lampa.Timeline.filename) { // История is built of Lampa 3's parts
+      var history = tab('lxm_history', ICON_HISTORY, Lampa.Lang.translate('menu_history'), openHistory);
       var search = body.find('[data-action="search"]');
-      if (search.length) book.insertAfter(search);
-      else body.append(book);
-      document.body.classList.add('lxm-book');
+      if (search.length) history.insertAfter(search);
+      else body.append(history);
+      document.body.classList.add('lxm-noback');
     }
   }
 
@@ -237,10 +404,13 @@
         rows();
       }
     });
+    Lampa.Component.add('lxm_history', historyScreen);
+    Lampa.Favorite.listener.follow('add', logPlay); // a title's first play
+    Lampa.Favorite.listener.follow('added', logPlay); // and each later one
     Lampa.SettingsApi.addParam({
       component: 'interface',
       param: { name: KEY, type: 'trigger', default: true },
-      field: { name: 'Мобильный интерфейс', description: 'На телефоне: ряды сеткой с «Ещё», «Начать просмотр» вместо «Смотреть онлайн/торрент», Shots и Закладки в нижней панели, без повторов в шапке' },
+      field: { name: 'Мобильный интерфейс', description: 'На телефоне: ряды сеткой с «Ещё», «Начать просмотр» вместо «Смотреть онлайн/торрент», Shots и История (по дням, с закладками) в нижней панели, без повторов в шапке' },
       onChange: function () { try { location.reload(); } catch (e) {} }
     });
     apply();
