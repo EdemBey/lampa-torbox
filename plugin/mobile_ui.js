@@ -382,10 +382,20 @@
     }
   }
 
+  // A phone starts without Lampa's glass style (the owner's call, 2026-12-15: its blur redraws with snow on every frame,
+  // about -39% GPU measured): once, so Settings → Interface can turn it back on
+  function glassOffOnce() {
+    if (Lampa.Storage.get('lxm_glass_off', false)) return;
+    Lampa.Storage.set('lxm_glass_off', true);
+    Lampa.Storage.set('glass_style', false);
+    document.body.classList.remove('glass--style', 'glass--style-opacity--easy', 'glass--style-opacity--medium', 'glass--style-opacity--blacked');
+  }
+
   function apply() {
     var on = enabled();
     document.body.classList.toggle('lxm', on);
     if (!on) return;
+    glassOffOnce();
     bar();
     rows();
     film();
