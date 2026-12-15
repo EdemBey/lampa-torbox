@@ -3,7 +3,7 @@
 // показывать аниме и мультфильмы в Фильмах и Сериалах» drops TMDB's Animation (16) there. Lampa builds those rows itself
 // (sources.tmdb.category): every TMDB request goes through Lampa.TMDB.api, so the request is changed there, only for
 // the Movies, Series or Shows category.
-// shortcut: a row's «Ещё» (category_full) lists it unchanged, as LampaX's More does; a CUB source is not changed.
+// shortcut: a Movies/Series row's «Ещё» (category_full) lists it unchanged, as LampaX's More does; a CUB source is not changed.
 (function () {
   'use strict';
 
@@ -44,7 +44,10 @@
 
   // The screen shown: Lampa's Movies / Series category (no genre), or ours
   function kindOf(act) {
-    if (!act || act.component !== 'category' || act.source && act.source !== 'tmdb') return '';
+    if (!act || act.source && act.source !== 'tmdb') return '';
+    // a Shows row's «Ещё»: Lampa asks discover/trending/tv/week there, which TMDB answers with nothing
+    if (act.component === 'category_full' && act.genres === SHOWS) return 'shows';
+    if (act.component !== 'category') return '';
     if (act.lx_shows) return 'shows';
     if (act.genres || act.keywords) return '';
     return act.url === 'tv' ? 'tv' : act.url === 'movie' ? 'movie' : '';
