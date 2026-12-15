@@ -124,7 +124,10 @@
     // the account icon too (CUB and Google Drive sign-in are in Settings → Синхронизация)
     'body.lxm.lxm-bar .head__actions>.open--search,body.lxm.lxm-bar .head__actions>.open--settings,body.lxm .head__actions>.open--profile,body.lxm .head__actions>.full--screen{display:none!important}', // full screen: a phone app is full screen already
     // Android has its own Back: the bar's Назад gives its place to История (only once that tab is in)
-    'body.lxm.lxm-noback .navigation-bar__item[data-action="back"]{display:none!important}'
+    'body.lxm.lxm-noback .navigation-bar__item[data-action="back"]{display:none!important}',
+    // Lampa parks its closed bottom sheets (settings, select) just under the screen with the glass blur still on, and the
+    // blur is redone on every frame drawn; no blur until the sheet opens (animate-down: its closing slide keeps it)
+    'body.lxm:not(.settings--open) .settings:not(.animate-down) .settings__content,body.lxm:not(.selectbox--open) .selectbox:not(.animate-down) .selectbox__content{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}'
   ].join('\n');
 
   var ICON_SHOTS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="6" y="3" width="13" height="18" rx="2.5"/><path d="M3 6v12"/><path d="M11 9.5v5l4-2.5z" fill="currentColor"/></svg>';
