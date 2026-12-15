@@ -915,9 +915,11 @@ try {
       const isTorBox = isTorBoxApiFlag !== false; // default true (only TorBox gets the API key)
       if (isTorBox) requireApiKey();
 
-      // TorBox API: own server, then Android native, then the CORS proxy. Everything else: the proxy.
+      // TorBox API: own server, then Android native, then the CORS proxy (api.torbox.app answers CORS for torbox.app
+      // only, so a browser needs one). A public parser: Android native, else straight (they send CORS), the proxy only
+      // if that fails.
       const helper = isTorBox && url.startsWith(TB_MAIN + '/') ? helperServer() : '';
-      let mode = helper ? 'helper' : isTorBox && canUseNative() ? 'native' : 'proxy';
+      let mode = helper ? 'helper' : canUseNative() ? 'native' : isTorBox ? 'proxy' : 'direct';
       // An empty field turns the proxy off for TorBox only; public parsers carry no key and still need one in a browser.
       const proxyBase = isTorBox ? Config.proxyUrl : Config.proxyUrl || DEFAULT_PROXY_URL;
       if (mode === 'proxy') requireProxy(proxyBase);
@@ -945,6 +947,16 @@ try {
           if (status === 404 && text === 'not found') mode = canUseNative() ? 'native' : 'proxy';
           // Native would follow the permanent-link redirect and download the video.
           if (mode === 'native') url = url.replace('&redirect=true', '');
+        }
+        if (mode === 'direct') {
+          try {
+            const res = await fetch(url, { ...fetchOptions, headers, signal: controller.signal });
+            status = res.status;
+            text = await res.text();
+          } catch (e) {
+            if (controller.signal.aborted || !proxyBase) throw e;
+            mode = 'proxy'; // no CORS from this parser
+          }
         }
         if (mode === 'native') {
           ({ status, text } = await nativeRequest(url, fetchOptions, authFor('native'), controller.signal, timeoutMs));
