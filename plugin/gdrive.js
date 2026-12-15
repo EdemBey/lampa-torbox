@@ -548,6 +548,20 @@
       if (e.reason === 'update' && (e.target === 'timeline' || e.target === 'favorite')) later();
     });
     setTimeout(function () { sync(); }, 3000);
+    // LampaX c9bbbcb: also when the player comes back (Lampa's own player, or the app shown again after an external one)
+    // and when Home is shown again: what the other devices played meanwhile. At most once a minute; sync() runs one at a
+    // time and runs a request made meanwhile once after
+    var lastAuto = 0;
+    var again = function () {
+      if (!auth() || Date.now() - lastAuto < 60000) return;
+      lastAuto = Date.now();
+      sync();
+    };
+    try { Lampa.Player.listener.follow('destroy', again); } catch (e) {}
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) again(); });
+    Lampa.Listener.follow('activity', function (e) {
+      if (e.type === 'start' && e.component === 'main' && e.object && e.object.activity) again();
+    });
   }
 
   if (window.appready) start();

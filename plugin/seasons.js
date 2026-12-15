@@ -19,7 +19,7 @@
         cacheTime: 24 * 60 * 60 * 1000,                   // Час зберігання кешу (24 години)
         cacheMax: 500,                                    // Скільки записів кешу тримати (найсвіжіші)
         enabled: true,                                    // Активувати/деактивувати плагін
-        language: 'uk'                                    // Мова для запитів до TMDB
+        language: ''                                      // unused: the interface's own, lang() (LampaX 525b793)
     };
 
     // === СТИЛІ ДЛЯ МІТОК СЕЗОНУ ===
@@ -154,14 +154,20 @@
      * @param {number} tmdbId - ID серіалу в базі TMDB
      * @returns {Promise} - проміс з даними серіалу
      */
-    function fetchSeriesData(tmdbId) {
+    // TMDB in Lampa's own language, and one cache entry per language (LampaX 525b793: a record kept in one language
+    // showed over another's after the language changed)
+    function lang() {
+        return Lampa.Storage.get('tmdb_lang', '') || Lampa.Storage.get('language', 'ru') || 'ru';
+    }
+    function fetchSeriesData(id) {
+        var tmdbId = id + '@' + lang();
         // Перевірка кешу: якщо дані є і не прострочені - використовуємо їх
         var hit = cache[tmdbId];
         if (hit && (Date.now() - hit.t < CONFIG.cacheTime)) return Promise.resolve(seasonOf(hit));
         if (inflight[tmdbId]) return inflight[tmdbId];
 
         // Формування URL для запиту до TMDB API
-        var url = Lampa.TMDB.api('tv/' + tmdbId + '?api_key=' + Lampa.TMDB.key() + '&language=' + CONFIG.language);
+        var url = Lampa.TMDB.api('tv/' + id + '?api_key=' + Lampa.TMDB.key() + '&language=' + lang());
 
         inflight[tmdbId] = new Promise(function(resolve, reject) {
             queue.push(function() {

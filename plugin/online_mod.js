@@ -2410,12 +2410,28 @@
       }
     }
 
+    // @module playlist-around
+    // LampaX OnlineList.playlist (7ea2bd3): max episodes of the season around the pressed one (as many before as after where
+    // the season allows; 0: all), the pressed one always in
+    function playlistAround(playlist, first, max) {
+      if (!playlist || !playlist.length || !(max > 0) || playlist.length <= max) return playlist;
+      var at = playlist.indexOf(first);
+      if (at < 0) playlist.forEach(function (item, i) {
+        if (at < 0 && item && first && item.url === first.url && item.title === first.title) at = i;
+      });
+      if (at < 0) return playlist.slice(0, max);
+      var from = Math.max(0, Math.min(at - Math.floor((max - 1) / 2), playlist.length - max));
+      return playlist.slice(from, from + max);
+    }
+    // @end playlist-around
+
     function playWithoutPreroll(first, playlist, asked) {
       if (!first) return;
       // an episode whose place in Lampa's numbering is not proven is settled (or asked once) before the player takes its timeline
       if (!asked) return watch.ask(first, playlist, function () {
         playWithoutPreroll(first, playlist, true);
       });
+      playlist = playlistAround(playlist, first, +Lampa.Storage.get('online_mod_playlist_max', '25') || 0); // Settings → Размер плейлиста
 
       if (isExternalAndroidPlayer()) {
         var list = playlist && playlist.length ? playlist : [first];
@@ -21618,9 +21634,12 @@
         online_mod_by_episodes: { ru: 'Выбор плеера', en: 'Choose player' },
         online_mod_all_sources: { ru: 'Все источники', en: 'All sources' },
         online_mod_resume: { ru: 'Продолжить', en: 'Continue' },
+        online_mod_playlist_size: { ru: 'Размер плейлиста', en: 'Playlist size' },
+        online_mod_playlist_size_descr: { ru: 'Сколько серий вокруг выбранной уходит в плеер', en: 'How many episodes around the chosen one go to the player' },
+        online_mod_playlist_all: { ru: 'Без ограничений', en: 'Unlimited' },
         online_mod_start: { ru: 'Начать просмотр', en: 'Start watching' },
-        online_mod_season_short: { ru: 'С', en: 'S' },
-        online_mod_episode_short: { ru: 'Е', en: 'E' },
+        online_mod_season_short: { ru: 'S', en: 'S' }, // LampaX 4f42d13 (the owner's call, 2026-12-09): «С» and «Е» read badly
+        online_mod_episode_short: { ru: 'E', en: 'E' },
         online_mod_variants_choose: { ru: 'несколько совпадений — выберите', en: 'several matches: pick one' },
         online_mod_variants_voices: { ru: 'озвучек:', en: 'voices:' },
         online_mod_variants_more: { ru: 'Ещё {n}', en: '{n} more' },
@@ -22467,7 +22486,9 @@
         });
         if ((status === 'ok' || status === 'none') && !unsure) {
           episodeVariants.cache[key] = entry;
-          try {
+          // only a found list goes to disk (LampaX 3eee79f): an empty answer may be a refusal, and kept it read as «this
+          // episode has no source» for good; for the session it stays
+          if (status === 'ok') try {
             episodeVariants.save(key, entry);
           } catch (e) {}
         // the list to pick from is kept for the session only (not stored): reopening does not search again; a cut one is not kept
@@ -24313,6 +24334,14 @@
       });
 
       {
+        // LampaX Settings → Playlist size (7ea2bd3): episodes around the pressed one, 25 by default
+        var sizes = { '0': Lampa.Lang.translate('online_mod_playlist_all') };
+        [1, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100].forEach(function (n) { sizes[n] = n + ''; });
+        Lampa.SettingsApi.addParam({
+          component: 'online_mod',
+          param: { name: 'online_mod_playlist_max', type: 'select', values: sizes, "default": '25' },
+          field: { name: Lampa.Lang.translate('online_mod_playlist_size'), description: Lampa.Lang.translate('online_mod_playlist_size_descr') }
+        });
         Lampa.SettingsApi.addParam({
           component: 'online_mod',
           param: {
