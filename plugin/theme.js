@@ -407,33 +407,33 @@
     try { location.reload(); } catch (e) {}
   }
 
+  // LampaX keeps these under Settings → Interface (Background color, Snow, Garland): here too, under its own title,
+  // not a section of their own
+  var themeSettingsAdded = false;
   function addSetting() {
-    if (!window.Lampa || !Lampa.SettingsApi || Lampa.SettingsApi.getComponent('lampa_theme')) return;
-    Lampa.SettingsApi.addComponent({
-      component: 'lampa_theme',
-      name: 'Тема оформления',
-      icon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M12 3a9 9 0 0 0 0 18c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.3-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.4c2 0 3.6-1.6 3.6-3.6C21 6.6 17 3 12 3zM6.5 12a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3-4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3 4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"/></svg>'
-    });
+    if (!window.Lampa || !Lampa.SettingsApi || themeSettingsAdded) return;
+    themeSettingsAdded = true;
+    Lampa.SettingsApi.addParam({ component: 'interface', param: { name: 'lampa_theme_title', type: 'title' }, field: { name: 'Тема оформления' } });
     Lampa.SettingsApi.addParam({
-      component: 'lampa_theme',
+      component: 'interface',
       param: { name: KEY, type: 'trigger', default: true },
       field: { name: 'Включить тему', description: 'Редизайн интерфейса, быстрая смена фона, полноэкранное описание' },
       onChange: apply
     });
     Lampa.SettingsApi.addParam({
-      component: 'lampa_theme',
+      component: 'interface',
       param: { name: 'lampa_theme_preset', type: 'select', default: 'full', values: { ultra: 'Ультра', full: 'Фулл', medium: 'Медиум', light: 'Лайт' } },
       field: { name: 'Пресет оформления', description: 'Ультра — всё на максимум. Фулл — всё включено. Медиум — без афиши, снег есть. Лайт — без эффектов, снег без оседания' },
       onChange: applyPreset
     });
     Lampa.SettingsApi.addParam({
-      component: 'lampa_theme',
+      component: 'interface',
       param: { name: 'lampa_theme_poster', type: 'trigger', default: true },
       field: { name: 'Постер на карточке', description: 'Маленький постер рядом с названием' },
       onChange: apply
     });
     Lampa.SettingsApi.addParam({
-      component: 'lampa_theme',
+      component: 'interface',
       param: { name: 'lampa_theme_billboard', type: 'trigger', default: true },
       field: { name: 'Афиша на главной', description: 'Описание и рейтинги выбранной карточки над рядами' },
       onChange: apply
@@ -443,14 +443,14 @@
     try { ru = Lampa.Storage.get('language', 'ru') === 'ru'; } catch (e) {}
     GROUNDS.forEach(function (g) { gv[g.key] = ru ? g.ru : g.en; });
     Lampa.SettingsApi.addParam({
-      component: 'lampa_theme',
+      component: 'interface',
       param: { name: 'lampa_theme_ground', type: 'select', default: 'graphite', values: gv },
       field: { name: ru ? 'Цвет фона' : 'Background color', description: ru ? 'Тёмный градиент там, где нет картинки фильма.' : 'The dark gradient where there is no film picture.' },
       onChange: apply
     });
     // Качество: «Оптимизированное» — то, что было (быстро на ТВ), «Максимум» — без оптимизаций
     function reload() { try { location.reload(); } catch (e) {} }
-    Lampa.SettingsApi.addParam({ component: 'lampa_theme', param: { name: 'lampa_theme_q_title', type: 'title' }, field: { name: 'Качество' } });
+    Lampa.SettingsApi.addParam({ component: 'interface', param: { name: 'lampa_theme_q_title', type: 'title' }, field: { name: 'Качество' } });
     [
       // BAKE_KEY был переключателем «Оптимизация отрисовки»: 'true'/'false' совпадают со старыми значениями
       [BAKE_KEY, 'true', { 'true': 'Оптимизированное', 'false': 'Максимум' }, 'Качество фона', 'Максимум: яркость и затемнение считаются вживую, картинка в оригинальном разрешении', apply],
@@ -458,11 +458,11 @@
       ['snowfx_quality', 'auto', { auto: 'Авто', max: 'Максимум' }, 'Качество снега', 'Максимум: 60 кадров, полное разрешение и густой снег даже на ТВ', reload],
       ['garlandfx_quality', '0', { 0: 'Авто', 1: 'Низкое', 2: 'Среднее', 3: 'Высокое' }, 'Качество гирлянды', 'Сила свечения лампочек', null]
     ].forEach(function (q) {
-      Lampa.SettingsApi.addParam({ component: 'lampa_theme', param: { name: q[0], type: 'select', default: q[1], values: q[2] }, field: { name: q[3], description: q[4] }, onChange: q[5] || undefined });
+      Lampa.SettingsApi.addParam({ component: 'interface', param: { name: q[0], type: 'select', default: q[1], values: q[2] }, field: { name: q[3], description: q[4] }, onChange: q[5] || undefined });
     });
     // Снег и гирлянда живут в своих плагинах, здесь только их ключи: если плагина нет, запись в storage
     // ничего не ломает, ошибки не будет
-    Lampa.SettingsApi.addParam({ component: 'lampa_theme', param: { name: 'lampa_theme_extra_title', type: 'title' }, field: { name: 'Снег и гирлянда' } });
+    Lampa.SettingsApi.addParam({ component: 'interface', param: { name: 'lampa_theme_extra_title', type: 'title' }, field: { name: 'Снег и гирлянда' } });
     [
       ['snowfx_enabled', 'Снег', 'Идёт на главной и в карточке, стряхивается на телефоне'],
       ['snowfx_settle', 'Снег оседает', 'Снежинки копятся на шапке карточек: на слабом ТВ лучше выключить'],
@@ -470,16 +470,16 @@
     ].forEach(function (item) {
       try {
         Lampa.SettingsApi.addParam({
-          component: 'lampa_theme',
+          component: 'interface',
           param: { name: item[0], type: 'trigger', default: true },
           field: { name: item[1], description: item[2] },
           onChange: function () { try { location.reload(); } catch (e) {} }
         });
       } catch (e) {}
     });
-    Lampa.SettingsApi.addParam({ component: 'lampa_theme', param: { name: 'lampa_theme_fx_title', type: 'title' }, field: { name: 'Эффекты оформления' } });
+    Lampa.SettingsApi.addParam({ component: 'interface', param: { name: 'lampa_theme_fx_title', type: 'title' }, field: { name: 'Эффекты оформления' } });
     FX.forEach(function (g) {
-      Lampa.SettingsApi.addParam({ component: 'lampa_theme', param: { name: FX_PREFIX + g.id, type: 'trigger', default: true }, field: { name: g.name, description: g.descr }, onChange: apply });
+      Lampa.SettingsApi.addParam({ component: 'interface', param: { name: FX_PREFIX + g.id, type: 'trigger', default: true }, field: { name: g.name, description: g.descr }, onChange: apply });
     });
   }
 

@@ -1,0 +1,111 @@
+import assert from 'node:assert';
+import { read, slice } from './_slice.mjs';
+
+const core = new Function(slice(read('gdrive.js'), 'gdrive-core') + '\nreturn core;')();
+
+const card = (id, type) => [id, type, 'T' + id, '', '', 0, ''];
+const store = (points, history, marks) => ({ points, history, book: [], marks });
+
+// LampaX's DriveRowsTest, case for case: a change on one side wins; on both, the newer one (a point's time, a
+// title's day; a mark: this device's); a removal is a change too, so what one device took out does not come back.
+{
+  const base = store({ a: [10, 100, 10, 1000, 'tv_1', 1, 1], b: [5, 100, 5, 1000, 'tv_1', 1, 2] },
+    [[1000, card(1, 'tv')], [900, card(2, 'movie')]], { movie_2: 'viewed' });
+  const local = store({ a: [50, 100, 50, 3000, 'tv_1', 1, 1], b: [5, 100, 5, 1000, 'tv_1', 1, 2] },
+    [[1000, card(1, 'tv')]], { movie_2: 'viewed' });
+  const remote = store({ a: [30, 100, 30, 2000, 'tv_1', 1, 1], c: [7, 100, 7, 2500, 'tv_3', 1, 1] },
+    [[2500, card(3, 'tv')], [1000, card(1, 'tv')], [900, card(2, 'movie')]], { movie_2: 'viewed', tv_3: 'thrown' });
+  const got = core.merge(base, local, JSON.stringify(remote));
+  assert.strictEqual(got.points.a[0], 50);
+  assert(!('b' in got.points));
+  assert.strictEqual(got.points.c[0], 7);
+  assert.deepStrictEqual(got.history.map((e) => e[1][0]), [3, 1]);
+  assert.deepStrictEqual(got.marks, { movie_2: 'viewed', tv_3: 'thrown' });
+
+  const first = core.merge('', local, remote);
+  assert.strictEqual(Object.keys(first.points).length, 3);
+  assert.strictEqual(first.points.a[0], 50);
+  assert.strictEqual(first.history.length, 3);
+  assert.strictEqual(core.merge('', local, '').points.a[0], 50);
+  assert.strictEqual(core.merge('', local, '<html>').history.length, 1);
+  const both = core.merge('', { like: [[5, card(7, 'tv')]], wath: [[6, card(8, 'movie')]] }, { like: [[9, card(9, 'tv')]] });
+  assert(both.like.length === 2 && both.wath.length === 1 && both.book.length === 0);
+}
+
+// LampaX's last choices pass through untouched by a browser and merge by their time (index 5)
+{
+  const k = [0, 0, 'online:Kodik', -1, 'AniLibria', 1000], t = [1, 3, 'online:Alloha', -1, 'HDrezka', 2000];
+  const newer = [1, 4, 'online:Kodik', -1, 'AniLibria', 3000];
+  const got = core.merge('', { last: { movie_1: k, tv_2: t } }, { last: { tv_2: newer } });
+  assert.deepStrictEqual(got.last, { tv_2: newer, movie_1: k });
+}
+
+// Lampa's storage to the file and back
+{
+  const movie = { id: 603, title: 'Матрица', original_title: 'The Matrix', release_date: '1999-03-30', poster_path: '/m.jpg', backdrop_path: '/b.jpg', vote_average: 8.2 };
+  const show = { id: 1399, name: 'Игра престолов', original_name: 'Game of Thrones', first_air_date: '2011-04-17', poster_path: '/g.jpg', vote_average: 8.4 };
+  const yani = { id: 77, name: 'Аниме', original_name: 'Anime', source: 'yani' };
+  const fav = { card: [movie, show, yani], history: [1399, 77, 603], book: [603], like: [], wath: [], look: [1399], viewed: [603], scheduled: [], continued: [], thrown: [] };
+  const viewed = {
+    111: { time: 600.4, duration: 3000, percent: 20, updated: 5000, card: 'tv_1399', season: 1, episode: 2 },
+    222: { time: 10, duration: 100, percent: 10, updated: 0 },
+    'x': { time: 1 },
+    333: 45 // Lampa's oldest kind: a bare percent
+  };
+  const local = core.fromLampa(viewed, fav, {}, [], 10000);
+  assert.deepStrictEqual(local.points['111'], [600, 3000, 20, 5000, 'tv_1399', 1, 2]);
+  assert.deepStrictEqual(local.points['222'], [10, 100, 10, 0, '', 0, 0]);
+  assert.deepStrictEqual(Object.keys(local.points).sort(), ['111', '222']);
+  // newest first, YummyAnime's title left out (not TMDB's), times kept in the list's order
+  assert.deepStrictEqual(local.history.map((e) => e[1].slice(0, 2)), [[1399, 'tv'], [603, 'movie']]);
+  assert(local.history[0][0] > local.history[1][0]);
+  assert.deepStrictEqual(local.history[1][1], [603, 'movie', 'Матрица', '1999', '/m.jpg', 82, '/b.jpg']);
+  assert.deepStrictEqual(local.marks, { movie_603: 'viewed' }); // look is Lampa's own
+
+  // Unchanged since the last sync: the same times, so nothing looks changed
+  const merged = core.merge({}, local, '');
+  const again = core.fromLampa(viewed, fav, merged, [], 99999);
+  assert.strictEqual(core.canon(core.merge(merged, again, merged)), core.canon(merged));
+  // Moved up (watched again): stamped newer than the rest
+  const up = Object.assign({}, fav, { history: [603, 1399, 77] });
+  const moved = core.fromLampa(viewed, up, merged, [], 20000);
+  assert.deepStrictEqual(moved.history.map((e) => e[1][0]), [603, 1399]);
+  assert(moved.history[0][0] > moved.history[1][0]);
+
+  // A point that lost its card in Lampa keeps the one the file had
+  const bare = core.fromLampa({ 111: { time: 600, duration: 3000, percent: 20, updated: 5000 } }, null, merged, [], 1);
+  assert.deepStrictEqual(bare.points['111'], [600, 3000, 20, 5000, 'tv_1399', 1, 2]);
+  // CUB keeps the bookmarks: the file's stay as they were
+  assert.deepStrictEqual(bare.history, merged.history);
+  assert.deepStrictEqual(bare.marks, merged.marks);
+
+  // Back into Lampa: another device's title, point and mark arrive; one it took out leaves; YummyAnime's stays
+  const file = JSON.parse(JSON.stringify(merged));
+  file.history = [[30000, [1, 'tv', 'Новый', '2024', '/n.jpg', 70, '']], file.history[0]]; // 603 taken out there
+  file.points['444'] = [5, 50, 10, 25000, 'tv_1', 1, 1];
+  file.points['111'] = [900, 3000, 30, 26000, 'tv_1399', 1, 2];
+  file.marks = { tv_1: 'thrown', movie_999: 'scheduled' }; // 603 unmarked there; 999: no card known here
+  const lv = JSON.parse(JSON.stringify(viewed));
+  lv['111'].updated = 27000; // played on here while Drive answered: kept for the next sync
+  const lf = JSON.parse(JSON.stringify(fav));
+  const got = core.toLampa(file, lv, lf);
+  assert(got.changed.viewed && got.changed.fav);
+  assert.strictEqual(lv['111'].time, 600.4);
+  assert.deepStrictEqual(lv['444'], { time: 5, duration: 50, percent: 10, profile: 0, updated: 25000, card: 'tv_1', season: 1, episode: 1 });
+  assert.deepStrictEqual(lf.history, [1, 1399, 77]);
+  assert.deepStrictEqual(lf.viewed, []);
+  assert.deepStrictEqual(lf.thrown, [1]);
+  assert.deepStrictEqual(lf.look, [1399]);
+  assert.deepStrictEqual(got.hidden, ['movie_999']);
+  const added = lf.card.find((c) => c.id === 1);
+  assert.deepStrictEqual(core.array(added), [1, 'tv', 'Новый', '2024', '/n.jpg', 70, '']);
+  assert(lf.card.find((c) => c.id === 603)); // still in Bookmarks
+  // The hidden mark goes back up as the file had it, not as removed
+  const next = core.fromLampa(lv, lf, file, got.hidden, 40000);
+  assert.strictEqual(next.marks.movie_999, 'scheduled');
+  assert.strictEqual(core.merge(file, next, file).marks.movie_999, 'scheduled');
+  // Applying the same file twice changes nothing
+  assert.deepStrictEqual(core.toLampa(file, lv, lf).changed, { viewed: false, fav: false });
+}
+
+console.log('gdrive: ok');

@@ -1,0 +1,559 @@
+// Watch sync through the user's own Google Drive: the same lampax.json LampaX (the TV app) keeps, so a browser, the
+// Lampa app and LampaX share resume points, history, bookmarks and marks. Google's sign-in for TVs (a code entered on
+// a phone, scope drive.file) straight from the page: Google's OAuth answers any origin (CORS). The client is LampaX's
+// own ("TVs and Limited Input devices"): drive.file shows an app only its own files, so another client would see
+// another lampax.json. Google does not hold an installed app's secret secret; it is here by the owner's call (2026-12-15:
+// no worker, sign-in in a browser too).
+// Drive itself is called straight with the user's token. Synced at a start, a little after a play or a bookmark
+// changes, and by the settings' button.
+(function () {
+  'use strict';
+
+  if (window.gdrive_sync_plugin) return;
+  window.gdrive_sync_plugin = true;
+
+  var CLIENT_ID = '1033360139050-ildhn8founkrod2al5ikfbedeujm5202.apps.googleusercontent.com';
+  var CLIENT_SECRET = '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';
+  var OAUTH = 'https://oauth2.googleapis.com';
+  var SCOPE = 'https://www.googleapis.com/auth/drive.file';
+  var FILES = 'https://www.googleapis.com/drive/v3/files';
+  var UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
+  var FILE = 'lampax.json';
+
+  // @module gdrive-core
+  // The pure half (tools/gdrive.test.mjs): DriveRows.merge of LampaX ported as is, and Lampa's storage
+  // (file_view, favorite) to the file's shape and back. The file: {points: {hash: [time, duration, percent,
+  // updated, card, season, episode]}, history|book|like|wath: [[t, [id, type, name, year, poster, score,
+  // backdrop]], ...] newest first, marks: {"tv_1": "viewed"|"scheduled"|"thrown"}, last: {...} (LampaX's alone)}.
+  var core = (function () {
+    var POINTS_MAX = 2000, HISTORY_MAX = 100, BOOK_MAX = 500;
+    var KINDS = ['book', 'like', 'wath'];
+    var MARKS = ['viewed', 'scheduled', 'thrown'];
+    var LAMPA_MARKS = ['look', 'viewed', 'scheduled', 'continued', 'thrown']; // Lampa keeps one of them a title
+    var HASH = /^\d{1,10}$/, CARD = /^(movie|tv)_\d+$/;
+
+    function object(o) {
+      if (typeof o === 'string') {
+        try { o = o.trim().charAt(0) === '{' ? JSON.parse(o) : {}; } catch (e) { o = {}; }
+      }
+      return o && typeof o === 'object' && !Array.isArray(o) ? o : {};
+    }
+
+    function same(a, b) {
+      return a === undefined ? b === undefined : b !== undefined && JSON.stringify(a) === JSON.stringify(b);
+    }
+
+    function at(v, time) {
+      return Array.isArray(v) ? Number(v[time]) || 0 : 0;
+    }
+
+    function keyed(o, name) { // points, marks, last: key -> value
+      var m = object(o[name]), out = {};
+      for (var k in m) if (m[k] !== null && m[k] !== undefined) out[k] = m[k];
+      return out;
+    }
+
+    function entries(o, name) { // a bookmark list by its title's key, the first of a key
+      var a = Array.isArray(o[name]) ? o[name] : [], out = {};
+      for (var i = 0; i < a.length; i++) {
+        var card = Array.isArray(a[i]) && Array.isArray(a[i][1]) ? a[i][1] : null;
+        if (card) {
+          var k = card[1] + '_' + card[0];
+          if (!(k in out)) out[k] = a[i];
+        }
+      }
+      return out;
+    }
+
+    // time: where an entry keeps its time, -1 none (this side's wins)
+    function three(base, local, remote, time) {
+      var keys = {}, out = {}, k;
+      for (k in base) keys[k] = 1;
+      for (k in local) keys[k] = 1;
+      for (k in remote) keys[k] = 1;
+      for (k in keys) {
+        var b = base[k], l = local[k], r = remote[k], got;
+        var lc = !same(l, b), rc = !same(r, b);
+        if (!lc) got = r;
+        else if (!rc) got = l;
+        else if (l === undefined || r === undefined) got = l === undefined ? r : l; // removed on one side, changed on the other: kept
+        else got = time < 0 || at(l, time) >= at(r, time) ? l : r;
+        if (got !== undefined) out[k] = got;
+      }
+      return out;
+    }
+
+    function newest(all, time, max) {
+      return Object.keys(all).sort(function (x, y) { return at(all[y], time) - at(all[x], time); }).slice(0, max);
+    }
+
+    function map(all, max, time) {
+      var out = {};
+      newest(all, time, max).forEach(function (k) { out[k] = all[k]; });
+      return out;
+    }
+
+    function list(all, max) {
+      return newest(all, 0, max).map(function (k) { return all[k]; });
+    }
+
+    // base: the file as merged at the last sync ({} never), local: this device now, remote: the file now
+    function merge(base, local, remote) {
+      var b = object(base), l = object(local), r = object(remote), out = {};
+      out.points = map(three(keyed(b, 'points'), keyed(l, 'points'), keyed(r, 'points'), 3), POINTS_MAX, 3);
+      out.history = list(three(entries(b, 'history'), entries(l, 'history'), entries(r, 'history'), 0), HISTORY_MAX);
+      KINDS.forEach(function (kind) {
+        out[kind] = list(three(entries(b, kind), entries(l, kind), entries(r, kind), 0), BOOK_MAX);
+      });
+      out.marks = three(keyed(b, 'marks'), keyed(l, 'marks'), keyed(r, 'marks'), -1);
+      out.last = map(three(keyed(b, 'last'), keyed(l, 'last'), keyed(r, 'last'), 5), Infinity, 5);
+      return out;
+    }
+
+    // Equal as data, whatever order the keys came in (LampaX's org.json keeps no order)
+    function canon(v) {
+      if (Array.isArray(v)) return '[' + v.map(canon).join(',') + ']';
+      if (v && typeof v === 'object') {
+        return '{' + Object.keys(v).sort().map(function (k) { return JSON.stringify(k) + ':' + canon(v[k]); }).join(',') + '}';
+      }
+      return JSON.stringify(v);
+    }
+
+    // ---- Lampa's storage ----
+
+    function typeOf(card) {
+      return card.original_name ? 'tv' : 'movie'; // as Lampa's Timeline.link tells them
+    }
+
+    // A TMDB title only: the file's titles are TMDB's (LampaX's cards)
+    function tmdb(card) {
+      return !!card && /^\d+$/.test(String(card.id)) && (!card.source || card.source === 'tmdb' || card.source === 'cub');
+    }
+
+    function array(card) {
+      var name = card.name || card.title || card.original_name || card.original_title || '';
+      var date = String(card.release_date || card.first_air_date || '');
+      return [Number(card.id), typeOf(card), name, date.slice(0, 4), card.poster_path || '', Math.round((Number(card.vote_average) || 0) * 10), card.backdrop_path || ''];
+    }
+
+    // A LampaX card as Lampa's: enough for a poster in a list; opening it asks TMDB for the rest
+    function lampaCard(a) {
+      var tv = a[1] === 'tv', c = { id: Number(a[0]), source: 'tmdb', poster_path: a[4] || '', backdrop_path: a[6] || '', vote_average: (Number(a[5]) || 0) / 10 };
+      if (tv) { c.name = c.original_name = a[2]; c.first_air_date = a[3] || ''; }
+      else { c.title = c.original_title = a[2]; c.release_date = a[3] || ''; }
+      return c;
+    }
+
+    function cardsById(fav) {
+      var out = {};
+      (fav.card || []).forEach(function (c) { if (c && c.id !== undefined) out[c.id] = c; });
+      return out;
+    }
+
+    // Lampa keeps no time a bookmark; its lists are newest first. A title where it was since the last sync keeps
+    // its time from then; one added or moved up is stamped from now, so the order stays the list's.
+    function stamp(keys, baseT, now) {
+      var out = [], prev = -Infinity;
+      for (var i = keys.length - 1; i >= 0; i--) {
+        var b = baseT[keys[i]], t = b !== undefined && b > prev ? b : Math.max(prev + 1, now - i);
+        out[i] = t;
+        prev = t;
+      }
+      return out;
+    }
+
+    // This device's side of the merge. viewed: Lampa's file_view, fav: its favorite (null: CUB keeps them, so
+    // the file's are left as they were), hidden: marks the last sync could not show (no card), kept as the file had
+    // them so they are not taken for removed.
+    function fromLampa(viewed, fav, base, hidden, now) {
+      var b = object(base), bp = keyed(b, 'points'), out = { points: {} }, h;
+      var pts = [];
+      for (h in viewed) {
+        var v = viewed[h];
+        if (!HASH.test(h) || !v || typeof v !== 'object') continue;
+        var card = CARD.test(v.card) ? v.card : '', s = card ? parseInt(v.season, 10) || 0 : 0, e = s > 0 ? parseInt(v.episode, 10) || 0 : 0;
+        if (!card && Array.isArray(bp[h]) && bp[h][4]) { card = bp[h][4]; s = bp[h][5]; e = bp[h][6]; } // what it came with stays
+        pts.push([h, [Math.round(Number(v.time) || 0), Math.round(Number(v.duration) || 0), Math.round(Number(v.percent) || 0), Number(v.updated) || 0, card, s, e]]);
+      }
+      pts.sort(function (x, y) { return y[1][3] - x[1][3]; });
+      pts.slice(0, POINTS_MAX).forEach(function (p) { out.points[p[0]] = p[1]; });
+      out.last = keyed(b, 'last'); // LampaX's own: never changed here
+      if (!fav) {
+        ['history'].concat(KINDS).forEach(function (kind) { out[kind] = Array.isArray(b[kind]) ? b[kind] : []; });
+        out.marks = keyed(b, 'marks');
+        return out;
+      }
+      var cards = cardsById(fav);
+      ['history'].concat(KINDS).forEach(function (kind) {
+        var baseT = {}, be = entries(b, kind), keys = [], arrays = [];
+        for (var k in be) baseT[k] = at(be[k], 0);
+        (fav[kind] || []).forEach(function (id) {
+          var c = cards[id];
+          if (!tmdb(c)) return;
+          var a = array(c), key = a[1] + '_' + a[0];
+          if (keys.indexOf(key) >= 0) return;
+          keys.push(key);
+          arrays.push(a);
+        });
+        var t = stamp(keys, baseT, now);
+        out[kind] = arrays.map(function (a, i) { return [t[i], a]; });
+      });
+      out.marks = {};
+      MARKS.forEach(function (m) {
+        (fav[m] || []).forEach(function (id) {
+          if (tmdb(cards[id])) out.marks[typeOf(cards[id]) + '_' + id] = m;
+        });
+      });
+      var bm = keyed(b, 'marks');
+      (hidden || []).forEach(function (k) { if (bm[k] !== undefined && out.marks[k] === undefined) out.marks[k] = bm[k]; });
+      return out;
+    }
+
+    // The merged file into Lampa's storage: the points that differ, and (fav not null) the four lists and the marks
+    // made the file's for every TMDB title; titles of other sources stay. Returns what changed and the marks that
+    // could not be shown (no card known for them).
+    function toLampa(merged, viewed, fav) {
+      var changed = { viewed: false, fav: false }, hidden = [];
+      var mp = keyed(merged, 'points');
+      for (var h in mp) {
+        var p = mp[h], v = viewed[h];
+        if (!Array.isArray(p) || v && typeof v === 'object' && (v.updated || 0) > p[3]) continue; // played on meanwhile: the next sync's
+        var road = { time: p[0], duration: p[1], percent: p[2], profile: v && v.profile || 0, updated: p[3] };
+        if (p[4]) { road.card = p[4]; if (p[5] > 0) { road.season = p[5]; road.episode = p[6]; } }
+        if (v && typeof v === 'object' && v.time === road.time && v.duration === road.duration && v.percent === road.percent
+          && (v.updated || 0) === road.updated && (v.card || '') === (road.card || '')) continue;
+        viewed[h] = road;
+        changed.viewed = true;
+      }
+      if (!fav) return { changed: changed, hidden: Object.keys(keyed(merged, 'marks')) };
+      var before = JSON.stringify(fav);
+      ['card', 'history'].concat(KINDS, LAMPA_MARKS).forEach(function (k) { if (!Array.isArray(fav[k])) fav[k] = []; });
+      var cards = cardsById(fav), known = {};
+      function cardOf(a) {
+        var c = cards[a[0]];
+        if (!c || typeOf(c) !== a[1]) { c = lampaCard(a); cards[c.id] = c; }
+        known[a[1] + '_' + a[0]] = c;
+        return c;
+      }
+      ['history'].concat(KINDS).forEach(function (kind) {
+        var ids = (merged[kind] || []).map(function (e) { return cardOf(e[1]).id; });
+        // titles of other sources (YummyAnime…) are not in the file: they stay, after the file's
+        (fav[kind] || []).forEach(function (id) { if (!tmdb(cards[id]) && ids.indexOf(id) < 0) ids.push(id); });
+        fav[kind] = ids;
+      });
+      for (var id in cards) if (tmdb(cards[id])) known[typeOf(cards[id]) + '_' + id] = known[typeOf(cards[id]) + '_' + id] || cards[id];
+      var marks = keyed(merged, 'marks');
+      MARKS.forEach(function (m) { // a TMDB title's mark is the file's
+        fav[m] = fav[m].filter(function (x) { return !tmdb(cards[x]) || marks[typeOf(cards[x]) + '_' + x] === m; });
+      });
+      for (var k in marks) {
+        var c = known[k], m = marks[k];
+        if (!c || MARKS.indexOf(m) < 0) { hidden.push(k); continue; }
+        LAMPA_MARKS.forEach(function (n) { if (n !== m) fav[n] = fav[n].filter(function (x) { return x != c.id; }); });
+        if (fav[m].indexOf(c.id) < 0) fav[m].unshift(c.id);
+      }
+      // a card stays while a list holds it, as Lampa's remove() keeps them
+      var used = {};
+      ['history'].concat(KINDS, LAMPA_MARKS).forEach(function (k) { fav[k].forEach(function (x) { used[x] = 1; }); });
+      fav.card = Object.keys(cards).map(function (x) { return cards[x]; }).filter(function (c) { return used[c.id]; });
+      changed.fav = JSON.stringify(fav) !== before;
+      return { changed: changed, hidden: hidden };
+    }
+
+    return { merge: merge, canon: canon, fromLampa: fromLampa, toLampa: toLampa, array: array, lampaCard: lampaCard, POINTS_MAX: POINTS_MAX };
+  })();
+  // @end gdrive-core
+
+  // ---- the sign-in and Drive ----
+
+  function store(name, value) {
+    if (value === undefined) return Lampa.Storage.get(name, '');
+    Lampa.Storage.set(name, value);
+  }
+
+  function auth() {
+    var a = store('gdrive_auth');
+    return a && a.access_token ? a : null;
+  }
+
+  // Google's OAuth: a form POST (no preflight); the same four calls LampaX's Drive makes
+  var FORMS = {
+    '/code': function () { return { url: '/device/code', form: { client_id: CLIENT_ID, scope: SCOPE } }; },
+    '/token': function (b) { return { url: '/token', form: { client_id: CLIENT_ID, client_secret: CLIENT_SECRET, device_code: b.device_code, grant_type: 'urn:ietf:params:oauth:grant-type:device_code' } }; },
+    '/refresh': function (b) { return { url: '/token', form: { client_id: CLIENT_ID, client_secret: CLIENT_SECRET, refresh_token: b.refresh_token, grant_type: 'refresh_token' } }; },
+    '/revoke': function (b) { return { url: '/revoke', form: { token: b.token } }; }
+  };
+
+  function post(path, body) {
+    var c = FORMS[path](body || {});
+    var form = Object.keys(c.form).map(function (k) { return k + '=' + encodeURIComponent(c.form[k]); }).join('&');
+    return fetch(OAUTH + c.url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { status: r.status, json: j }; }); });
+  }
+
+  var renewing = null;
+
+  // The token lasts an hour: a 401 renews it once (one renewal for calls that meet it together); a refresh token
+  // Google no longer takes signs out.
+  function renew(stale) {
+    if (renewing) return renewing;
+    var now = auth();
+    if (!now) return Promise.resolve(null);
+    if (now.access_token !== stale.access_token) return Promise.resolve(now);
+    if (!now.refresh_token) return Promise.resolve(null);
+    renewing = post('/refresh', { refresh_token: now.refresh_token }).then(function (a) {
+      renewing = null;
+      if (a.status === 200 && a.json.access_token) {
+        var got = { access_token: a.json.access_token, refresh_token: a.json.refresh_token || now.refresh_token };
+        store('gdrive_auth', got);
+        return got;
+      }
+      if (a.status === 400 || a.status === 401) signedOut();
+      return null;
+    }, function (e) { renewing = null; throw e; });
+    return renewing;
+  }
+
+  function drive(url, options) {
+    var a = auth();
+    if (!a) return Promise.reject(new Error('signed out'));
+    function once(token) {
+      var o = Object.assign({}, options || {});
+      o.headers = Object.assign({ Authorization: 'Bearer ' + token.access_token }, o.headers || {});
+      return fetch(url, o);
+    }
+    return once(a).then(function (r) {
+      if (r.status !== 401) return r;
+      return renew(a).then(function (b) { return b ? once(b) : r; });
+    });
+  }
+
+  function signedOut() {
+    store('gdrive_auth', {});
+    store('gdrive_file', '');
+    store('gdrive_base', '');
+    store('gdrive_hidden', []);
+  }
+
+  function findFile() {
+    var q = encodeURIComponent("name='" + FILE + "' and trashed=false");
+    return drive(FILES + '?orderBy=modifiedTime%20desc&fields=' + encodeURIComponent('files(id)') + '&q=' + q).then(function (r) {
+      if (!r.ok) throw new Error('Drive list: HTTP ' + r.status);
+      return r.json();
+    }).then(function (j) { return j.files && j.files[0] ? j.files[0].id : ''; });
+  }
+
+  function readFile(id) {
+    if (!id) return Promise.resolve({ id: '', text: '' });
+    return drive(FILES + '/' + id + '?alt=media').then(function (r) {
+      if (r.status === 404) return { id: '', text: '' }; // deleted in Drive: made again
+      if (!r.ok) throw new Error('Drive read: HTTP ' + r.status);
+      return r.text().then(function (t) { return { id: id, text: t }; });
+    });
+  }
+
+  function writeFile(id, json) {
+    if (id) {
+      return drive(UPLOAD + '/' + id + '?uploadType=media', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: json })
+        .then(function (r) { if (!r.ok) throw new Error('Drive write: HTTP ' + r.status); return id; });
+    }
+    var boundary = 'lampax' + Date.now();
+    var body = '--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify({ name: FILE }) + '\r\n--' + boundary
+      + '\r\nContent-Type: application/json\r\n\r\n' + json + '\r\n--' + boundary + '--\r\n';
+    return drive(UPLOAD + '?uploadType=multipart&fields=id', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + boundary }, body: body })
+      .then(function (r) {
+        if (!r.ok) throw new Error('Drive create: HTTP ' + r.status);
+        return r.json();
+      }).then(function (j) { return j.id; });
+  }
+
+  // ---- the sync ----
+
+  function cubKeepsBookmarks() {
+    try { return !!(Lampa.Account && Lampa.Account.Permit && Lampa.Account.Permit.sync); } catch (e) { return false; }
+  }
+
+  var running = false, again = false, waiting = null;
+
+  // One at a time: two at once would merge with the same base and write over each other; one asked meanwhile runs after.
+  function sync(done) {
+    if (!auth() || typeof fetch !== 'function') return done && done(false);
+    if (running) {
+      again = true;
+      if (done) waiting = done;
+      return;
+    }
+    running = true;
+    again = false;
+    var file;
+    var known = store('gdrive_file');
+    (known ? Promise.resolve(known) : findFile()).then(readFile).then(function (f) {
+      file = f;
+      var base = store('gdrive_base') || {};
+      var fav = cubKeepsBookmarks() ? null : Lampa.Storage.get('favorite', '{}');
+      var snapshot = JSON.stringify(fav);
+      var local = core.fromLampa(Lampa.Storage.get(Lampa.Timeline.filename(), {}), fav, base, store('gdrive_hidden') || [], Date.now());
+      var merged = core.merge(base, local, f.text);
+      var remote = f.text ? (function () { try { return JSON.parse(f.text); } catch (e) { return null; } })() : null;
+      var write = remote && core.canon(merged) === core.canon(remote) ? Promise.resolve(f.id) : writeFile(f.id, JSON.stringify(merged));
+      return write.then(function (id) {
+        store('gdrive_file', id);
+        store('gdrive_base', merged);
+        // read again: the user may have played or bookmarked while Drive answered
+        var viewed = Lampa.Storage.get(Lampa.Timeline.filename(), {});
+        var now = fav && Lampa.Storage.get('favorite', '{}');
+        var still = !fav || JSON.stringify(now) === snapshot;
+        if (!still) again = true; // bookmarks changed meanwhile: merged once more right after
+        var got = core.toLampa(merged, viewed, still ? now : null);
+        if (still) store('gdrive_hidden', got.hidden);
+        if (got.changed.viewed) {
+          Lampa.Storage.set(Lampa.Timeline.filename(), viewed);
+          if (Lampa.Timeline.read) Lampa.Timeline.read();
+        }
+        if (got.changed.fav) {
+          Lampa.Storage.set('favorite', now);
+          if (Lampa.Favorite.read) Lampa.Favorite.read();
+        }
+      });
+    }).then(function () {
+      store('gdrive_synced', Date.now());
+      finish(true);
+    }, function (e) {
+      console.log('GDrive', 'sync', e && e.message || e);
+      finish(false);
+    });
+
+    function finish(ok) {
+      running = false;
+      if (done) done(ok);
+      var w = waiting;
+      waiting = null;
+      if (again) sync(w);
+    }
+  }
+
+  var soon = null;
+
+  // A play or a bookmark changed: synced once they stop changing (a play reports its point every few seconds)
+  function later() {
+    clearTimeout(soon);
+    soon = setTimeout(function () { sync(); }, 15000);
+  }
+
+  // ---- the settings ----
+
+  function signIn() {
+    if (typeof fetch !== 'function') return Lampa.Noty.show('Этот браузер не умеет fetch: синхронизация недоступна');
+    var closed = false;
+    post('/code').then(function (a) {
+      if (a.status !== 200 || !a.json.user_code) throw new Error('code: HTTP ' + a.status);
+      var c = a.json, site = String(c.verification_url || 'https://www.google.com/device').replace(/^https?:\/\//, '');
+      var html = $('<div class="about"><div style="font-size:1.2em;line-height:1.6">На телефоне откройте <b>' + site
+        + '</b><br>и введите код<div style="font-size:2.2em;font-weight:700;letter-spacing:.1em;margin:.5em 0">' + c.user_code
+        + '</div>Код действует ' + Math.round((c.expires_in || 1800) / 60) + ' мин.</div></div>');
+      Lampa.Modal.open({
+        title: 'Google Drive',
+        html: html,
+        size: 'medium',
+        onBack: function () {
+          closed = true;
+          Lampa.Modal.close();
+          Lampa.Controller.toggle('settings_component');
+        }
+      });
+      var interval = Math.max(1, c.interval || 5) * 1000, until = Date.now() + (c.expires_in || 1800) * 1000;
+      (function poll() {
+        if (closed) return;
+        if (Date.now() > until) return fail('Код истёк, попробуйте ещё раз');
+        setTimeout(function () {
+          if (closed) return;
+          post('/token', { device_code: c.device_code }).then(function (t) {
+            if (t.status === 200 && t.json.access_token) {
+              signedOut(); // a new account starts from nothing: the last one's file is not this one's
+              store('gdrive_auth', { access_token: t.json.access_token, refresh_token: t.json.refresh_token || '' });
+              closed = true;
+              Lampa.Modal.close();
+              Lampa.Controller.toggle('settings_component');
+              Lampa.Noty.show('Google Drive подключён, синхронизирую…');
+              sync(function (ok) { Lampa.Noty.show(ok ? 'Синхронизировано' : 'Не удалось синхронизировать'); });
+              return;
+            }
+            var error = t.json.error;
+            if (error === 'slow_down') interval += 5000;
+            else if (error === 'expired_token') return fail('Код истёк, попробуйте ещё раз');
+            else if (error === 'access_denied') return fail('Доступ не разрешён');
+            poll();
+          }, poll);
+        }, interval);
+      })();
+
+      function fail(text) {
+        closed = true;
+        Lampa.Modal.close();
+        Lampa.Controller.toggle('settings_component');
+        Lampa.Noty.show(text);
+      }
+    }).catch(function (e) {
+      console.log('GDrive', 'sign-in', e && e.message || e);
+      Lampa.Noty.show('Google не ответил, попробуйте позже');
+    });
+  }
+
+  function signOut() {
+    var a = auth();
+    signedOut();
+    if (a) post('/revoke', { token: a.refresh_token || a.access_token }).catch(function () {});
+    Lampa.Noty.show('Google Drive отключён');
+  }
+
+  function synced() {
+    var t = store('gdrive_synced');
+    return t ? 'Последняя синхронизация: ' + new Date(t).toLocaleString() : 'Ещё не синхронизировано';
+  }
+
+  function addSettings() {
+    // LampaX keeps Google Drive under Settings → Account, next to the CUB account: here under Lampa's Synchronization
+    Lampa.SettingsApi.addParam({ component: 'account', param: { name: 'gdrive_title', type: 'title' }, field: { name: 'Google Drive' } });
+    Lampa.SettingsApi.addParam({
+      component: 'account',
+      param: { name: 'gdrive_account', type: 'button' },
+      field: { name: 'Войти', description: 'Синхронизация просмотров с LampaX и другими устройствами через файл lampax.json в вашем Google Drive' },
+      onRender: function (item) {
+        item.find('.settings-param__name').text(auth() ? 'Выйти из Google Drive' : 'Войти в Google Drive');
+      },
+      onChange: function () {
+        if (auth()) signOut();
+        else signIn();
+      }
+    });
+    Lampa.SettingsApi.addParam({
+      component: 'account',
+      param: { name: 'gdrive_now', type: 'button' },
+      field: { name: 'Синхронизировать сейчас', description: synced() },
+      onRender: function (item) {
+        item.find('.settings-param__descr').text(auth() ? synced() : 'Сначала войдите в Google Drive');
+      },
+      onChange: function () {
+        if (!auth()) return Lampa.Noty.show('Сначала войдите в Google Drive');
+        Lampa.Noty.show('Синхронизирую…');
+        sync(function (ok) { Lampa.Noty.show(ok ? 'Синхронизировано' : 'Не удалось синхронизировать'); });
+      }
+    });
+  }
+
+  function start() {
+    addSettings();
+    Lampa.Listener.follow('state:changed', function (e) {
+      // 'read' is our own taking in of the file: only the user's changes ask for a sync
+      if (e.reason === 'update' && (e.target === 'timeline' || e.target === 'favorite')) later();
+    });
+    setTimeout(function () { sync(); }, 3000);
+  }
+
+  if (window.appready) start();
+  else {
+    Lampa.Listener.follow('app', function (e) {
+      if (e.type === 'ready') start();
+    });
+  }
+})();
