@@ -454,7 +454,11 @@
       // one tap on a phone: Google's page takes the code from ?user_code= (measured: google.com/device redirects with it kept)
       var link = String(c.verification_url || 'https://www.google.com/device') + '?user_code=' + encodeURIComponent(c.user_code);
       var open = $('<div class="simple-button selector" style="margin-top:1em;display:inline-block;padding:.9em 1.4em">Открыть страницу входа</div>');
+      // one tap comes as both click and Lampa's hover:enter: the first one acts
       open.on('hover:enter click', function () {
+        if (open.data('fired')) return;
+        open.data('fired', true);
+        setTimeout(function () { open.data('fired', false); }, 600);
         try { Lampa.Utils.copyTextToClipboard(c.user_code, function () { Lampa.Noty.show('Код скопирован'); }, function () {}); } catch (e) {} // if the page ignores the link's code
         if (window.AndroidJS && AndroidJS.openBrowser) AndroidJS.openBrowser(link); else window.open(link, '_blank');
       });
