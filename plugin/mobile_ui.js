@@ -49,6 +49,9 @@
     'body.lxm .head__action,body.lxm .navigation-bar__item{position:relative}',
     'body.lxm .head__action:before{content:"";position:absolute;left:50%;top:50%;width:48px;height:48px;-webkit-transform:translate(-50%,-50%);transform:translate(-50%,-50%)}',
     'body.lxm .navigation-bar__item{min-height:48px}',
+    // the head repeats the bar (the owner's call, 2026-12-15): search and settings go from the head while the bar has them;
+    // the account icon too (CUB and Google Drive sign-in are in Settings → Синхронизация)
+    'body.lxm.lxm-bar .head__actions>.open--search,body.lxm.lxm-bar .head__actions>.open--settings,body.lxm .head__actions>.open--profile{display:none!important}',
     // Android has its own Back: the bar's Назад gives its place to Закладки (only once that tab is in)
     'body.lxm.lxm-book .navigation-bar__item[data-action="back"]{display:none!important}'
   ].join('\n');
@@ -149,6 +152,8 @@
     var main = body.find('[data-action="main"]');
     if (main.length) shots.insertAfter(main);
     else body.append(shots);
+    // Lampa's own bar, with its search and settings: the head need not repeat them
+    if (body.find('[data-action="search"]').length && body.find('[data-action="settings"]').length) document.body.classList.add('lxm-bar');
     if (document.body.classList.contains('platform--android')) {
       var book = tab('lxm_book', ICON_BOOK, Lampa.Lang.translate('menu_bookmark'), function () {
         fire($('.menu .menu__item[data-action="favorite"]')[0]);
@@ -189,7 +194,7 @@
     Lampa.SettingsApi.addParam({
       component: 'interface',
       param: { name: KEY, type: 'trigger', default: true },
-      field: { name: 'Мобильный интерфейс', description: 'На телефоне: ряды сеткой с «Ещё», «Начать просмотр» вместо «Смотреть онлайн/торрент», Shots и Закладки в нижней панели' },
+      field: { name: 'Мобильный интерфейс', description: 'На телефоне: ряды сеткой с «Ещё», «Начать просмотр» вместо «Смотреть онлайн/торрент», Shots и Закладки в нижней панели, без повторов в шапке' },
       onChange: function () { try { location.reload(); } catch (e) {} }
     });
     apply();
