@@ -23,4 +23,7 @@ assert.strictEqual(pageTitle('Главная - TMDB'), 'Главная');
 assert.strictEqual(pageTitle('Аниме - CUB'), 'Аниме');
 assert.strictEqual(pageTitle('Spider-Man - Brand New Day - TMDB'), 'Spider-Man - Brand New Day');
 assert.strictEqual(pageTitle('Лента'), 'Лента');
+// Shots is the bottom bar's tab, Lampa's «Лента» goes to the sheet
+const tabbed = categories([{ action: '', title: 'Shots' }, { action: 'feed', title: 'Лента' }], []).map((i) => i.title);
+assert.deepStrictEqual(tabbed, ['Лента']);
 console.log('mobile-ui OK');

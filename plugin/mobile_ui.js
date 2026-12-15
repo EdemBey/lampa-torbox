@@ -1,7 +1,7 @@
 // LampaX Mobile's phone layout (the owner's mockup v4, 2026-12-15): on a phone only (Lampa's body.true--mobile: a touch
 // screen that is not a TV or a desktop), never on a computer or a TV. The page title without the source, chips under it
 // (Сериалы, Фильмы, Шоу, Категории ▾), each row a grid of six posters (four episodes) with «Ещё» at its end instead of a
-// sideways scroll, and a bottom bar Главная / Лента / Поиск / Моё. «Категории ▾» is a bottom sheet of every other menu item
+// sideways scroll, and a bottom bar Главная / Shots / Поиск / Моё. «Категории ▾» is a bottom sheet of every other menu item
 // (plugins' too, the user's hidden ones left out) and Settings, in groups. The title row collapses on scroll (the chips stay),
 // the second-level screens (a film, an item from «Категории») have a back arrow and no chips, and a film page has one amber
 // «Смотреть» button with labelled tiles under it. Settings → Interface → «Мобильный интерфейс» turns it all off.
@@ -17,10 +17,11 @@
   // @module mobile-core
   // The menu items «Категории ▾» lists: all but the ones the chips and the bar already are, and the hidden ones; plugins'
   // items often have no data-action (YummyAnime, Русское): those are listed by their title
-  var OWN = ['main', 'tv', 'movie', 'lx_shows', 'feed', 'search', 'favorite', 'settings', 'about', 'console', 'edit'];
+  var OWN = ['main', 'tv', 'movie', 'lx_shows', 'search', 'favorite', 'settings', 'about', 'console', 'edit'];
+  var OWN_TITLES = ['Shots']; // the bottom bar's tab
   function categories(items, hidden) {
     return items.filter(function (it) {
-      return it.title && OWN.indexOf(it.action || '') < 0 && hidden.indexOf(it.title) < 0 && !it.hidden;
+      return it.title && OWN.indexOf(it.action || '') < 0 && OWN_TITLES.indexOf(it.title) < 0 && hidden.indexOf(it.title) < 0 && !it.hidden;
     });
   }
   // the sheet's groups: sections (the default), what is mine, services; empty groups left out
@@ -263,10 +264,20 @@
     return $('.menu .menu__item[data-action="' + action + '"]').first();
   }
 
+  // Lampa binds hover:enter with addEventListener too (a row's «Ещё»): jQuery's trigger() reaches only jQuery's own
+  // handlers, a native event reaches both
+  function fire(el) {
+    if (el) el.dispatchEvent(new CustomEvent('hover:enter'));
+  }
+
   function go(action) {
     if (action === 'settings') return Lampa.Controller.toggle('settings');
-    var item = menuItem(action);
-    if (item.length) item.trigger('hover:enter');
+    fire(menuItem(action)[0]);
+  }
+
+  // a menu item by its title: plugins' items (Shots) have no data-action
+  function menuByTitle(title) {
+    return $('.menu .menu__item').filter(function () { return $.trim($(this).find('.menu__text').text()) === title; }).first();
   }
 
   // ---- the bottom sheet: «Категории ▾» (groups of the menu's items) and the film page's «Ещё» ----
@@ -316,7 +327,7 @@
     var names = ru() ? { sections: 'Разделы', mine: 'Моё', services: 'Сервисы' } : { sections: 'Sections', mine: 'Mine', services: 'Services' };
     openSheet(ru() ? 'Категории' : 'Categories', grouped(list).map(function (g) {
       return { name: names[g.key], items: g.items.map(function (it) {
-        return { title: it.title, pick: function () { if (it.el) $(it.el).trigger('hover:enter'); else go(it.action); } };
+        return { title: it.title, pick: function () { if (it.el) fire(it.el); else go(it.action); } };
       }) };
     }), true);
   }
@@ -375,16 +386,29 @@
   // ---- the bottom bar ----
   function bar() {
     var body = $('.navigation-bar__body');
-    if (!body.length || body.find('[data-action="lxm_feed"]').length) return;
+    if (!body.length || body.find('[data-action="lxm_me"]').length) return;
     var item = function (action, icon, label) {
       return $('<div class="navigation-bar__item" data-action="' + action + '"><div class="navigation-bar__icon">' + icon
         + '</div><div class="navigation-bar__label"></div></div>').find('.navigation-bar__label').text(label).end();
     };
-    var feed = item('lxm_feed', ICON_FEED, $.trim(menuItem('feed').find('.menu__text').text()) || 'Лента').on('click', function () { go('feed'); });
+    // Shots in place of Lampa's «Лента» (the owner's call, 2026-12-15: short vertical videos, Netflix's Clips): the
+    // Shots item asks «Смотреть ленту» or tags; the tab goes straight to the feed
+    var shots = item('lxm_shots', ICON_FEED, 'Shots').on('click', function () {
+      var it = menuByTitle('Shots'); // its plugin adds the item after the bar is built: looked up on tap
+      if (!it.length) return Lampa.Noty.show('Shots недоступны');
+      fire(it[0]);
+      var tries = 0;
+      var pick = setInterval(function () {
+        var feedItem = $('.selectbox-item').filter(function () { return /ленту|feed/i.test($(this).text()); }).first();
+        if (feedItem.length || ++tries > 20) {
+          clearInterval(pick);
+          if (feedItem.length) fire(feedItem[0]);
+        }
+      }, 100);
+    });
     var me = item('lxm_me', ICON_ME, ru() ? 'Моё' : 'Mine').on('click', function () { go('favorite'); });
-    feed.insertAfter(body.find('[data-action="main"]'));
+    shots.insertAfter(body.find('[data-action="main"]'));
     body.find('[data-action="search"]').after(me);
-    if (!menuItem('feed').length) feed.remove();
   }
 
   // the screen shown: its chip and its tab
@@ -393,7 +417,7 @@
     var c = object.component, u = object.url;
     var chip = object.lx_shows ? 'lx_shows' : c === 'category' && !object.genres && (u === 'tv' || u === 'movie') ? u : '';
     $('.lxm-chip').removeClass('on').filter('[data-chip="' + chip + '"]').addClass('on');
-    var tab = c === 'main' ? 'main' : c === 'feed' ? 'lxm_feed' : c === 'bookmarks' || c === 'favorite' ? 'lxm_me' : '';
+    var tab = c === 'main' ? 'main' : c === 'bookmarks' || c === 'favorite' ? 'lxm_me' : '';
     $('.navigation-bar__item').removeClass('lxm-on').filter('[data-action="' + tab + '"]').addClass('lxm-on');
   }
 
@@ -408,7 +432,7 @@
     if (t && !t.querySelector('.full-person')) t.classList.add('lxm-ttl'); // a person's title keeps its icon row
     var more = line.querySelector('.items-line__head .items-line__more');
     if (more) {
-      var b = $('<div class="lxm-more"></div>').text(more.textContent + ' →').on('click', function () { $(more).trigger('hover:enter'); });
+      var b = $('<div class="lxm-more"></div>').text(more.textContent + ' →').on('click', function () { fire(more); });
       $(line).append(b);
     }
   }
@@ -479,7 +503,7 @@
           return !LEFT.some(function (c) { return has(this, c); }, this) && !has(this, 'hide') && !has(this, MAIN[0]);
         }).map(function () {
           var el = this;
-          return { title: btnTitle(el), pick: function () { $(el).trigger('hover:enter'); } };
+          return { title: btnTitle(el), pick: function () { fire(el); } };
         }).get();
         if (items.length) openSheet(ru() ? 'Ещё' : 'More', [{ name: '', items: items }]);
       });
@@ -524,7 +548,7 @@
     Lampa.SettingsApi.addParam({
       component: 'interface',
       param: { name: KEY, type: 'trigger', default: true },
-      field: { name: 'Мобильный интерфейс', description: 'На телефоне: чипы разделов, ряды сеткой с «Ещё», нижняя панель Главная / Лента / Поиск / Моё' },
+      field: { name: 'Мобильный интерфейс', description: 'На телефоне: чипы разделов, ряды сеткой с «Ещё», нижняя панель Главная / Shots / Поиск / Моё' },
       onChange: function () { try { location.reload(); } catch (e) {} }
     });
     window.addEventListener('resize', function () { setTimeout(offset, 300); });
