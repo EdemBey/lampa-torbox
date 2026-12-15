@@ -468,14 +468,6 @@ function isElVisible(el) {
   var spritesFall = null;
 
   var flakes = [];
-  // Phone: each flake is its own small element, and the browser's compositor moves them (Web Animations) the way the canvas loop
-  // drew them; the page itself draws nothing between landings. cfg_css is fixed while the engine runs.
-  // localStorage snowfx_engine = 'canvas' brings the old canvas loop back, 'smooth' moves the flakes on every screen frame.
-  var cfg_css = false, cssStepped = true, cssTimer = 0, surfSig = '', pausedAt = 0;
-  var CSS_DF = 2, CSS_STEP = CSS_DF * 1000 / 60; // the canvas loop drew every second frame of a 60 Hz screen
-  // 16 fall speeds instead of one per flake: an animation, even a compositor one, is sampled by the page in every frame the page
-  // itself draws (200 of them doubled the cost of a scroll)
-  var sheets = [], SHEETS = 16, SHEET_MS = 600000, CSS_TICK = 250;
   var running = false;
   var rafId = 0;
   var lastTs = 0;
@@ -645,16 +637,14 @@ function resetAccumulationHard(reason) {
     if (!fallCanvas) {
       makeSprite();
 
-      fallCanvas = document.createElement(cfg_css ? 'div' : 'canvas');
+      fallCanvas = document.createElement('canvas');
       fallCanvas.id = 'snowfx_fall';
       fallCanvas.style.cssText =
         'position:fixed;left:0;top:0;width:100%;height:100%;' +
-        'pointer-events:none;z-index:999999;' + (cfg_css ? 'overflow:hidden;contain:strict;' : '');
+        'pointer-events:none;z-index:999999;';
 
       document.body.appendChild(fallCanvas);
-      // compositor engine: nothing is drawn into the box, the stub keeps resize() and the "is there a canvas" checks as they are
-      fallCtx = cfg_css ? { clearRect: function () {}, setTransform: function () {} } : fallCanvas.getContext('2d', { alpha: true });
-      if (cfg_css) flakeCSS();
+      fallCtx = fallCanvas.getContext('2d', { alpha: true });
     }
 
     if (!accCanvas) {
@@ -675,18 +665,16 @@ function resetAccumulationHard(reason) {
     stopFade();
     if (rafId) cancelAnimationFrame(rafId);
     rafId = 0;
-    clearInterval(cssTimer);
-    cssTimer = pausedAt = 0;
 
     try { window.removeEventListener('resize', resize, false); } catch (e) {}
 
     if (fallCanvas && fallCanvas.parentNode) fallCanvas.parentNode.removeChild(fallCanvas);
     if (accCanvas && accCanvas.parentNode)  accCanvas.parentNode.removeChild(accCanvas);
 
-    dropFlakes(0);
     fallCanvas = null; fallCtx = null;
     accCanvas = null;  accCtx = null;
 
+    flakes = [];
     surfaces = [];
     try { var fl = document.querySelectorAll('.snowfx_fall_layer'); for (var li = 0; li < fl.length; li++) fl[li].parentNode.removeChild(fl[li]); } catch (eL) {}
     running = false;
@@ -787,209 +775,10 @@ function resetAccumulationHard(reason) {
     target = Math.max(0, target | 0);
 
     if (flakes.length > target) {
-      dropFlakes(target);
+      flakes.length = target;
       return;
     }
-    while (flakes.length < target) {
-      var f = spawnFlake();
-      flakes.push(f);
-      if (cfg_css) addFlakeEl(f);
-    }
-  }
-  // An animation whose element left the page cannot run on the compositor: it would tick the page on every frame until its end
-  // (measured: 240 style recalcs in 4 s), so it is cancelled with its element.
-  function dropFlakes(from) {
-    for (var i = from; cfg_css && i < flakes.length; i++) {
-      hideFlake(flakes[i]);
-    }
-    flakes.length = from;
-    if (from) return;
-    for (var j = 0; j < sheets.length; j++) {
-      if (!sheets[j]) continue;
-      try { sheets[j].out.cancel(); sheets[j].sway.cancel(); sheets[j].el.parentNode.removeChild(sheets[j].el); } catch (e2) {}
-    }
-    sheets = [];
-  }
-
-  // @module snow-sheet
-  // A sheet moves the flakes of one fall speed together. g: vx6, vy6 its speed in px per ms, t0 the start of its fall, amp, w and s0
-  // its sway. The canvas loop added 0.25 * sin(0.01 * y) px to a flake's x on every drawn frame (df 60 fps frames): over the fall
-  // that sums to a cosine 628 px of fall long with the amplitude sheetAmp.
-  function sheetAmp(vy, df) { return 25 / (vy * df); }
-  function sheetX(g, t) { return g.vx6 * (t - g.t0) - g.amp * Math.cos((t - g.s0) * g.w); }
-  function sheetY(g, t) { return g.vy6 * (t - g.t0); }
-  // a flake that left the screen by 12 px on one side comes in from the other, as on the canvas
-  function wrapX(x, W) { var m = W + 24, r = (x + 12) % m; return (r < 0 ? r + m : r) - 12; }
-  // Where and when the flake at bx, by on the sheet g lands after the moment now: on the first card edge (surfaces: x1, x2, y) it
-  // crosses between x1 and x2, else on the floor line. { t, x, s }, s null for the floor.
-  function sheetLanding(bx, by, g, now, surfaces, floorY, W) {
-    var y = by + sheetY(g, now), best = null;
-    for (var j = -1; j < surfaces.length; j++) {
-      var s = j < 0 ? null : surfaces[j], top = s ? s.y : floorY;
-      if (top <= y && s) continue; // a card whose edge is already above the flake
-      var t = top <= y ? now : now + (top - y) / g.vy6;
-      if (best && t >= best.t) continue;
-      var x = wrapX(bx + sheetX(g, t), W);
-      if (s && (x < s.x1 || x > s.x2)) continue;
-      best = { t: t, x: x, s: s };
-    }
-    return best;
-  }
-  // @end snow-sheet
-
-  function flakeCSS() {
-    if (document.getElementById('snowfx_flake_css')) return;
-    var st = document.createElement('style');
-    var css = '#snowfx_fall div{position:absolute;left:0;top:0;width:0;height:0;will-change:transform}' +
-      '#snowfx_fall i{position:absolute;left:0;top:0;will-change:transform;background-size:100% 100%}';
-    for (var k = 0; k < spritesFall.length; k++) css += '#snowfx_fall .k' + k + '{background-image:url(' + spritesFall[k].toDataURL() + ')}';
-    st.id = 'snowfx_flake_css';
-    st.textContent = css;
-    (document.head || document.documentElement).appendChild(st);
-  }
-  // all sheets step at the same moments, as the canvas drew: the screen is redrawn 30 times a second, not on every frame
-  function gridNow() {
-    var t = document.timeline.currentTime || 0;
-    return cssStepped ? Math.ceil(t / CSS_STEP) * CSS_STEP : t;
-  }
-  function stepsOf(ms) { return cssStepped ? 'steps(' + Math.round(ms / CSS_STEP) + ',end)' : 'linear'; }
-  // the fall: one straight animation SHEET_MS long; fallSheet starts it again from where the sheet is, long before it ends
-  function fallSheet(g, now) {
-    var ox = g.vx6 * (now - g.t0), oy = sheetY(g, now);
-    for (var i = 0; i < flakes.length; i++) {
-      if (flakes[i].g === g) { flakes[i].bx += ox; flakes[i].by += oy; moveFlake(flakes[i]); }
-    }
-    g.t0 = now;
-    g.vx6 = g.vx * 0.06;
-    g.vy6 = g.vy * 0.06;
-    if (g.out) g.out.cancel();
-    g.out = g.el.animate([{ transform: 'translate3d(0,0,0)' }, { transform: 'translate3d(' + (g.vx6 * SHEET_MS).toFixed(1) + 'px,' + (g.vy6 * SHEET_MS).toFixed(1) + 'px,0)' }],
-      { duration: SHEET_MS, easing: stepsOf(SHEET_MS), fill: 'forwards' });
-    g.out.startTime = now;
-  }
-  function sheetFor(f) {
-    var fm = cfg_fall_mult || 1, lo = 0.22 * fm, hi = 1.55 * fm;
-    var lvl = Math.max(0, Math.min(SHEETS - 1, Math.round((f.vy - lo) / (hi - lo) * (SHEETS - 1)))), g = sheets[lvl];
-    if (g) return g;
-    var now = gridNow(), vy = lo + lvl * (hi - lo) / (SHEETS - 1);
-    // the sway: one cosine, its length a whole number of steps
-    var per = Math.max(1, Math.round(2 * Math.PI / (0.01 * vy * 0.06) / CSS_STEP)) * CSS_STEP, amp = sheetAmp(vy, CSS_DF), kf = [];
-    for (var k = 0; k <= 16; k++) kf.push({ transform: 'translate3d(' + (-amp * Math.cos(k * Math.PI / 8)).toFixed(1) + 'px,0,0)' });
-    g = sheets[lvl] = { vx: rand(-0.30, 0.30), vy: vy, vx6: 0, vy6: 0, t0: now, amp: amp, w: 2 * Math.PI / per, s0: now - Math.round(Math.random() * per / CSS_STEP) * CSS_STEP, out: null };
-    g.el = document.createElement('div');
-    g.inner = g.el.appendChild(document.createElement('div'));
-    fallCanvas.appendChild(g.el);
-    g.sway = g.inner.animate(kf, { duration: per, iterations: Infinity, easing: stepsOf(per) });
-    g.sway.startTime = g.s0;
-    fallSheet(g, now);
-    return g;
-  }
-  function moveFlake(f) { if (f.el) f.el.style.transform = 'translate3d(' + f.bx.toFixed(1) + 'px,' + f.by.toFixed(1) + 'px,0)'; }
-  // A flake has an element only while it is on the screen: most of them wait above it (the snow starts up to a screen higher and
-  // settles on the first row of cards), and every element is a layer the page pays for in each frame it draws.
-  function showFlake(f) {
-    var size = (f.r * 2.0) | 0;
-    f.el = document.createElement('i');
-    f.el.className = 'k' + f.k;
-    f.el.style.cssText = 'width:' + size + 'px;height:' + size + 'px;opacity:' + f.a.toFixed(2);
-    moveFlake(f);
-    f.g.inner.appendChild(f.el);
-  }
-  function hideFlake(f) {
-    if (f.el && f.el.parentNode) f.el.parentNode.removeChild(f.el);
-    f.el = null;
-  }
-  // the flake is put at x, y of the screen and gets its landing
-  function placeFlake(f, x, y, now) {
-    f.bx = x - sheetX(f.g, now);
-    f.by = y - sheetY(f.g, now);
-    hideFlake(f);
-    planFlake(f, now);
-  }
-  function planFlake(f, now) {
-    var y = f.by + sheetY(f.g, now);
-    f.land = cfg_settle ? sheetLanding(f.bx, f.by, f.g, now, surfaces, H - 8, W) : null;
-    f.landT = f.land ? f.land.t : now + (H + 12 - y) / f.g.vy6;
-    f.showT = now + (-14 - y) / f.g.vy6; // the largest flake is 13 px (24 at the largest size setting, which then pops in 10 px low)
-  }
-  function addFlakeEl(f) {
-    f.g = sheetFor(f);
-    placeFlake(f, f.x, f.y, gridNow());
-  }
-  // 4 times a second: a flake that has landed (to the nearest tick) leaves its grains and starts again above the screen, a flake
-  // about to come into view gets its element. Nothing else is done by the page.
-  function cssTick() {
-    if (!running || document.hidden) return;
-    var now = document.timeline.currentTime || 0, i;
-    for (i = 0; i < sheets.length; i++) {
-      var g = sheets[i];
-      if (!g) continue;
-      if (now - g.t0 > SHEET_MS / 2) fallSheet(g, gridNow());
-      g.x = sheetX(g, now);
-    }
-    for (i = 0; i < flakes.length; i++) {
-      var f = flakes[i];
-      if (now >= f.landT - CSS_TICK / 2) {
-        if (f.land && cfg_settle) {
-          if (f.land.s) landOnCard(f, f.land.s, f.land.x, f.land.x);
-          else landOnFloor(f, f.land.x);
-        }
-        placeFlake(f, rand(0, W), cfg_settle ? rand(-H, 0) : -12, now);
-        continue;
-      }
-      if (!f.el && now >= f.showT - CSS_TICK) showFlake(f);
-      var x = f.bx + f.g.x;
-      if (x < -12 || x > W + 12) { f.bx += wrapX(x, W) - x; moveFlake(f); }
-    }
-  }
-  // the cards moved: the flakes in the air get their new landing (numbers only, nothing is redrawn)
-  function replanFlakes() {
-    var now = document.timeline.currentTime || 0;
-    for (var i = 0; i < flakes.length; i++) planFlake(flakes[i], now);
-  }
-  function surfacesBuilt() {
-    var sig = '';
-    for (var i = 0; i < surfaces.length; i++) sig += Math.round(surfaces[i].x1) + ',' + Math.round(surfaces[i].x2) + ',' + Math.round(surfaces[i].y) + ';';
-    if (sig === surfSig) return;
-    surfSig = sig;
-    replanFlakes();
-  }
-  // the page is hidden: the sheets wait where they are
-  function cssPause(hide) {
-    if (hide === !!pausedAt) return;
-    var now = gridNow(), d = now - pausedAt, i;
-    pausedAt = hide ? now : 0;
-    for (i = 0; i < sheets.length; i++) {
-      var g = sheets[i];
-      if (!g) continue;
-      if (hide) { g.out.pause(); g.sway.pause(); }
-      else { g.t0 += d; g.s0 += d; g.out.startTime = g.t0; g.sway.startTime = g.s0; }
-    }
-    for (i = 0; !hide && i < flakes.length; i++) flakes[i].landT += d;
-  }
-  // the device was shaken: the canvas loop gave every flake a push sideways, slowed it and threw a third of them up
-  function gustSheets() {
-    var now = gridNow(), i;
-    for (i = 0; i < sheets.length; i++) {
-      if (!sheets[i]) continue;
-      sheets[i].vx += rand(-1.6, 1.6);
-      sheets[i].vy *= 0.80;
-      fallSheet(sheets[i], now);
-    }
-    for (i = 0; i < flakes.length; i++) {
-      var f = flakes[i];
-      if (Math.random() < 0.35) placeFlake(f, wrapX(f.bx + sheetX(f.g, now), W), rand(-H * 0.35, 0), now);
-      else planFlake(f, now);
-    }
-  }
-  function cssCapable() {
-    var eng = '';
-    try { eng = String(localStorage.getItem('snowfx_engine') || ''); } catch (e) {}
-    cssStepped = eng !== 'smooth';
-    try {
-      return eng !== 'canvas' && !isTizen() && !isTv() && isMobileUA() && !!document.timeline && !!Element.prototype.animate &&
-        !!window.KeyframeEffect && !!KeyframeEffect.prototype.updateTiming;
-    } catch (e2) { return false; }
+    while (flakes.length < target) flakes.push(spawnFlake());
   }
 
   // --- poster/card detection (чтобы не цеплять настройки и мелкие элементы) ---
@@ -1467,7 +1256,6 @@ function resetAccumulationHard(reason) {
       if (added >= max) break;
     }
     if (pileList.length) sweepPiles(now);
-    if (cfg_css) surfacesBuilt();
   }
 
   function scheduleSurfaces() {
@@ -1524,27 +1312,6 @@ function resetAccumulationHard(reason) {
   }
   // @end snow-cross
 
-  // a flake reached the bottom of the screen at x
-  function landOnFloor(f, x) {
-    var si = Math.max(0, cfg_settle_intensity || 1);
-    if (!allowDeposit(si)) return;
-    drawAccDot(x, accH - 10, f.r, Math.min(0.9, f.a + 0.1));
-    if (Math.random() < settleP(0.18, 0.55, si)) drawAccDot(x + rand(-4, 4), accH - 10, f.r * 0.85, Math.min(0.85, f.a + 0.05));
-  }
-  // a flake crossed the top edge of the card s at cx (fx: where the flake itself is)
-  function landOnCard(f, s, cx, fx) {
-    var si = Math.max(0, cfg_settle_intensity || 1);
-    // grains per landing = 7.1 * si (2x the old ~3.55 at "auto"); si is 0.4 / 1 / 1.6 for speed 1 / 2(auto) / 3, so 3 fills 4x faster than 1.
-    // On a small interface (settleMul > 1) more grains per landing keep the fill time; settleMul < 1 thins them out.
-    var ne = 7.1 * si * Math.min(1, settleMul) + (settleMul > 1 ? 2 * (settleMul - 1) * si : 0);
-    var nn = ne | 0;
-    if (Math.random() < ne - nn) nn++;
-    for (var gk = 0; gk < nn; gk++) {
-      if (gk) depositOnCard(s, fx + rand(-6, 6), f.r, Math.min(0.75, f.a));
-      else depositOnCard(s, cx, f.r, Math.min(0.9, f.a + 0.15));
-    }
-  }
-
   function drawFrame(dt) {
     if (!fallCtx) return;
 
@@ -1561,9 +1328,14 @@ function resetAccumulationHard(reason) {
 
       // --- оседание ---
       if (cfg_settle && !cfg_tizen && accCtx && spriteDot) {
+        var si = (cfg_settle_intensity || 1);
+        if (si < 0) si = 0;
         // низ экрана
         if (f.y >= H - 8) {
-          landOnFloor(f, f.x);
+          if (allowDeposit(si)) {
+            drawAccDot(f.x, accH - 10, f.r, Math.min(0.9, f.a + 0.1));
+            if (Math.random() < settleP(0.18, 0.55, si)) drawAccDot(f.x + rand(-4, 4), accH - 10, f.r * 0.85, Math.min(0.85, f.a + 0.05));
+          }
           f.x = rand(0, W);
           f.y = rand(-H, 0);
           continue;
@@ -1577,7 +1349,15 @@ function resetAccumulationHard(reason) {
             if (!crossedTop(py, f.y, s.y)) continue;
             var cx = crossX(px, f.x, py, f.y, s.y);
             if (cx >= s.x1 && cx <= s.x2) {
-              landOnCard(f, s, cx, f.x);
+              // grains per landing = 7.1 * si (2x the old ~3.55 at "auto"); si is 0.4 / 1 / 1.6 for speed 1 / 2(auto) / 3, so 3 fills 4x faster than 1.
+              // On a small interface (settleMul > 1) more grains per landing keep the fill time; settleMul < 1 thins them out.
+              var ne = 7.1 * si * Math.min(1, settleMul) + (settleMul > 1 ? 2 * (settleMul - 1) * si : 0);
+              var nn = ne | 0;
+              if (Math.random() < ne - nn) nn++;
+              for (var gk = 0; gk < nn; gk++) {
+                if (gk) depositOnCard(s, f.x + rand(-6, 6), f.r, Math.min(0.75, f.a));
+                else depositOnCard(s, cx, f.r, Math.min(0.9, f.a + 0.15));
+              }
 
               f.x = rand(0, W);
               f.y = rand(-H, 0);
@@ -1637,14 +1417,13 @@ function resetAccumulationHard(reason) {
   function startEngine() {
     if (running) return;
     if (prefersReduceMotion()) return;
-    cfg_css = cssCapable();
 
     ensureCanvases();
     if (!fallCanvas || !fallCtx) return;
 
     try { window.addEventListener('resize', resize, false); } catch (e) {}
 
-    dropFlakes(0);
+    flakes = [];
     applyFlakeCount(cfg_flakes);
 
     // первичный расчёт поверхностей (чуть позже, когда вёрстка стабилизируется)
@@ -1662,8 +1441,7 @@ function resetAccumulationHard(reason) {
     // включаем "стряхивание" при фактическом старте эффекта
     if (shake_enabled) ensureMotion();
 
-    if (cfg_css) cssTimer = setInterval(cssTick, CSS_TICK);
-    else rafId = requestAnimationFrame(loop);
+    rafId = requestAnimationFrame(loop);
   }
 
   function stopEngine() {
@@ -1834,7 +1612,6 @@ function resetAccumulationHard(reason) {
         if (Math.random() < 0.35) flakes[i].y = rand(-H * 0.35, 0);
       }
     } catch (e3) {}
-    if (cfg_css) gustSheets();
   }
 
   function onDeviceMotion(e) {
@@ -2475,7 +2252,7 @@ function resetAccumulationHard(reason) {
 
     if (running) {
       if (style_changed || size_changed) {
-        dropFlakes(0);
+        flakes = [];
       } else if (fall_changed) {
         // масштабируем текущую скорость падения без пересоздания снежинок
         var prev = (prev_fall_mult || 1);
@@ -2486,7 +2263,6 @@ function resetAccumulationHard(reason) {
             flakes[i].vy *= ratio;
           }
         } catch (e0) {}
-        if (cfg_css) dropFlakes(0); // the sheets are cut by fall speed: new ones
       }
       applyFlakeCount(cfg_flakes);
       if (fallCanvas && fallCtx && accCanvas && accCtx) resize();
@@ -2494,9 +2270,8 @@ function resetAccumulationHard(reason) {
 
     if (shouldRunNow()) {
       startEngine();
-      if (running && cfg_css) { cssPause(!!document.hidden); replanFlakes(); }
       // the loop stops itself while the page is hidden: resume it
-      if (running && !cfg_css && !rafId && !document.hidden) { lastTs = 0; rafId = requestAnimationFrame(loop); }
+      if (running && !rafId && !document.hidden) { lastTs = 0; rafId = requestAnimationFrame(loop); }
     }
     else stopEngine();
   }
@@ -2517,7 +2292,7 @@ function resetAccumulationHard(reason) {
   function startWatcher() {
     setInterval(function () {
       // safety net: loop paused on hidden, but no visibilitychange arrived
-      if (running && !cfg_css && !rafId && !document.hidden) { lastTs = 0; rafId = requestAnimationFrame(loop); }
+      if (running && !rafId && !document.hidden) { lastTs = 0; rafId = requestAnimationFrame(loop); }
       var en = flag(KEY_ENABLED, 1) | 0;
       // snow is off and was already handled: no layout reads, only the cheap "was it turned on" check
       if (!en && last_enabled === 0) return;
