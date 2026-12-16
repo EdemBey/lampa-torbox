@@ -2944,7 +2944,11 @@
       return out;
     }
     // @end kinobox-keys
-    function rememberKinobox(json) {
+    // kinobox's answers this session, by query: Turbo, asking right after Alloha, reads the kept one (LampaX's
+    // AllohaApi.KEPT); kinobox bans an address that asks too often
+    var KINOBOX = {};
+    function rememberKinobox(json, api) {
+      if (api && json && json.data) KINOBOX[api] = json;
       try {
         var get = function (k) { return ((Lampa.Storage.get(k, '') || '') + '').trim(); };
         var got = kinoboxKeys(json, { token: get('online_mod_alloha_token'), domain: get('online_mod_turbo_domain'), id: get('online_mod_turbo_id') });
@@ -16539,11 +16543,17 @@
             if (error) error(network.errorDecode(a, c));
           });
         };
+        // with the account token (Settings, or kept from kinobox) Alloha's own API alone, kinobox not asked (LampaX's search)
+        if (helperToken()) return own();
+        if (KINOBOX[api]) {
+          var kept = pick(KINOBOX[api]);
+          return kept ? callback && callback(kept) : own();
+        }
         network.clear();
         network.timeout(10000);
         withReferrer(function () {
           network["native"]('https://api.kinobox.tv/api/players?' + api, function (json) {
-            rememberKinobox(json);
+            rememberKinobox(json, api);
             var iframe = pick(json);
             if (iframe) {
               if (callback) callback(iframe);
@@ -17330,8 +17340,15 @@
             }, none);
           };
           // api.kinobox.tv: the API onomovie.ru showed (it no longer answers); browsers only, with the page's Referer
+          // with the user's own obrut domain and id (Settings, or kept from kinobox) kinobox is not asked
+          var t = helperTurbo();
+          if (t.indexOf('&domain=') >= 0 && t.indexOf('&id=') >= 0) return own();
+          if (KINOBOX[api]) {
+            var kept = pick(KINOBOX[api]);
+            return kept ? load(kept) : own();
+          }
           getJson('https://api.kinobox.tv/api/players?' + api, function (json) {
-            rememberKinobox(json);
+            rememberKinobox(json, api);
             var embed = pick(json);
             embed ? load(embed) : own();
           }, own);
