@@ -127,7 +127,9 @@
     'body.lxm.lxm-noback .navigation-bar__item[data-action="back"]{display:none!important}',
     // Lampa parks its closed bottom sheets (settings, select) just under the screen with the glass blur still on, and the
     // blur is redone on every frame drawn; no blur until the sheet opens (animate-down: its closing slide keeps it)
-    'body.lxm:not(.settings--open) .settings:not(.animate-down) .settings__content,body.lxm:not(.selectbox--open) .selectbox:not(.animate-down) .selectbox__content{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}'
+    'body.lxm:not(.settings--open) .settings:not(.animate-down) .settings__content,body.lxm:not(.selectbox--open) .selectbox:not(.animate-down) .selectbox__content{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}',
+    // inside LampaX Mobile: Lampa's «Информация» (the web app's own version and links) is not this app's
+    'body.lxm-app .menu__item[data-action="about"]{display:none!important}'
   ].join('\n');
 
   var ICON_SHOTS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="6" y="3" width="13" height="18" rx="2.5"/><path d="M3 6v12"/><path d="M11 9.5v5l4-2.5z" fill="currentColor"/></svg>';
@@ -462,11 +464,33 @@
     Lampa.Storage.set('lxm_menu_v1', true);
   }
 
+  // ---- LampaX Mobile (its bridge): its own Settings section with the version and «Проверить обновление»; Lampa's
+  // «Информация» (the web app's version and links) goes from the menu (the owner's call, 2026-12-16) ----
+  function appSection() {
+    if (!(window.AndroidJS && AndroidJS.checkUpdate && AndroidJS.appVersion) || window.lxm_app_section) return;
+    window.lxm_app_section = true;
+    var version = '';
+    try { version = AndroidJS.appVersion(); } catch (e) {}
+    Lampa.SettingsApi.addComponent({
+      component: 'lxm_app',
+      name: 'LampaX Mobile',
+      icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg>'
+    });
+    Lampa.SettingsApi.addParam({
+      component: 'lxm_app',
+      param: { name: 'lxm_app_update', type: 'button' },
+      field: { name: ru() ? 'Проверить обновление' : 'Check for an update', description: (ru() ? 'Версия ' : 'Version ') + version },
+      onChange: function () { AndroidJS.checkUpdate(); }
+    });
+    document.body.classList.add('lxm-app');
+  }
+
   function apply() {
     var on = enabled();
     document.body.classList.toggle('lxm', on);
     if (!on) return;
     glassOffOnce();
+    appSection();
     // plugins add their menu items as they load
     setTimeout(menuOnce, 3000);
     bar();
