@@ -23842,7 +23842,8 @@
           });
           utils.append(mark);
         }
-        if (utils.children().length && !phone) scroll.append(utils);
+        // «Торренты» and «Отметить просмотренное» first, above the voices, as the TV app's WhereScreen and a phone have them
+        if (utils.children().length && !phone) scroll.body().prepend(utils);
         // the bottom buttons hide behind «⋯» in the column's head (a phone only)
         colHead.append(srcs = $('<div class="online-mod-variants__srcs"></div>'));
         if (false && phone && utils.children().length) { // the buttons are in the list now, no «⋯» to find them
@@ -24027,7 +24028,7 @@
       '.online-mod-variants__voice--mine{border-color:rgba(61,220,132,.6);background:rgba(61,220,132,.1)}',
       '.online-mod-variants__tag{position:absolute;top:-.7em;left:.7em;font-size:.6em;font-weight:800;letter-spacing:.05em;text-transform:uppercase;background:#3ddc84;color:#03210f;padding:.15em .4em;border-radius:.3em}',
       '.online-mod-variants__failed{margin-left:3.5em}',
-      '.online-mod-variants__utils{display:flex;margin-top:1em;padding-top:1em;border-top:1px solid rgba(255,255,255,.08)}',
+      '.online-mod-variants__utils{display:flex;margin:0 0 1em;padding:0 0 1em;border-bottom:1px solid rgba(255,255,255,.08)}',
       '.online-mod-variants__util{padding:.8em 1.2em;margin-right:.6em;border-radius:.8em;background:rgba(255,255,255,.06);font-weight:600}',
       '.online-mod-variants__chip{font-size:.75em;font-weight:700;padding:.3em .55em;border-radius:.4em;line-height:1;white-space:nowrap;background:rgba(255,255,255,.12)}',
       '.online-mod-variants__chip--4k{background:#f5b82e;color:#2a1a00}',
