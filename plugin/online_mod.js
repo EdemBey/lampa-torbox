@@ -2951,7 +2951,13 @@
     // (withReferrer), the app's network only sends what it is given
     // kinobox as LampaX's Alloha.askPlayers asks it: the app's network (Chromium there) with its partner page's headers.
     // Not from the page: kinobox's CORS lets only its partner's pages read the answer (net::ERR_FAILED from lampa.mx)
+    // LampaX Mobile (its bridge): the phone is the backend. Its helper asks kinobox itself as the app does (Chromium,
+    // once, only without the keys), so the plugin asks the helper only and keeps the keys from its answer
+    function inLampaxMobile() {
+      return !!(window.AndroidJS && AndroidJS.openSources);
+    }
     function kinoboxGet(net, api, ok, fail) {
+      if (inLampaxMobile()) return fail();
       var url = 'https://api.kinobox.tv/api/players?' + api;
       var parse = function (res) {
         if (typeof res === 'string') {
@@ -16556,6 +16562,7 @@
           network.clear();
           network.timeout(10000);
           network["native"](server + '/search?' + api + helperToken(), function (json) {
+            rememberKinobox(json);
             if (callback) callback(pick(json));
           }, function (a, c) {
             if (error) error(network.errorDecode(a, c));
@@ -17349,6 +17356,7 @@
           var own = function () {
             // the helper answered nothing (or refused): the balancer names no player, and its address/ID is what is missing
             getJson(server + '/search?' + api + helperToken() + helperTurbo(), function (json) {
+              rememberKinobox(json);
               var embed = pick(json);
               embed ? load(embed) : none();
             }, none);
