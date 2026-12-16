@@ -470,7 +470,7 @@
     if (!(window.AndroidJS && AndroidJS.checkUpdate && AndroidJS.appVersion) || window.lxm_app_section) return;
     window.lxm_app_section = true;
     var version = '';
-    try { version = AndroidJS.appVersion(); } catch (e) {}
+    try { version = (AndroidJS.appVersion() + '').replace(/-\d+$/, ''); } catch (e) {} // Lampa's form: name-code
     Lampa.SettingsApi.addComponent({
       component: 'lxm_app',
       name: 'LampaX Mobile',
