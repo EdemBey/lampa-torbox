@@ -2984,6 +2984,13 @@
       } catch (e) {}
     }
 
+    // The Kinopoisk id the balancers' search found for a TMDB card, this session: LampaX Mobile's Torrents hands it on
+    var KP_OF = {};
+    function rememberKp(movie, found) {
+      var kp = found && +(found.kp_id || found.kinopoisk_id || found.kinopoiskId || found.filmId);
+      if (movie && movie.id && kp > 0) KP_OF[(movie.name ? 'tv' : 'movie') + movie.id] = kp;
+    }
+
     function helperToken() {
       var t = ((Lampa.Storage.get('online_mod_alloha_token', '') || '') + '').replace(/^\s+|\s+$/g, '');
       return t ? '&token=' + encodeURIComponent(t) : '';
@@ -20556,6 +20563,7 @@
           postprocess(items, function (cards) {
             _this5.extendChoice();
 
+            rememberKp(object.movie, cards[0]);
             sources[balanser].search(object, cards[0].kp_id || cards[0].kinopoisk_id || cards[0].kinopoiskId || cards[0].filmId || cards[0].imdb_id, cards);
           }, function (items) {
             if (items.length) {
@@ -20661,6 +20669,7 @@
                   postprocess(data, function (cards) {
                     _this5.extendChoice();
 
+                    rememberKp(object.movie, cards[0]);
                     sources[balanser].search(object, cards[0].kp_id || cards[0].kinopoisk_id || cards[0].kinopoiskId || cards[0].filmId || cards[0].imdb_id, cards);
                   }, function (items) {
                     error1();
@@ -22959,6 +22968,7 @@
         obj.search = hit.title || hit.ru_title || hit.nameRu || hit.en_title || hit.orig_title || obj.search;
         obj.search_date = hit.year || hit.start_date || '';
         try {
+          rememberKp(card, hit);
           probe.source().search(obj, hit.kp_id || hit.kinopoisk_id || hit.kinopoiskId || hit.filmId || hit.imdb_id, [hit]);
         } catch (e) {
           fail();
@@ -23796,6 +23806,7 @@
                 original: card.original_title || card.original_name || '',
                 year: (card.release_date || card.first_air_date || '').slice(0, 4),
                 imdb: card.imdb_id || '',
+                kp: KP_OF[(card.name ? 'tv' : 'movie') + card.id] || +card.kinopoisk_id || +card.kp_id || 0,
                 poster: card.poster_path || '',
                 backdrop: card.backdrop_path || '',
                 season: pin && pin.season || 0,
