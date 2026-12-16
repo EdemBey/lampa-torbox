@@ -25,5 +25,7 @@ const head = [
   '// Install: ' + 'https://edembey.github.io/lampa-torbox/ultra.js',
 ].join('\n');
 
-fs.writeFileSync(new URL('ultra.js', root), head + parts.join(''));
+// Once a page: Lampa adds a random reset= to a non-IP plugin URL and loads it again on later events, and not every
+// plugin guards itself (online_mod's buttons came four times). A block, not a function: plugins' globals stay global.
+fs.writeFileSync(new URL('ultra.js', root), head + '\nif (!window.lx_ultra_loaded) {\nwindow.lx_ultra_loaded = true;' + parts.join('') + '\n}\n');
 console.log('ultra.js:', list.length, 'plugins,', fs.statSync(new URL('ultra.js', root)).size, 'bytes');
