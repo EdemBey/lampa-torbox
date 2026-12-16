@@ -2949,6 +2949,21 @@
     var KINOBOX = {};
     // kinobox answers only its partner's page (LampaX's Alloha.askPlayers sends these two); a browser sets them itself
     // (withReferrer), the app's network only sends what it is given
+    // kinobox as LampaX's Alloha.askPlayers asks it: the app's network (Chromium there) with its partner page's headers.
+    // Not from the page: kinobox's CORS lets only its partner's pages read the answer (net::ERR_FAILED from lampa.mx)
+    function kinoboxGet(net, api, ok, fail) {
+      var url = 'https://api.kinobox.tv/api/players?' + api;
+      var parse = function (res) {
+        if (typeof res === 'string') {
+          try { res = JSON.parse(res); } catch (e) { res = null; }
+        }
+        rememberKinobox(res, api);
+        ok(res);
+      };
+      net.clear();
+      net.timeout(15000);
+      net["native"](url, parse, fail, false, { headers: KINOBOX_HEADERS, dataType: 'text' });
+    }
     var KINOBOX_HEADERS = { Accept: '*/*', Origin: 'https://on.kinohub.vip', Referer: 'https://on.kinohub.vip/', 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'cors', 'Sec-Fetch-Dest': 'empty' };
     function rememberKinobox(json, api) {
       if (api && json && json.data) KINOBOX[api] = json;
@@ -16552,17 +16567,12 @@
           var kept = pick(KINOBOX[api]);
           return kept ? callback && callback(kept) : own();
         }
-        network.clear();
-        network.timeout(10000);
-        withReferrer(function () {
-          network["native"]('https://api.kinobox.tv/api/players?' + api, function (json) {
-            rememberKinobox(json, api);
-            var iframe = pick(json);
-            if (iframe) {
-              if (callback) callback(iframe);
-            } else own();
-          }, own, false, { headers: KINOBOX_HEADERS });
-        });
+        kinoboxGet(network, api, function (json) {
+          var iframe = pick(json);
+          if (iframe) {
+            if (callback) callback(iframe);
+          } else own();
+        }, own);
       }
       /**
        * Начать поиск
@@ -17351,11 +17361,10 @@
             var kept = pick(KINOBOX[api]);
             return kept ? load(kept) : own();
           }
-          getJson('https://api.kinobox.tv/api/players?' + api, function (json) {
-            rememberKinobox(json, api);
+          kinoboxGet(network, api, function (json) {
             var embed = pick(json);
             embed ? load(embed) : own();
-          }, own, KINOBOX_HEADERS);
+          }, own);
         };
         find(kp ? 'kinopoisk=' + kp : 'imdb=' + imdb, function () {
           kp && imdb ? find('imdb=' + imdb, none) : none();
