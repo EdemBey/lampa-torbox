@@ -2929,6 +2929,33 @@
     }
 
     // The user's own Alloha token (the server's ALLOHA_TOKEN): the helper's /search asks Alloha's own API with it.
+    // @module kinobox-keys
+    // kinobox's answer fills the empty Settings fields as LampaX does (Alloha.rememberToken, Turbo.rememberOwn): the account
+    // token of its Alloha iframe (?token=<hex>), the domain and id of its Turbo (obrut) iframe. Returns what to store.
+    function kinoboxKeys(json, have) {
+      var out = {};
+      (json && json.data || []).forEach(function (p) {
+        var u = p && p.iframeUrl ? p.iframeUrl + '' : '';
+        var t = u.match(/[?&]token=([0-9a-f]+)/);
+        if (p.type === 'Alloha' && t && !have.token) out.token = t[1];
+        var o = u.match(/^https:\/\/([^/]+\.obrut\.show)\/embed\/([^/]+)\//);
+        if (o && !have.domain && !have.id) { out.domain = o[1]; out.id = o[2]; }
+      });
+      return out;
+    }
+    // @end kinobox-keys
+    function rememberKinobox(json) {
+      try {
+        var get = function (k) { return ((Lampa.Storage.get(k, '') || '') + '').trim(); };
+        var got = kinoboxKeys(json, { token: get('online_mod_alloha_token'), domain: get('online_mod_turbo_domain'), id: get('online_mod_turbo_id') });
+        if (got.token) Lampa.Storage.set('online_mod_alloha_token', got.token);
+        if (got.domain) {
+          Lampa.Storage.set('online_mod_turbo_domain', got.domain);
+          Lampa.Storage.set('online_mod_turbo_id', got.id);
+        }
+      } catch (e) {}
+    }
+
     function helperToken() {
       var t = ((Lampa.Storage.get('online_mod_alloha_token', '') || '') + '').replace(/^\s+|\s+$/g, '');
       return t ? '&token=' + encodeURIComponent(t) : '';
@@ -16516,6 +16543,7 @@
         network.timeout(10000);
         withReferrer(function () {
           network["native"]('https://api.kinobox.tv/api/players?' + api, function (json) {
+            rememberKinobox(json);
             var iframe = pick(json);
             if (iframe) {
               if (callback) callback(iframe);
@@ -17303,6 +17331,7 @@
           };
           // api.kinobox.tv: the API onomovie.ru showed (it no longer answers); browsers only, with the page's Referer
           getJson('https://api.kinobox.tv/api/players?' + api, function (json) {
+            rememberKinobox(json);
             var embed = pick(json);
             embed ? load(embed) : own();
           }, own);
