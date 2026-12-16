@@ -2947,6 +2947,9 @@
     // kinobox's answers this session, by query: Turbo, asking right after Alloha, reads the kept one (LampaX's
     // AllohaApi.KEPT); kinobox bans an address that asks too often
     var KINOBOX = {};
+    // kinobox answers only its partner's page (LampaX's Alloha.askPlayers sends these two); a browser sets them itself
+    // (withReferrer), the app's network only sends what it is given
+    var KINOBOX_HEADERS = { Accept: '*/*', Origin: 'https://on.kinohub.vip', Referer: 'https://on.kinohub.vip/', 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'cors', 'Sec-Fetch-Dest': 'empty' };
     function rememberKinobox(json, api) {
       if (api && json && json.data) KINOBOX[api] = json;
       try {
@@ -16558,7 +16561,7 @@
             if (iframe) {
               if (callback) callback(iframe);
             } else own();
-          }, own);
+          }, own, false, { headers: KINOBOX_HEADERS });
         });
       }
       /**
@@ -17290,7 +17293,7 @@
       };
       var poll = null;
 
-      function getJson(url, ok, err) {
+      function getJson(url, ok, err, headers) {
         network.clear();
         network.timeout(25000);
         withReferrer(function () {
@@ -17306,6 +17309,7 @@
           }, function (a, c) {
             err(network.errorDecode(a, c));
           }, false, {
+            headers: headers || {},
             dataType: 'text'
           });
         });
@@ -17351,7 +17355,7 @@
             rememberKinobox(json, api);
             var embed = pick(json);
             embed ? load(embed) : own();
-          }, own);
+          }, own, KINOBOX_HEADERS);
         };
         find(kp ? 'kinopoisk=' + kp : 'imdb=' + imdb, function () {
           kp && imdb ? find('imdb=' + imdb, none) : none();
