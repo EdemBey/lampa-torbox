@@ -23806,6 +23806,8 @@
                 original: card.original_title || card.original_name || '',
                 year: (card.release_date || card.first_air_date || '').slice(0, 4),
                 imdb: card.imdb_id || '',
+                origin_country: card.origin_country || [],
+                original_language: card.original_language || '',
                 kp: KP_OF[(card.name ? 'tv' : 'movie') + card.id] || +card.kinopoisk_id || +card.kp_id || 0,
                 poster: card.poster_path || '',
                 backdrop: card.backdrop_path || '',
