@@ -1385,7 +1385,10 @@ try {
           LOG('Comet failed', e?.message || e);
           return new Map();
         }),
-        (Store.get('torbox_parsers', 'off') === 'on' ? searchParsers(movie, signal) : Promise.resolve({ entriesByHash: new Map(), diagnostics: [] })).catch((e) => ({
+        (Store.get('torbox_parsers', 'off') === 'on'
+          // the indexers don't know a new title's IMDb id yet (0 by id, 25 by name for one): by name then
+          ? searchParsers(movie, signal).catch((e) => ({ error: e, entriesByHash: new Map(), diagnostics: [] })).then((r) => (r && r.entriesByHash && r.entriesByHash.size) || !/^tt\d+$/.test(String(movie.imdb_id || '')) ? r : searchParsers(movie, signal, true))
+          : Promise.resolve({ entriesByHash: new Map(), diagnostics: [] })).catch((e) => ({
           error: e,
           entriesByHash: new Map(),
           diagnostics: []
@@ -1432,7 +1435,7 @@ try {
       };
     }
 
-    async function searchParsers(movie, signal) {
+    async function searchParsers(movie, signal, byName) {
       // Try parsers sequentially until we get valid results (Failover strategy).
       // TMDB TV cards carry the title in .name/.original_name and the date in
       // .first_air_date, not .title/.year — mirror generateSearchCombinations so
@@ -1446,7 +1449,7 @@ try {
       // not sent: a CSV Category makes the API answer with zero results, and
       // `title=<id>` does the same.
       const imdbId = String(movie.imdb_id || '').trim();
-      const qsCommon = /^tt\d+$/.test(imdbId)
+      const qsCommon = !byName && /^tt\d+$/.test(imdbId)
         ? { Query: imdbId }
         : { Query: `${searchTitle} ${searchYear}`.trim() };
 
