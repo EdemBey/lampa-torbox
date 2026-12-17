@@ -140,17 +140,21 @@
 
   // The history's series something was played of, not marked Watched, Not interested or Scheduled
   function series(max) {
-    var viewed = Lampa.Storage.get('file_view', '{}') || {};
-    var cards = [];
-    try { cards = Lampa.Favorite.get({ type: 'history' }) || []; } catch (e) { cards = []; }
+    var viewed = Lampa.Storage.get(Lampa.Timeline.filename(), '{}') || {};
+    var cards = [], seen = {};
+    ['history', 'look', 'wath', 'book'].forEach(function (type) { // what Lampa's own schedule covered too: the bookmarks and «Смотрю»
+      try { cards = cards.concat(Lampa.Favorite.get({ type: type }) || []); } catch (e) {}
+    });
     return cards.filter(function (c) {
-      if (!c || !c.id) return false;
+      if (!c || !c.id || seen[c.id]) return false;
       var tv = c.name || c.original_name || c.number_of_seasons || c.first_air_date;
       if (!tv || c.title || c.original_title) return false;
       if (c.source && c.source !== 'tmdb' && c.source !== 'cub') return false;
       var mark = Lampa.Favorite.check(c) || {};
-      return !(mark.viewed || mark.thrown || mark.scheduled) && played(viewed, 'tv_' + c.id);
-    }).slice(0, max).map(function (c) { return { card: c, viewed: viewed }; });
+      if (mark.viewed || mark.thrown || mark.scheduled) return false;
+      seen[c.id] = 1;
+      return true;
+    }).slice(0, max).map(function (c) { return { card: c, viewed: viewed, played: played(viewed, 'tv_' + c.id) }; });
   }
 
   function tmdb(path, ok, fail) {
@@ -207,9 +211,9 @@
         var season = air[0] ? air[1] : air[4];
         var step = function () {
           var w = furthest(list[i].viewed, 'tv_' + id);
-          var ep = fresh(air, st.voiced[id], w, now);
+          var ep = list[i].played ? fresh(air, st.voiced[id], w, now) : null; // a bookmark nothing of was played: no news
           var raised = function () {
-            if (isNews(air, w, now) && !(st.voiced[id] && st.voiced[id][0] === air[4] && st.voiced[id][1] === air[5])) notify(card, air[4], air[5], 'new', '', Date.now());
+            if (list[i].played && isNews(air, w, now) && !(st.voiced[id] && st.voiced[id][0] === air[4] && st.voiced[id][1] === air[5])) notify(card, air[4], air[5], 'new', '', Date.now());
             save(st);
             next(i + 1);
           };
