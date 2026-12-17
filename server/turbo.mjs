@@ -8,7 +8,7 @@
 import { Readable, pipeline } from 'node:stream';
 import { readBody } from './body.mjs';
 const TIMEOUT = 20000;
-const PARENT = 'https://onomovie.ru/';
+const PARENT = 'https://on.kinohub.vip/'; // the site kinobox's links are issued to
 // Shown instead of obrut's player once the check passes: the phone (or the TV iframe) only had to tick the box.
 const DONE_PAGE = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Turbo</title><body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#111;color:#fff;font:600 1.3em system-ui,sans-serif;text-align:center"><div><div style="font-size:3em;color:#4caf50">✓</div>Готово, смотрите на телевизоре</div></body>';
 

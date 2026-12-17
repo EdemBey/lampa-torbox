@@ -88,7 +88,7 @@ function cfetch(url, { method = 'GET', headers = {}, body, signal } = {}) {
     child.stdout.on('data', onData);
   });
 }
-const PARENT = 'https://onomovie.ru';
+const PARENT = 'https://on.kinohub.vip'; // the site kinobox's Alloha links are issued to: any other Referer gets 404
 // Alloha's own API with the owner's token (ALLOHA_TOKEN, kept only in the server's environment): onomovie.ru's players API
 // no longer answers. /search answers in onomovie's shape, so the plugin reads it as it read onomovie.
 const SEARCH = 'https://api.alloha.tv/';
