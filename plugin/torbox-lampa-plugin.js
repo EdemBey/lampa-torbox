@@ -2649,6 +2649,7 @@ try {
       const viewItem = {
         title: Utils.escapeHtml(String(raw?.Title || '').split('\n')[0] || translate('torbox_no_title')), // the first line: Torrentio's others are the file and the stats (LampaX TorBoxRows.entries)
         raw_title: raw?.Title || '',
+        file_line: Utils.escapeHtml(String(raw?.Title || '').split('\n').slice(1).find((l) => l.trim() && !l.includes('\u{1F464}')) || raw?.Filename || ''), // a pack's file (Torrentio's 2nd line); size, seeders and source are in the lines under it
         size: Number(raw?.Size) || 0,
         magnet: raw?.MagnetUri || '',
         hash: hashHex,
@@ -3961,7 +3962,8 @@ try {
       const m = object.movie || {};
       const pick = state.picked || (Number(m.season_number) > 0 ? { season: m.season_number, episode: m.episode_number } : null);
       const parts = [(pick ? m.name || m.title : m.title || m.name) || ''];
-      if (pick) parts[0] += ` · ${translate('torbox_season_short')}${pick.season} ${translate('torbox_episode_short')}${pick.episode}`;
+      if (pick) parts[0] += ` · ${translate('torbox_season_short')}${pick.season} ${translate('torbox_episode_short')}${pick.episode}${state.picked && state.picked.title ? ` «${state.picked.title}»` : ''}`;
+      if (state.search_query) parts.push(`${translate('torbox_search_query')}: ${state.search_query}`);
       if (n != null) {
         const total = state.all_torrents.length;
         parts.push(
@@ -4142,7 +4144,7 @@ try {
         const item = Lampa.Template.get('torbox_item', {
           ...data,
           // a tinted glyph, not an emoji: green ⚡ cached, gray ☁ not (LampaX's source row)
-          icon: `<span class="torbox-item__icon torbox-item__icon--${data.cached ? 'on' : 'off'}">${data.cached ? '⚡' : '☁'}\uFE0E</span>`,
+          icon: `<span class="torbox-item__icon torbox-item__icon--${data.cached ? 'on' : 'off'}">${data.cached ? '⚡\uFE0E' : '<svg viewBox="0 0 24 24" width="1em" height="1em"><path fill="currentColor" d="M19.4 10a7 7 0 0 0-13.3-1.5A5.5 5.5 0 0 0 6.5 19.5h12a4.8 4.8 0 0 0 .9-9.5z"/></svg>'}</span>`,
           last_played_icon: lastPlayedIcon,
         });
 
@@ -4905,6 +4907,7 @@ try {
     Lampa.Lang.add({
       torbox_watch: { ru: 'Смотреть через TorBox', en: 'Watch via TorBox', uk: 'Дивитися через TorBox' },
       title_torbox: { ru: 'TorBox', uk: 'TorBox', en: 'TorBox' },
+      torbox_search_query: { ru: 'Поиск', en: 'Search', uk: 'Пошук' },
       torbox_sources_title: { ru: 'Источники', en: 'Sources', uk: 'Джерела' },
       torbox_n_found: { ru: 'найдено: {n}', en: '{n} found', uk: 'знайдено: {n}' },
       torbox_n_of: { ru: '{n} из {total}', en: '{n} of {total}', uk: '{n} з {total}' },
@@ -5430,6 +5433,7 @@ try {
         'torbox_item',
         '<div class="torbox-item selector" data-hash="{hash}">' +
           '<div class="torbox-item__title">{last_played_icon}{icon} {title}</div>' +
+          '<div class="torbox-item__file">{file_line}</div>' +
           '<div class="torbox-item__main-info">{info_formated}</div>' +
           '<div class="torbox-item__meta">{meta_formated}</div>' +
           '{tech_bar_html}' +
@@ -5620,13 +5624,13 @@ try {
           .torbox-screen .explorer__files-head .scroll { padding-top:0; padding-bottom:0; }
           .torbox-screen .torbox-list-container { padding-top:0; }
           .torbox-head { padding:0 0 .7em; }
-          .torbox-screen .torbox-ep-current { display:none; } /* the head says it */
+          .torbox-screen .torbox-ep-current { display:none; } /* the head says it, with the episode's name */
           .torbox-head__title { font-size:1.6em; font-weight:800; line-height:1.2; }
           .torbox-head__sub { margin-top:.25em; font-size:.95em; opacity:.6; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
           .torbox-screen .torrent-filter { flex-wrap:wrap; padding-bottom:0; }
           .torbox-screen .torrent-filter .simple-button, .torbox-screen .torrent-filter .torbox-cached-toggle { margin:0 .6em .6em 0; padding:0 1.3em; min-height:2.6em; display:inline-flex; align-items:center; justify-content:center; font-size:1.1em; font-weight:600; border-radius:1.5em; background:rgba(255,255,255,.08); color:inherit; transition:transform .15s, background-color .15s; }
           .torbox-screen .torrent-filter .simple-button.focus, .torbox-screen .torrent-filter .simple-button:hover, .torbox-screen .torrent-filter .torbox-cached-toggle.focus { background:#fff; color:#000; transform:scale(1.03); }
-          .torbox-screen .torrent-filter .filter--back { display:none; }
+          body:not(.true--mobile):not(.touch-device) .torbox-screen .torrent-filter .filter--back { display:none; }
           .torbox-screen .filter--search > span, .torbox-screen .filter--search::after { margin-top:-.2em; }
           .torbox-screen .torbox-cached-toggle__label { margin:0; padding:0; background:none; font-size:1em; font-weight:600; }
           .torbox-screen .torbox-cached-toggle__icon { font-size:1.2em; }
@@ -5651,10 +5655,11 @@ try {
           .torbox-item.focus .torbox-item__icon--off, .torbox-item:hover .torbox-item__icon--off { color:#4a4a4a; }
           .torbox-item__last-played-icon { display:inline-flex; width:1.1em; height:1.1em; margin-right:.5em; color:var(--color-second); }
           .torbox-item__last-played-icon svg{ width:100%; height:100%; }
-          .torbox-item__main-info { font-size:.95em; color:#b0b0b0; line-height:1.4; margin-bottom:.25em; }
-          .torbox-item__meta { font-size:.88em; color:#8a8a8a; line-height:1.4; margin-bottom:.4em; }
-          .torbox-item.focus .torbox-item__main-info, .torbox-item:hover .torbox-item__main-info { color:#4a4a4a; }
-          .torbox-item.focus .torbox-item__meta, .torbox-item:hover .torbox-item__meta { color:#6a6a6a; }
+          .torbox-item__file { font-size:.9em; opacity:.55; line-height:1.35; margin-bottom:.25em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+          .torbox-item__file:empty { display:none; }
+          .torbox-item__icon svg { vertical-align:-.12em; }
+          .torbox-item__main-info { font-size:.95em; opacity:.72; line-height:1.4; margin-bottom:.25em; }
+          .torbox-item__meta { font-size:.88em; opacity:.55; line-height:1.4; margin-bottom:.4em; }
           .torbox-item.focus .torbox-item__main-info span:first-of-type, .torbox-item:hover .torbox-item__main-info span:first-of-type { color:#0a7d3e !important; }
           .torbox-item.focus .torbox-item__main-info span:last-of-type, .torbox-item:hover .torbox-item__main-info span:last-of-type { color:#c0392b !important; }
           .torbox-item__progress { position:absolute; left:0; right:0; bottom:0; height:3px; background:rgba(255,255,255,.22); }
