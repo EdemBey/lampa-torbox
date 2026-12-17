@@ -79,4 +79,8 @@ assert.deepStrictEqual(zeroVerdict({ status: 'none', rows: [] }, 2), { hit: fals
 assert.deepStrictEqual(zeroVerdict({ status: 'error', rows: [] }, 2), { hit: false, proven: false });
 assert.deepStrictEqual(zeroVerdict({ status: 'choose', rows: [] }, 2), { hit: false, proven: false });
 assert.deepStrictEqual(zeroVerdict(null, 2), { hit: false, proven: false });
+// a list cut short (60 s timeout) or not covering the season is no proven miss
+assert.deepStrictEqual(zeroVerdict({ status: 'ok', rows: [place(1, 12)], cut: true }, 2, true), { hit: false, proven: false });
+assert.deepStrictEqual(zeroVerdict({ status: 'ok', rows: [place(1, 12)] }, 2, false), { hit: false, proven: false });
+assert.deepStrictEqual(zeroVerdict({ status: 'ok', rows: [place(2, 0)], cut: true }, 2, true), { hit: true, proven: false });
 console.log('ok');

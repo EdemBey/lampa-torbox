@@ -22757,7 +22757,7 @@
         finished = true;
         clearTimeout(timer);
         clearTimeout(stepTimer);
-        var res = { status: status, rows: rows, similars: extra && extra.similars || null, message: extra && extra.message || '' };
+        var res = { status: status, rows: rows, similars: extra && extra.similars || null, message: extra && extra.message || '', cut: cut };
         var entry = { res: res, labels: labels && labels.season ? labels.season.slice() : [], done: walked, all: status === 'none' || status === 'choose' || status === 'ok' && !cut };
         // a list placed before Lampa split a single TMDB season keeps TMDB's numbers, an anime's before the other
         // sources' season lists came (watch.alt) is not placed yet: neither is kept
@@ -24569,8 +24569,9 @@
       });
     }
     // The answer of one source: a hit, or a proven miss (a list that was read); an error, a pick or a cut is neither.
-    function zeroVerdict(res, season) {
-      if (res && res.status === 'ok') return { hit: zeroRow(res.rows, season), proven: true };
+    function zeroVerdict(res, season, covered) {
+      // a list cut short (timeout, a season that failed) or not covering this season proves no miss
+      if (res && res.status === 'ok') return { hit: zeroRow(res.rows, season), proven: !res.cut && covered !== false };
       return { hit: false, proven: !!res && res.status === 'none' };
     }
     // @end zero-row
@@ -24598,7 +24599,7 @@
             if (answered) return;
             if (!covered && tries++ < 1) return ask();
             answered = true;
-            var v = zeroVerdict(res, season);
+            var v = zeroVerdict(res, season, covered);
             hit = hit || v.hit;
             proven = proven && v.proven;
             if (--left) return;
