@@ -14,6 +14,7 @@
     { "src": "rating_omdb.js", "about": "Награды (Оскар, Эмми), TMDB, Rotten Tomatoes, Metacritic и средняя оценка; КП и IMDb показывает nb557 rating.js; наша копия tvigl rating_omdb.js без меток качества JacRed (их запросы шли через чужие CORS-прокси), локально" },
     { "src": "https://tvigl.github.io/plugins/vote_colour.js", "about": "Цветной рейтинг на карточках; tvigl, с его сайта" },
     { "src": "seasons.js", "about": "Сезон и серия на карточках сериалов; наша копия tvigl seasons.js (YummyAnime через TMDB id), локально" },
+    { "src": "news.js", "about": "Колокольчик «Новая серия» и «Вышла в вашей озвучке» по сериалам из истории (даты выхода из TMDB раз в день при открытии Lampa) и «Расписание» календарём на месяц с постерами, как в LampaX; наш, локально" },
     { "src": "https://tvigl.github.io/plugins/WikiFind.js", "about": "Wiki о фильме; tvigl, с его сайта" },
     { "src": "snow.js", "about": "Снег, оседающий на карточках; наша копия tvigl new_year2.js, локально" },
     { "src": "garland.js", "about": "Новогодняя гирлянда; наша копия tvigl new_year3.js, локально" },
