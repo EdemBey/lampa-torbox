@@ -26,6 +26,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      # the smart stream's tests build small MKV files and remux them with ffmpeg
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       - run: for f in tools/*.test.mjs server/*.test.mjs; do node "$f" || exit 1; done
       - run: node tools/build-ultra.mjs && node --check ultra.js && cp ultra.js ultra
       - uses: actions/configure-pages@v5

@@ -25,6 +25,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      # the smart stream's tests build small MKV files and remux them with ffmpeg
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       - run: for f in tools/*.test.mjs server/*.test.mjs; do node "$f" || exit 1; done
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
