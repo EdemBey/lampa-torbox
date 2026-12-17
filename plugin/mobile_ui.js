@@ -4,7 +4,8 @@
 // смотреть», where torrents are a chip) in place of «Смотреть онлайн» and «Смотреть торрент»; in Lampa's bottom bar
 // Shots, and on Android История in place of Назад (the system Back is there): what was watched by day, as LampaX's
 // History, with Lampa's bookmark lists one tap away; touch areas of at least 48px. Only on a phone (Lampa's
-// body.true--mobile); Settings → Interface → «Мобильный интерфейс» turns it off.
+// body.true--mobile); Settings → Interface → «Мобильный интерфейс» turns it off. История по дням is on every screen
+// (a TV and a PC too): Settings → Interface → «История по дням».
 // Compatible by rule (research 2026-12-15): CSS over Lampa's own nodes, Lampa's events (line, full, activity) instead of
 // watching the page, nothing cloned, nothing moved but a row's «Ещё» (moving keeps its native listeners); a bottom bar
 // another plugin rebuilt (navigation_bar.js, tricks NavyBar, IPTV mode) is left alone.
@@ -332,6 +333,13 @@
     else Lampa.Activity.push(to);
   }
 
+  // Lampa's «История» (menu, its own links) opens ours on any screen, a TV and a PC too, as LampaX's History does (6c420d5);
+  // the setting turns it back to Lampa's list
+  var DAYS = 'lx_history_days';
+  function daysOn() {
+    return Lampa.Storage.get(DAYS, true) !== false && !!(Lampa.Maker && Lampa.Router && Lampa.Timeline && Lampa.Timeline.filename);
+  }
+
   // ---- Lampa's bottom bar: Shots after Главная; on Android История in place of Назад ----
   var ICON_HISTORY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1"/><path d="M3 4v4h4"/><path d="M12 7.5V12l3 2"/></svg>';
   function tab(action, icon, label, onTap) {
@@ -398,7 +406,7 @@
   // titles change; a param this list doesn't know (another plugin's) keeps its own title, under the groups
   var IFACE = [
     ['', ['interface_size', 'light_version', 'lx_mobile_ui']],
-    ['Содержимое', ['lx_no_animation', 'lx_collections_source', 'rus_movie_view', 'rus_movie_main']],
+    ['Содержимое', ['lx_history_days', 'lx_no_animation', 'lx_collections_source', 'rus_movie_view', 'rus_movie_main']],
     ['Карточка', ['card_interfice_poster', 'card_interfice_cover', 'card_interfice_reactions', 'buttons_editor_enabled']],
     ['Тема оформления', ['lampa_theme_enabled', 'lampa_theme_preset', 'lampa_theme_poster', 'lampa_theme_billboard', 'lampa_theme_ground']],
     ['Фон', ['background', 'background_type', 'black_style']],
@@ -525,6 +533,15 @@
       }
     });
     Lampa.Component.add('lxm_history', historyScreen);
+    var plain = Lampa.Favorite.historyActivity;
+    if (plain) Lampa.Favorite.historyActivity = function () {
+      return daysOn() ? { url: '', component: 'lxm_history', title: Lampa.Lang.translate('menu_history'), page: 1 } : plain.apply(this, arguments);
+    };
+    Lampa.SettingsApi.addParam({
+      component: 'interface',
+      param: { name: DAYS, type: 'trigger', default: true },
+      field: { name: 'История по дням', description: 'Плитки постеров по дням: Сегодня, Вчера, дата; серия и сколько осталось. Выключено: список Lampa' }
+    });
     Lampa.Favorite.listener.follow('add', logPlay); // a title's first play
     Lampa.Favorite.listener.follow('added', logPlay); // and each later one
     Lampa.SettingsApi.addParam({
