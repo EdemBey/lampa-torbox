@@ -9,6 +9,8 @@
   if (!ts || /\/ts$/.test(ts)) localStorage.setItem('torrserver_url', location.origin + '/ts');
   // Lampa's default hands HLS to the browser's own player, which fails on the helper's playlists; hls.js plays them.
   set('player_hls_method', 'hlsjs');
+  // the film's own backdrop at 1280 px behind the billboard, as the TV app shows it; Lampa's default «simple» is a 200 px blur
+  set('background_type', 'poster');
   // The external player only where there is one: Lampa opened inside an Android app.
   if (typeof AndroidJS !== 'undefined') set('player', 'android');
   // A phone turned sideways is wider than 1280 px and Lampa would take it for a TV; a TV or a PC keeps its navigation.
