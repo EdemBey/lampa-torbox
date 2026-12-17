@@ -247,6 +247,32 @@
       (card.tmdb.loose || pageKey === undefined || keyOf(card) === pageKey));
   }
 
+  // LampaX YaniOrder.ovas (the owner's call 2026-12-06): the viewing order's parts TMDB keeps inside this show (its own tv id,
+  // or no TMDB card at all), main seasons (tv) and movies left out; they are the «OVA» entry of the season list.
+  function ovaList(order, pageKey, showName) {
+    return order.filter(function (c) {
+      return c.yani_type !== 'tv' && c.yani_type !== 'movie' && (!c.tmdb || keyOf(c) === pageKey);
+    }).map(function (c) {
+      return { url: c.yani_url, title: shortTitle(c.title || c.name, showName), kind: c.yani_kind || '', year: c.yani_year || 0 };
+    });
+  }
+
+  // LampaX YaniOrder.shortTitle: the show's own title (or the part before its colon) taken off an OVA's name, if something remains.
+  function shortTitle(title, showName) {
+    title = String(title || '');
+    var base = String(showName || '').trim();
+    var colon = base.indexOf(':');
+    var names = colon >= 4 ? [base, base.slice(0, colon).trim()] : [base];
+    for (var i = 0; i < names.length; i++) {
+      var p = names[i];
+      if (p.length < 3 || title.toLowerCase().indexOf(p.toLowerCase()) !== 0) continue;
+      if (p.length < title.length && /[0-9A-Za-z\u00C0-\u024F\u0400-\u04FF]/.test(title.charAt(p.length))) continue;
+      var rest = title.slice(p.length).replace(/^[\s:\-\u2013\u2014\/\u00B7.,]+/, '').trim();
+      if (rest.length >= 2) return rest;
+    }
+    return title;
+  }
+
   // Tells where such an entry is inside the show: season 0 episode by English title, else by unique air year.
   function specialNote(card) {
     var name = card.title || card.name;
@@ -390,7 +416,8 @@
               // Franchise entry pages for the Kodik balancer: seasons and OVA are separate there.
               urls: order.map(function (c) { return c.yani_url; }),
               show: sameShow(order, pageKey),
-              shikimori: anime.remote_ids && anime.remote_ids.shikimori_id ? [anime.remote_ids.shikimori_id] : []
+              shikimori: anime.remote_ids && anime.remote_ids.shikimori_id ? [anime.remote_ids.shikimori_id] : [],
+              ovas: ovaList(order, pageKey, movie.name || movie.title)
             });
           };
           // TMDB posters are cosmetic: a cold cache needs dozens of searches, so wait at most 1 s
@@ -436,6 +463,7 @@
             data.movie.yani_order_urls = res.urls;
             data.movie.yani_show_urls = res.show;
             data.movie.yani_shikimori = res.shikimori;
+            data.movie.yani_ovas = res.ovas;
           }
           if (res && res.order.length) {
             data.yani_order = res.order;
@@ -680,6 +708,10 @@
 
   window.YummyAnime = window.YummyAnime || {};
   window.YummyAnime.shikimoriIds = shikimoriIds;
+  // one OVA/special of the card's viewing order, opened on Kodik (the «OVA» entry of «По сериям»' season list)
+  window.YummyAnime.openPart = function (movie, url, title) {
+    openKodik({ yani_url: url, title: title }, movie);
+  };
 
   function start() {
     Lampa.Api.sources.yani = source;

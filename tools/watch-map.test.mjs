@@ -70,7 +70,7 @@ const animeSkip = { isAnime: (card) => !!card.anime, get: () => {} };
 const skipOf = () => null;
 
 const watch = new Function('Lampa', 'animeSkip', 'skipOf', 'window', code + '\nreturn watch;')(Lampa, animeSkip, skipOf, {});
-const { qualityBadge, similarTitles, urlParam } = new Function('Lampa', 'watch', slice(src, 'watch-misc') + '\nreturn { qualityBadge, similarTitles, urlParam };')(Lampa, watch);
+const { qualityBadge, similarTitles, urlParam, seasonChoices } = new Function('Lampa', 'watch', slice(src, 'watch-misc') + '\nreturn { qualityBadge, similarTitles, urlParam, seasonChoices };')(Lampa, watch);
 
 // canon
 {
@@ -1606,3 +1606,16 @@ assert.strictEqual(watch.place({}, { 1: 24, 2: 13 }, true, { src: '', balancer: 
 }
 
 console.log('watch-map OK');
+// the «Season» select: seasons from the first, then the specials (TMDB season 0) and «OVA» (LampaX Episodes.seasonsSheet)
+{
+  const ownLang = Lampa.Lang;
+  Lampa.Lang = { translate: (k) => k };
+  const show = { seasons: [{ season_number: 0, episode_count: 3 }, { season_number: 1, episode_count: 12 }, { season_number: 2, episode_count: 12 }], yani_ovas: [{ url: 'a', title: 'A' }, { url: 'b', title: 'B' }] };
+  const all = seasonChoices(show, 2, 2);
+  assert.deepStrictEqual(all.map((c) => c.title + (c.subtitle ? '/' + c.subtitle : '')), ['torrent_serial_season 1', 'torrent_serial_season 2', 'online_mod_specials', 'online_mod_ova/2']);
+  assert.deepStrictEqual(all.map((c) => !!c.selected), [false, true, false, false]);
+  assert.strictEqual(seasonChoices(show, 2, 0)[2].selected, true);
+  // no season 0 on TMDB and no OVA: seasons only
+  assert.deepStrictEqual(seasonChoices({ seasons: [{ season_number: 1, episode_count: 5 }] }, 1, 1).map((c) => c.season), [1]);
+  Lampa.Lang = ownLang;
+}

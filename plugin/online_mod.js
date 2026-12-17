@@ -1920,6 +1920,21 @@
       if (cap) best = Math.min(best, cap);
       return !best ? '' : best >= 2160 ? '4K' : best >= 1080 ? 'FHD' : best >= 720 ? 'HD' : 'SD';
     }
+    // The «Season» select of «По сериям», as the TV app's Seasons sheet lists it (LampaX Episodes.seasonsSheet): the seasons
+    // from the first, then the specials (TMDB's season 0) and «OVA», the card's OVA/ONA/special parts (yani_ovas, YummyAnime's
+    // viewing order) that TMDB keeps inside the show or has no card for
+    function seasonChoices(card, total, current) {
+      var L = Lampa.Lang.translate;
+      var out = [];
+      for (var i = 1; i <= total; i++) out.push({ title: L('torrent_serial_season') + ' ' + i, season: i, selected: current === i });
+      var zero = (card && card.seasons || []).some(function (s) {
+        return s.season_number === 0 && s.episode_count > 0;
+      });
+      if (zero) out.push({ title: L('online_mod_specials'), season: 0, selected: current === 0 });
+      var ovas = card && card.yani_ovas || [];
+      if (ovas.length) out.push({ title: L('online_mod_ova'), subtitle: String(ovas.length), ova: true });
+      return out;
+    }
     // a source's list of similar titles settled by the user, per card and source (kept for the next search)
     var similarTitles = {
       store: 'online_mod_similar',
@@ -21721,6 +21736,8 @@
         online_mod_skip_recap: { ru: 'Пропустить пересказ', en: 'Skip recap' },
         online_mod_episodes_short: { ru: ' эп.', en: ' ep.' },
         online_mod_season: { ru: 'Сезон', en: 'Season' },
+        online_mod_specials: { ru: 'Спецвыпуски', en: 'Specials', uk: 'Спецвипуски' },
+        online_mod_ova: { ru: 'OVA', en: 'OVA', uk: 'OVA' },
         online_mod_episode: { ru: 'Серия', en: 'Episode' },
         online_mod_watch_ask: { ru: 'какая это серия в Lampa?', en: 'which episode is it in Lampa?' },
         online_mod_watch_by: { ru: 'По данным', en: 'According to' },
@@ -24156,20 +24173,30 @@
       });
       var chooseSeason = function chooseSeason() {
         var total = object.seasons_count || Lampa.Utils.countSeasons(card);
-        var select = [];
-        for (var i = total; i > 0; i--) {
-          select.push({
-            title: Lampa.Lang.translate('torrent_serial_season') + ' ' + i,
-            season: i,
-            selected: object.season == i
-          });
-        }
+        var select = seasonChoices(card, total, +object.season);
         Lampa.Select.show({
           title: Lampa.Lang.translate('torrent_serial_season'),
           items: select,
           onSelect: function onSelect(a) {
+            if (a.ova) return chooseOva();
             Lampa.Controller.toggle('content');
             Lampa.Activity.replace({ season: a.season });
+          },
+          onBack: function onBack() {
+            Lampa.Controller.toggle('content');
+          }
+        });
+      };
+      // «OVA»: the card's OVA/ONA/special parts; a pick opens that part on Kodik (the TV app's Where to watch for an OVA)
+      var chooseOva = function chooseOva() {
+        Lampa.Select.show({
+          title: Lampa.Lang.translate('online_mod_ova'),
+          items: card.yani_ovas.map(function (o, i) {
+            return { title: (i + 1) + '. ' + o.title, subtitle: [o.kind, o.year || ''].filter(Boolean).join(', '), ova: o };
+          }),
+          onSelect: function onSelect(a) {
+            Lampa.Controller.toggle('content');
+            if (window.YummyAnime && window.YummyAnime.openPart) window.YummyAnime.openPart(card, a.ova.url, a.ova.title);
           },
           onBack: function onBack() {
             Lampa.Controller.toggle('content');
@@ -24199,7 +24226,8 @@
       comp.use({
         onCreate: function onCreate() {
           var self = this;
-          if (!object.season) object.season = watch.startSeason(card);
+          // season 0 (TMDB's specials) is a season here too
+          if (!object.season && object.season !== 0) object.season = watch.startSeason(card);
           var season = object.season;
           Lampa.Api.seasons(card, [season], function (v) {
             var data = v[season];
