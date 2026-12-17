@@ -2749,6 +2749,12 @@
         if (helper) return helper + '/';
       }
 
+      // FanSerials sends no CORS headers either: the same helper relays its pages (its stream goes direct, from the s-host)
+      if (name === 'fanserials' && Lampa.Storage.field('online_mod_proxy_fanserials') !== true && !Lampa.Platform.is('android')) {
+        var fan_helper = helperServer();
+        if (fan_helper) return fan_helper + '/';
+      }
+
       if (Lampa.Storage.field('online_mod_proxy_' + name) === true) {
         if (name === 'iframe') return user_proxy2;
         if (name === 'lumex') return proxy_secret;
@@ -2993,10 +2999,68 @@
     function inLampaxMobile() {
       return !!(window.AndroidJS && AndroidJS.openSources);
     }
+    // @module voice-unique
+    // LampaX AllohaApi / TurboRows (ef95c10): two voices of one name (Goliath S3, "TVShows" English and Russian) stay two,
+    // the later ones get " 2", " 3", so picking by name no longer always plays the first. seen: the names so far, {name: count}.
+    function uniqueVoice(name, seen) {
+      if (!name) return name;
+      var n = seen[name] = (seen[name] || 0) + 1;
+      return n > 1 ? name + ' ' + n : name;
+    }
+    // @end voice-unique
+    // LampaX (6e41928): a title too long for its row scrolls while the row has focus, so it can be read. A row's title is
+    // clamped to one line; on focus it is measured once on a single line, and only a longer one gets the animation.
+    var MARQUEE_CSS = '.online.focus .online__title.om-marq{display:block!important;white-space:nowrap;overflow:hidden;-webkit-line-clamp:unset}' + '.online.focus .online__title.om-marq--run .om-marq__t{animation:om-marq 7s linear .8s infinite alternate}' + '@keyframes om-marq{to{transform:translateX(calc(-1 * var(--om-dx)))}}' + '.om-marq__t{display:inline-block}';
+    function marquee(item) {
+      var title = item.find('.online__title').eq(0);
+      if (!title.length) return;
+      if (!title.find('.om-marq__t').length) title.wrapInner('<span class="om-marq__t"></span>');
+      title.addClass('om-marq').removeClass('om-marq--run');
+      setTimeout(function () {
+        var dx = title.find('.om-marq__t')[0].offsetWidth - title[0].clientWidth;
+        if (dx > 1 && item.hasClass('focus')) {
+          title[0].style.setProperty('--om-dx', dx + 'px');
+          title.addClass('om-marq--run');
+        } else title.removeClass('om-marq');
+      }, 30);
+    }
+    // @module episode-filter
+    // LampaX OnlinePicker (6e41928): the Filter's Episode shows one episode of the season on screen. The elements are the
+    // list's rows' data ({season, episode}); a row without a season (a film) is never in this filter.
+    function episodeKeys(elements) {
+      var out = [];
+      (elements || []).forEach(function (e) {
+        var k = e && e.season != null && e.episode != null ? String(e.episode) : null;
+        if (k !== null && out.indexOf(k) < 0) out.push(k);
+      });
+      return out;
+    }
+    // pick: the chosen episode (string) or null for all
+    function episodeShown(pick, element) {
+      return pick == null || !element || element.season == null || String(element.episode) === pick;
+    }
+    // @end episode-filter
+    // @module kinobox-quiet
+    // LampaX Alloha.askPlayers (0cd05e6): after what kinobox gives a bot (a huge body) or a refusal (403, 429) it is not asked
+    // for 6 hours, kept across starts (kinobox_quiet_until): asking on every film kept the address banned. Returns until when.
+    var KINOBOX_QUIET_MS = 6 * 3600000;
+    var KINOBOX_QUIET_KEY = 'kinobox_quiet_until';
+    function kinoboxQuietUntil(status, body, now) {
+      var bot = typeof body === 'string' && body.length > 1000000;
+      return status === 403 || status === 429 || bot ? now + KINOBOX_QUIET_MS : 0;
+    }
+    // @end kinobox-quiet
+    function kinoboxQuiet(status, body) {
+      var until = kinoboxQuietUntil(status, body, Date.now());
+      if (until) Lampa.Storage.set(KINOBOX_QUIET_KEY, until);
+      return until;
+    }
     function kinoboxGet(net, api, ok, fail) {
       if (inLampaxMobile()) return fail();
+      if (Date.now() < (+Lampa.Storage.get(KINOBOX_QUIET_KEY, 0) || 0)) return fail();
       var url = 'https://api.kinobox.tv/api/players?' + api;
       var parse = function (res) {
+        if (kinoboxQuiet(200, res)) return fail();
         if (typeof res === 'string') {
           try { res = JSON.parse(res); } catch (e) { res = null; }
         }
@@ -3005,7 +3069,10 @@
       };
       net.clear();
       net.timeout(15000);
-      net["native"](url, parse, fail, false, { headers: KINOBOX_HEADERS, dataType: 'text' });
+      net["native"](url, parse, function (a, c) {
+        kinoboxQuiet(a && a.status);
+        fail(a, c);
+      }, false, { headers: KINOBOX_HEADERS, dataType: 'text' });
     }
     var KINOBOX_HEADERS = { Accept: '*/*', Origin: 'https://on.kinohub.vip', Referer: 'https://on.kinohub.vip/', 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'cors', 'Sec-Fetch-Dest': 'empty' };
     function rememberKinobox(json, api) {
@@ -11260,7 +11327,7 @@
       var host = Utils.decodeSecret([95, 57, 28, 42, 55, 125, 28, 124, 25, 93, 66, 41, 7, 46, 48, 49, 92, 33, 25, 64, 26, 33, 7, 40, 32, 33, 90, 63, 23, 27, 69, 56], atob('RnVja0Zhbg=='));
       var ref = host + '/';
       var user_agent = Utils.baseUserAgent();
-      var embed_host = (prefer_http ? 'http:' : 'https:') + atob('Ly9tYWxzZWQuc2l0ZQ==');
+      var embed_host = (prefer_http && !prox ? 'http:' : 'https:') + atob('Ly9tYWxzZWQuc2l0ZQ==');
       var embed = embed_host + '/';
       var headers = Lampa.Platform.is('android') ? {
         'Origin': host,
@@ -16808,6 +16875,7 @@
           var episodes = extract.pl.all[_s_num] || {};
           var eps_by = {};
           var uhd_by = {};
+          var voice_seen = {};
 
           for (var e_num in episodes) {
             var translations = episodes[e_num] || {};
@@ -16816,7 +16884,7 @@
               if (!filter_items.voice_info.some(function (v) {
                 return v.id == v_id;
               })) {
-                filter_items.voice.push(translations[v_id].translation);
+                filter_items.voice.push(uniqueVoice(translations[v_id].translation, voice_seen));
                 filter_items.voice_info.push({
                   id: v_id
                 });
@@ -19873,7 +19941,7 @@
     var disable_dbg = !Utils.isDebug();
     var isAndroid = Lampa.Platform.is('android');
     isAndroid && Utils.checkAndroidVersion(339);
-    var collapsBlocked = (!startsWith(window.location.protocol, 'http') || window.location.hostname.indexOf('lampa') !== -1) && disable_dbg;
+    // Collaps is on at any address, as in LampaX (the upstream plugin switched it off on a page whose host holds "lampa"; the nextembed API answers a browser)
     var Balancers = [{
       name: 'lumex',
       title: 'Lumex',
@@ -19918,7 +19986,7 @@
       search: false,
       kp: true,
       imdb: true,
-      disabled: collapsBlocked
+      disabled: false
     }, {
       name: 'collaps-dash',
       title: 'Collaps (DASH)',
@@ -19929,7 +19997,7 @@
       search: false,
       kp: true,
       imdb: true,
-      disabled: collapsBlocked
+      disabled: false
     }, {
       name: 'cdnmovies',
       title: 'CDNMovies',
@@ -19983,7 +20051,10 @@
       search: false,
       kp: true,
       imdb: false,
-      disabled: disable_dbg && !isAndroid
+      // a browser asks it through the helper (Utils.proxy), so it is on where one is set; a getter: the address set later counts at once
+      get disabled() {
+        return disable_dbg && !isAndroid && !Utils.helperServer();
+      }
     }, {
       name: 'videoseed',
       title: 'VideoSeed',
@@ -20232,10 +20303,16 @@
       var similar_auto = {};
       var extended;
       var selected_id;
+      // the Filter's Episode: the one episode shown (a string), null for all; the rows the balancer built, to add that one to
+      var episode_pick = null;
+      var last_select = null;
+      var last_chosen = [];
+      var episode_timer = 0;
       var filter_translate = {
         season: Lampa.Lang.translate('torrent_serial_season'),
         voice: Lampa.Lang.translate('torrent_parser_voice'),
         audio: Lampa.Lang.translate('online_mod_audio_track'),
+        episode: Lampa.Lang.translate('torrent_serial_episode'),
         source: Lampa.Lang.translate('settings_rest_source')
       };
       var all_sources = Balancers.map(function (s) {
@@ -20294,6 +20371,7 @@
         var _this2 = this;
 
         this.activity.loader(true);
+        if (!$('#online-mod-marquee-css').length) $('head').append('<style id="online-mod-marquee-css">' + MARQUEE_CSS + '</style>');
 
         filter.onSearch = function (value) {
           Lampa.Activity.replace({
@@ -20310,7 +20388,12 @@
         filter.onSelect = function (type, a, b) {
           if (type == 'filter') {
             if (a.reset) {
+              episode_pick = null;
               if (extended) sources[balanser].reset();else _this2.start();
+            } else if (a.stype == 'episode') {
+              _this2.episodeFilter(b.index ? a.keys[b.index - 1] : null);
+              _this2.start();
+              setTimeout(_this2.closeFilter, 10);
             } else if (a.stype == 'source') {
               _this2.changeBalanser(filter_sources[b.index]);
             } else if (a.stype == 'quality') {
@@ -20318,6 +20401,7 @@
 
               _this2.updateQualityFilter();
             } else {
+              if (a.stype == 'season') episode_pick = null;
               sources[balanser].filter(type, a, b);
             }
           } else if (type == 'sort') {
@@ -20344,6 +20428,7 @@
 
       this.changeBalanser = function (balanser_name) {
         balanser = balanser_name;
+        episode_pick = null;
         Lampa.Storage.set('online_mod_balanser', balanser);
         last_bls[object.movie.id] = balanser;
 
@@ -21253,6 +21338,7 @@
         this.updateQualityFilter();
         select.push(qualityFilter);
         filter.set('filter', select);
+        last_select = select;
         var sort_items = obj_filter_sources.map(function (e) {
           return {
             source: e.name,
@@ -21310,8 +21396,60 @@
         var source_obj = obj_filter_sources.filter(function (e) {
           return e.name === balanser;
         })[0];
-        filter.chosen('filter', select);
+        last_chosen = select;
+        filter.chosen('filter', episode_pick == null ? select : select.concat(filter_translate.episode + ': ' + episode_pick));
         filter.chosen('sort', [source_obj ? source_obj.title : balanser]);
+      };
+      /**
+       * Episode in the filter (LampaX OnlinePicker): one episode of the season shown stays; the row appears when the list has several
+       */
+
+      this.episodeFilter = function (pick) {
+        if (pick !== undefined) episode_pick = pick;
+        var eps = episodeKeys(contextmenu_all.map(function (p) {
+          return p.element;
+        }));
+        if (episode_pick != null && eps.indexOf(episode_pick) < 0) episode_pick = null;
+        var first = null;
+        contextmenu_all.forEach(function (p) {
+          var show = episodeShown(episode_pick, p.element);
+          if (!show || p.item.hasClass('hide')) p.item.toggleClass('hide', !show);
+          if (show && !first) first = p.item[0];
+        });
+        if (episode_pick != null && first && (!last || !$(last).is(':visible'))) last = first;
+        if (last_select) {
+          var sel = last_select.slice();
+          if (eps.length > 1) {
+            var items = [{
+              title: Lampa.Lang.translate('online_mod_episode_all'),
+              selected: episode_pick == null,
+              index: 0
+            }].concat(eps.map(function (k, i) {
+              return {
+                title: k,
+                selected: episode_pick === k,
+                index: i + 1
+              };
+            }));
+            sel.splice(Math.max(0, sel.length - 1), 0, {
+              title: filter_translate.episode,
+              subtitle: episode_pick == null ? Lampa.Lang.translate('online_mod_episode_all') : episode_pick,
+              items: items,
+              stype: 'episode',
+              keys: eps
+            });
+          }
+          filter.set('filter', sel);
+          filter.chosen('filter', episode_pick == null ? last_chosen : last_chosen.concat(filter_translate.episode + ': ' + episode_pick));
+        }
+      };
+
+      this.episodeSoon = function () {
+        var _this = this;
+        clearTimeout(episode_timer);
+        episode_timer = setTimeout(function () {
+          _this.episodeFilter();
+        }, 0);
       };
       /**
        * Добавить файл
@@ -21322,6 +21460,7 @@
         item.on('hover:focus', function (e) {
           last = e.target;
           scroll.update($(e.target), true);
+          marquee(item);
         });
         scroll.append(item);
       };
@@ -21332,6 +21471,7 @@
 
       this.contextmenu = function (params) {
         contextmenu_all.push(params);
+        this.episodeSoon();
         params.item.on('hover:enter', function () {
           var voice = last_filter && last_filter.voice && last_choice ? last_filter.voice[last_choice.voice] : '';
           watch.remember(object.movie, balanser, voice, last_choice && last_choice.season, params.element);
@@ -21792,6 +21932,7 @@
         online_mod_variants_where: { ru: 'Где смотреть', en: 'Where to watch' },
         online_mod_variants_sources: { ru: 'Источников:', en: 'Sources:' },        online_mod_variants_found: { ru: 'Нашли в {x} из {n}', en: 'Found in {x} of {n}' },
         online_mod_variants_all_sources: { ru: 'Все', en: 'All' },
+        online_mod_episode_all: { ru: 'Все', uk: 'Усі', be: 'Усе', en: 'All', zh: '全部' },
         online_mod_variants_searching: { ru: 'ещё ищут {k}', en: '{k} still searching' },
         online_mod_variants_failed: { ru: 'Не нашли серию', en: 'Episode not found' },
         online_mod_variants_error: { ru: 'Ошибка', en: 'Error' },

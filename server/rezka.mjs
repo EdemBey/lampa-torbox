@@ -69,8 +69,8 @@ export function parseProxyPath(raw) {
   } catch {
     return null;
   }
-  if (u.protocol !== 'https:' || u.port || !/(^|\.)(hd)?rezka\.ag$/i.test(u.hostname)) return null;
-  // Only rezka.ag / hdrezka.ag over https: the helper is public and must not reach other hosts or the LAN.
+  if (u.protocol !== 'https:' || u.port || !/(^|\.)(hd)?rezka\.ag$|^malsed\.site$/i.test(u.hostname)) return null;
+  // Only rezka.ag / hdrezka.ag and FanSerials' player page malsed.site over https: the helper is public and must not reach other hosts or the LAN.
   return { url: rest, headers, cookiePlus };
 }
 
