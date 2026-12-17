@@ -39,14 +39,43 @@
 
   function get(path, ok, err, fresh) {
     if (cache[path] && !fresh) return ok(cache[path]);
-    new Lampa.Reguest().silent(API + path, function (json) {
+    var done = function (json) {
       if (!json || !json.response) return err && err();
       if (Object.keys(cache).length > 100) cache = {};
       if (!fresh) cache[path] = json.response;
       ok(json.response);
-    }, function () {
+    };
+    var fail = function () {
       if (err) err();
-    }, false, { headers: { Lang: 'ru' } }); // without it the API answers in the browser's language
+    };
+    var ask = function (base, good, bad) {
+      new Lampa.Reguest().silent(base + path, good, bad, false, { headers: { Lang: 'ru' } }); // without it the API answers in the browser's language
+    };
+    var helper = helperServer();
+    // api.yani.tv's WAF drops some networks (connect hangs): the helper reaches it through its own exit.
+    // Our own Docker Lampa goes through it at once; elsewhere the API is asked first and the helper is the fallback.
+    if (!helper) return ask(API, done, fail);
+    if (helper === location.origin) return ask(helper + '/yani', done, fail);
+    var settled = false;
+    var viaHelper = function () {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      ask(helper + '/yani', done, fail);
+    };
+    var timer = setTimeout(viaHelper, 4000);
+    ask(API, function (json) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      done(json);
+    }, viaHelper);
+  }
+
+  // online_mod's «Адрес своего сервера» (the Alloha helper), with a scheme.
+  function helperServer() {
+    var s = String(Lampa.Storage.get('online_mod_alloha_server', '') || '').trim().replace(/\/+$/, '');
+    return s && !/^https?:\/\//i.test(s) ? 'https://' + s : s;
   }
 
   function yearOf(s) {
