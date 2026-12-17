@@ -174,6 +174,157 @@ try {
     return s && !/^https?:\/\//i.test(s) ? `https://${s}` : s;
   };
 
+  // what this browser decodes, the transcode settings and a session id, as the /smart query
+  const smartSid = Math.random().toString(36).slice(2, 10);
+  const smartQuery = () => {
+    const can = (t) => { try { return window.MediaSource ? MediaSource.isTypeSupported(t) : false; } catch { return false; } };
+    const caps = {
+      hevc: can('video/mp4; codecs="hvc1.1.6.L93.B0"'),
+      hevc10: can('video/mp4; codecs="hvc1.2.4.L153.B0"'),
+      av1: can('video/mp4; codecs="av01.0.05M.08"'),
+      av110: can('video/mp4; codecs="av01.0.05M.10"'),
+      hi10: can('video/mp4; codecs="avc1.6E0033"'),
+      ac3: can('audio/mp4; codecs="ac-3"'),
+      eac3: can('audio/mp4; codecs="ec-3"'),
+      mkv: !!document.createElement('video').canPlayType('video/x-matroska'),
+      gpu: Lampa.Storage.get('torbox_smart_gpu', false) === true || Lampa.Storage.get('torbox_smart_gpu', false) === 'true',
+    };
+    return Object.keys(caps).filter((k) => caps[k]).map((k) => k + '=1').join('&') + '&maxh=' + (parseInt(Lampa.Storage.get('torbox_smart_maxh', '1080'), 10) || 1080) + '&sid=' + smartSid;
+  };
+
+  // TorrServer for torrents with no TorBox key: Lampa's own setting (torrserver_url); a torrent is 'ts:<hash>' as its id
+  const TorrServer = {
+    names: new Map(),
+    base() {
+      const s = String(Lampa.Storage.get('torrserver_url', '') || '').trim().replace(/\/+$/, '');
+      return s && !/^https?:\/\//i.test(s) ? 'http://' + s : s;
+    },
+    owns: (tid) => String(tid || '').startsWith('ts:'),
+    link(tid, fid) {
+      const hash = String(tid).slice(3);
+      const name = TorrServer.names.get(hash + ':' + fid) || 'video';
+      return `${TorrServer.base()}/stream/${encodeURIComponent(name)}?link=${hash}&index=${encodeURIComponent(fid)}&play`;
+    },
+    // the page's own helper (it serves /smart too); any other TorrServer gets the direct link only
+    ours: () => !!TorrServer.base() && TorrServer.base().startsWith(location.origin),
+    // the player url that made a smart stream, and its config for the one retry with a forced transcode
+    smartUrl: '',
+    lastCfg: null,
+    retried: false,
+    watching: false,
+    // the helper also serves /smart: ffmpeg makes what this browser can't play; anything else keeps the direct link
+    async play(tid, fid) {
+      const direct = TorrServer.link(tid, fid);
+      if (!TorrServer.ours()) return direct;
+      const q = smartQuery();
+      try {
+        const r = await fetch(`${location.origin}/smart/${String(tid).slice(3)}/${encodeURIComponent(fid)}/info.json?${q}`);
+        if (!r.ok) return direct;
+        const info = await r.json();
+        if (info.direct) return direct;
+        TorrServer.smartUrl = location.origin + info.url;
+        TorrServer.retried = false;
+        TorrServer.watch();
+        return TorrServer.smartUrl;
+      } catch (e) { return direct; }
+    },
+    // a player error on a smart stream: one more try with the server's full transcode; on a raw TorBox link: one try through /smart
+    watch() {
+      if (TorrServer.watching || !Lampa.PlayerVideo?.listener) return;
+      TorrServer.watching = true;
+      Lampa.PlayerVideo.listener.follow('error', async (e) => {
+        // hls.js reports stalls and slow fragments as non-fatal errors and recovers by itself: a transcode is no answer to them
+        if (e && e.fatal === false) return;
+        const cfg = TorrServer.lastCfg;
+        if (!cfg || TorrServer.retried) return;
+        let url;
+        if (cfg.url === TorrServer.smartUrl) {
+          // a source that refuses (429, expired, Torrentio's clip) answers info.json with that error: a forced transcode would only ask it again
+          const ok = await fetch(TorrServer.smartUrl.replace('/master.m3u8', '/info.json')).then((r) => r.ok, () => false);
+          if (!ok) return;
+          url = TorrServer.smartUrl + '&force=1';
+        }
+        else if (cfg.url === Smart.raw) { url = await Smart.link(cfg.url, '', true); if (url === cfg.url) return; }
+        else return;
+        TorrServer.retried = true;
+        TorrServer.smartUrl = url;
+        Lampa.Player.close();
+        setTimeout(() => { const c = { ...cfg, url }; TorrServer.lastCfg = c; Lampa.Player.play(c); }, 300);
+      });
+    },
+    // «Transcode on GPU»'s status line: what the server's startup probe found
+    async gpuStatus() {
+      try {
+        const r = await fetch(location.origin + '/smart/caps');
+        return (await r.json()).gpu === 'vaapi' ? translate('torbox_smart_gpu_found') : translate('torbox_smart_gpu_none');
+      } catch (e) { return translate('torbox_smart_gpu_none'); }
+    },
+    async ask(body, signal) {
+      const r = await fetch(TorrServer.base() + '/torrents', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal });
+      if (!r.ok) throw { type: 'network', message: 'TorrServer ' + r.status };
+      return r.json();
+    },
+    // adds the magnet and waits for its file list (metadata from peers): TorBox's torrent data shape
+    async files(item, signal) {
+      $('.loading-layer .loading-layer__text').text(translate('torbox_loading_add'));
+      await TorrServer.ask({ action: 'add', link: item.magnet, title: item.raw_title || item.title || '', save_to_db: false }, signal);
+      $('.loading-layer .loading-layer__text').text(translate('torbox_loading_wait'));
+      for (let i = 0; i < 90; i++) {
+        const t = await TorrServer.ask({ action: 'get', hash: item.hash }, signal);
+        const stats = Array.isArray(t?.file_stats) ? t.file_stats : [];
+        if (stats.length) {
+          stats.forEach((f) => TorrServer.names.set(item.hash + ':' + f.id, String(f.path || '').split('/').pop()));
+          return { id: 'ts:' + item.hash, files: stats.map((f) => ({ id: f.id, name: f.path, size: f.length })) };
+        }
+        await new Promise((ok) => setTimeout(ok, 1000));
+      }
+      throw { type: 'network', message: 'TorrServer: no peers' };
+    },
+  };
+
+  // TorBox links through the page's own helper: /smart makes what this browser can't play (HEVC 10 bit, E-AC3, MKV with voices)
+  const Smart = {
+    avail: null,
+    ok: false,
+    raw: '', // the TorBox link last handed to the player as it is, for the retry through /smart
+    available() {
+      Smart.avail = Smart.avail || fetch(location.origin + '/smart/caps', { signal: AbortSignal.timeout(5000) }).then((r) => (r.ok ? r.json() : null)).then((j) => !!(j && j.gpu), () => false).then((ok) => (Smart.ok = ok));
+      return Smart.avail;
+    },
+    // the CDN itself, or Torrentio's TorBox resolve link (a film's direct_url), which redirects there
+    cdn(u) { try { const x = new URL(u); const h = x.hostname; return /(^|\.)tb-cdn\.st$/i.test(h) || h === 'api.torbox.app' || (h === 'torrentio.strem.fun' && x.pathname.startsWith('/resolve/torbox/')); } catch (e) { return false; } },
+    // a cheap guess from the file name; the server's probe makes the real decision
+    hinted: (name) => /\.(mkv|avi|ts|m2ts|wmv|flv|mov)$/i.test(name || '') || /x265|hevc|h\.?265|10[ ._-]?bit|hi10|\bdts|truehd|atmos|e-?ac-?3|\bac-?3\b|dd\+|ddp?[ ._]?\d/i.test(name || ''),
+    // the link for the chosen file: asks the server, so a playable file keeps its direct link
+    async link(url, name, any) {
+      Smart.raw = url;
+      if (!Smart.cdn(url) || !(await Smart.available())) return url;
+      // the error retry must be armed for a raw link too, not only after a smart one
+      TorrServer.watch();
+      if (!(any || Smart.hinted(name))) return url;
+      try {
+        const r = await fetch(location.origin + '/smart/source', { method: 'POST', body: JSON.stringify({ url }) });
+        if (!r.ok) return url;
+        const { token } = await r.json();
+        const i = await fetch(`${location.origin}/smart/${token}/0/info.json?${smartQuery()}`);
+        // Torrentio sent its clip instead of the file: say why, as the player would only show "corrupted"
+        if (i.status === 409) {
+          const why = await i.text();
+          Lampa.Noty.show(/rar/.test(why) ? translate('torbox_smart_rar') : /download/.test(why) && !/failed/.test(why) ? translate('torbox_smart_downloading') : translate('torbox_smart_failed'), { type: 'error' });
+        }
+        if (!i.ok) return url;
+        const info = await i.json();
+        TorrServer.watch();
+        if (info.direct) return url;
+        TorrServer.smartUrl = location.origin + info.url;
+        TorrServer.retried = false;
+        return TorrServer.smartUrl;
+      } catch (e) { return url; }
+    },
+    // a playlist item: no probe at build time, the server answers when the item is played
+    item: (url, name) => (Smart.cdn(url) && Smart.hinted(name) && Smart.ok ? `${location.origin}/smart/u/master.m3u8?url=${encodeURIComponent(url)}&${smartQuery()}` : url),
+  };
+
   const Config = {
     get debug() {
       return Store.get('torbox_debug', '0') === '1';
@@ -1646,6 +1797,7 @@ try {
     }
 
     async function requestDl(tid, fid, signal) {
+      if (TorrServer.owns(tid)) return { data: await TorrServer.play(tid, fid) };
       // TorBox API expects token query parameter alongside the auth header.
       // Optional permanent-link mode can be enabled; if it fails, we fallback to classic request.
       const base = `${TB_MAIN}/torrents/requestdl?torrent_id=${encodeURIComponent(tid)}&file_id=${encodeURIComponent(fid)}&token=${encodeURIComponent(Config.apiKey)}`;
@@ -2672,6 +2824,7 @@ try {
         // Lampa's player reads the card from `card` (header title, footer info).
         card: movie,
       };
+      if (url === TorrServer.smartUrl || url === Smart.raw) TorrServer.lastCfg = cfg;
       // Infer season/episode numbers when present
       const s = (cleanName || '').match(/[Ss](\d{1,2})/);
       const e = (cleanName || '').match(/[Ee](\d{1,3})/);
@@ -3012,7 +3165,8 @@ try {
           urls[idx] ? { title: String(file.name || '').split('/').pop(), url: urls[idx] } : null
         )
         .filter(Boolean);
-      return ensureLivePlaylist(items);
+      const live = await ensureLivePlaylist(items);
+      return usesExternalPlayer() ? live : live.map((it) => ({ ...it, url: Smart.item(it.url, it.title) }));
     };
 
     const playlistMode = () => {
@@ -3310,8 +3464,10 @@ try {
         if (object.movie?.id) Lampa.Favorite.add('history', object.movie);
 
         const link = await ensureLiveCdnUrl(await resolveFileDownloadLink(torrentData, file));
+        // no probe for an external player: it gets the raw link
+        const playUrl = usesExternalPlayer() ? link : await Smart.link(link, String(file?.name || '').split('/').pop());
 
-        const playbackConfig = _getPlayerConfig(link, file, object.movie);
+        const playbackConfig = _getPlayerConfig(playUrl, file, object.movie);
 
         // A season pack can go to the player as a playlist: the chosen episode
         // starts, the rest of the season is one "next" away.
@@ -3332,6 +3488,8 @@ try {
         if (wantPlaylist && !external) {
           buildPlaylist(torrentData, file, link, 20000)
             .then((list) => {
+              // the playing item must carry the url the player was given
+              list.forEach((it) => { if (it.title === String(file?.name || '').split('/').pop()) it.url = playUrl; });
               if (list.length > 1 && Lampa.Player && typeof Lampa.Player.playlist === 'function') {
                 Lampa.Player.playlist(list);
                 noteLast(list);
@@ -3691,7 +3849,7 @@ try {
         }
         const name = String(item.filename || item.raw_title || '').split('/').pop();
         const directLink = await ensureLiveCdnUrl(item.direct_url);
-        const config = _getPlayerConfig(directLink, { name }, object.movie);
+        const config = _getPlayerConfig(usesExternalPlayer() ? directLink : await Smart.link(directLink, name), { name }, object.movie);
         const started = Lampa.Player.play(config);
         if (started === false) {
           ErrorHandler.show('cancel', { message: translate('torbox_error_player_cancelled') });
@@ -3758,6 +3916,19 @@ try {
             if (err?.name !== 'AbortError') ErrorHandler.show(err.type || 'error', err);
           });
       };
+
+      // No TorBox key: Lampa's TorrServer (the Docker image's /ts, or the user's own) gives the file list, and the episode
+      // is picked and played as with TorBox, straight away (as the TV app hands DDD the episode's file)
+      if (!Config.apiKey && TorrServer.ours()) {
+        TorrServer.files(item, signal)
+          .then((data) => processAndOpen(data, item.hash))
+          .catch((err) => {
+            Lampa.Loading.stop();
+            finalizeTracker();
+            if (err?.name !== 'AbortError') ErrorHandler.show(err.type || 'error', err);
+          });
+        return;
+      }
 
       if (savedId) {
         LOG('Using saved TorBox ID:', savedId);
@@ -4620,8 +4791,8 @@ try {
         Lampa.Activity.backward();
         return;
       }
-      // 3. Torrents of a series -> the season's episodes
-      if (seriesInfo() && state.picked) {
+      // 3. Torrents of a series -> the season's episodes (not when «Где смотреть» picked the episode: back goes there)
+      if (seriesInfo() && state.picked && !object.where) {
         cancelActiveTorrentFlow();
         abort.abort();
         showEpisodesForCurrent();
@@ -5051,6 +5222,17 @@ try {
         en: 'Also search Comet, a Stremio addon like Torrentio (cometfortheweebs.midnightignite.me): more releases; your TorBox key goes to it too. Off: Torrentio only.',
         uk: 'Шукати ще й у Comet, додатку Stremio на кшталт Torrentio (cometfortheweebs.midnightignite.me): більше роздач; ваш ключ TorBox іде і йому. Вимк.: лише Torrentio.',
       },
+      torbox_smart_gpu_name: { ru: 'Перекодировать на видеокарте', en: 'Transcode on GPU', uk: 'Перекодовувати на відеокарті' },
+      torbox_smart_rar: { ru: 'Этот релиз упакован в RAR — TorBox не может его отдать. Выберите другой.', en: 'This release is packed in RAR — TorBox can’t stream it. Pick another one.', uk: 'Цей реліз запакований у RAR — TorBox не може його віддати. Оберіть інший.' },
+      torbox_smart_downloading: { ru: 'TorBox ещё скачивает этот релиз. Попробуйте позже или выберите другой.', en: 'TorBox is still downloading this release. Try later or pick another one.', uk: 'TorBox ще завантажує цей реліз. Спробуйте пізніше або оберіть інший.' },
+      torbox_smart_failed: { ru: 'TorBox не смог скачать этот релиз. Выберите другой.', en: 'TorBox couldn’t download this release. Pick another one.', uk: 'TorBox не зміг завантажити цей реліз. Оберіть інший.' },
+      torbox_smart_gpu_none: {
+        ru: 'На сервере видеокарта не найдена — запустите сервер через ./start.sh на Linux с Intel/AMD; на Mac и Windows недоступно',
+        en: 'No GPU found on the server: start it with ./start.sh on Linux with Intel/AMD; not available on Mac and Windows',
+        uk: 'На сервері відеокарту не знайдено: запустіть сервер через ./start.sh на Linux з Intel/AMD; на Mac і Windows недоступно',
+      },
+      torbox_smart_gpu_found: { ru: 'Видеокарта найдена (VAAPI)', en: 'GPU found (VAAPI)', uk: 'Відеокарту знайдено (VAAPI)' },
+      torbox_smart_maxh_name: { ru: 'Максимальное качество при перекодировании', en: 'Maximum quality when transcoding', uk: 'Максимальна якість під час перекодування' },
       torbox_settings_api_name: { ru: 'API‑ключ', en: 'API key', uk: 'API-ключ' },
       torbox_settings_api_desc: {
         ru: 'Введите ваш API‑ключ от TorBox',
@@ -5312,6 +5494,23 @@ try {
           mask: true,
         },
       ];
+
+      // Smart stream (server/smart.mjs): only when the page's own helper is the TorrServer
+      Lampa.SettingsApi.addParam({
+        component: 'torbox_enh',
+        param: { name: 'torbox_smart_gpu', type: 'trigger', default: false },
+        field: { name: translate('torbox_smart_gpu_name'), description: '…' }, // non-empty, or Lampa renders no description line to fill
+        onRender: (field) => {
+          if (!TorrServer.ours()) return field.hide();
+          TorrServer.gpuStatus().then((t) => field.find('.settings-param__descr').text(t));
+        },
+      });
+      Lampa.SettingsApi.addParam({
+        component: 'torbox_enh',
+        param: { name: 'torbox_smart_maxh', type: 'select', values: { 2160: '2160p', 1440: '1440p', 1080: '1080p', 720: '720p', 480: '480p' }, default: '1080' },
+        field: { name: translate('torbox_smart_maxh_name') },
+        onRender: (field) => { if (!TorrServer.ours()) field.hide(); },
+      });
 
       params.forEach((p) => {
         let currentField = null;

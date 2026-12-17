@@ -23135,6 +23135,9 @@
       var timeline = object.episode && object.episode.data && object.episode.data.timeline || {};
       // a phone lists voices, not sources: what the sources found merged by voice (vlist), see voices()
       var phone = !!(window.matchMedia && window.matchMedia('(max-width:767px)').matches);
+      // voices, not sources, on every screen as the TV app's WhereScreen and a phone list them (the owner's call, 2026-12-17);
+      // phone stays for the narrow layout only
+      var voices = true;
       var vlist = null;
       var vAll = false;
       // phone: the source chip picked as a filter (null: every source), and whether the first voice row is the watched one
@@ -23416,7 +23419,7 @@
       var resume = function resume() {
         var g = rec && groups[rec.b];
         // phone: the watched voice is the list's first row already, the sticky bar would be the same button twice
-        if (phone && vMineTop) {
+        if (voices && vMineTop) {
           cont.hide().removeClass('selector');
           if (last === cont[0]) last = null;
           return;
@@ -23446,7 +23449,7 @@
         vFilter = vFilter === n ? null : n;
         vAll = false;
         last = null;
-        if (phone) {
+        if (voices) {
           voiceList();
         } else {
           order.forEach(function (x) {
@@ -23466,7 +23469,7 @@
           vFilter = null;
           vAll = false;
           last = null;
-          if (phone) voiceList(); else order.forEach(function (x) {
+          if (voices) voiceList(); else order.forEach(function (x) {
             groups[x].block.show();
           });
           sourceChips();
@@ -23614,8 +23617,8 @@
           if (!top || (RANK[g.badge] || 0) > (RANK[top.badge] || 0)) top = g;
         });
         // the chips carry each source's count on a phone: the line stays only while something still searches
-        colHead.find('.online-mod-variants__progress-text').text(loading ? L('online_mod_variants_searching').replace('{k}', loading) : phone ? '' : L('online_mod_variants_found').replace('{x}', ok).replace('{n}', total));
-        colHead.find('.online-mod-variants__progress').toggle(!phone || loading > 0);
+        colHead.find('.online-mod-variants__progress-text').text(loading ? L('online_mod_variants_searching').replace('{k}', loading) : voices ? '' : L('online_mod_variants_found').replace('{x}', ok).replace('{n}', total));
+        colHead.find('.online-mod-variants__progress').toggle(!voices || loading > 0);
         colHead.find('.online-mod-variants__progress-bar i').css('width', (total ? (total - loading) / total * 100 : 100) + '%');
         stats.find('b').eq(0).text(top && top.badge || '—');
         stats.find('span').eq(0).text(L('online_mod_variants_best') + (top && top.badge ? ' · ' + top.b.title : ''));
@@ -23727,6 +23730,7 @@
         if (!$('#online-mod-variants-css').length) $('head').append('<style id="online-mod-variants-css">' + variantsScreen.css + '</style>');
         if (Lampa.Storage.field('animation') === false) html.addClass('online-mod-variants--static');
         if (phone) html.addClass('online-mod-variants--phone');
+        if (voices) html.addClass('online-mod-variants--voices');
         var enabled = Balancers.filter(function (b) {
           return !b.disabled;
         });
@@ -23748,7 +23752,7 @@
         if (!phone) scroll.append(cont);
         // a phone: the voices first, then what went wrong or waits for a pick, then the folded "not found" (the owner's
         // order, 2026-12-11): an error reads under the list it belongs to, above the sources that simply have nothing
-        if (phone) {
+        if (voices) {
           scroll.append(vlist = $('<div class="online-mod-variants__vlist"></div>').hide());
           scroll.append(main);
         } else scroll.append(main);
@@ -23821,7 +23825,7 @@
               m.season_number = pin.season;
               m.episode_number = pin.episode;
             }
-            Lampa.Activity.push({ component: 'torbox_main', title: 'TorBox - ' + (card.title || card.name || ''), movie: m });
+            Lampa.Activity.push({ component: 'torbox_main', title: 'TorBox - ' + (card.title || card.name || ''), movie: m, where: true });
           });
           utils.append(torbox);
         }
@@ -24049,7 +24053,7 @@
       '.online-mod-variants--static .focus{transform:none!important}',
       '@media screen and (max-width:767px){.online-mod-variants{padding:0 1em}.online-mod-variants__hero{display:none}.online-mod-variants__voices,.online-mod-variants__failed{margin-left:1em}.online-mod-variants__voice{width:49%}.online-mod-variants__progress{width:10em}}',
       // phone (online-mod-variants--phone): a list of voices; sources that found them hide, «Продолжить» sticks to the bottom
-      '.online-mod-variants--phone{flex-direction:column;padding:0}.online-mod-variants--phone .online-mod-variants__col{flex:1;min-height:0;padding:0 .8em}.online-mod-variants--phone .online-mod-variant--ok,.online-mod-variants--phone .online-mod-variant--loading,.online-mod-variants--phone .online-mod-variants__voices{display:none!important}',
+      '.online-mod-variants--phone{flex-direction:column;padding:0}.online-mod-variants--phone .online-mod-variants__col{flex:1;min-height:0;padding:0 .8em}.online-mod-variants--voices .online-mod-variant--ok,.online-mod-variants--voices .online-mod-variant--loading,.online-mod-variants--voices .online-mod-variants__voices{display:none!important}',
       // the episode's still as a full-bleed band: season and running time over it, its name, the rating and where you stopped
       // below, so the list under it still says what is being played
       '.online-mod-variants--phone .online-mod-variants__hero{display:flex!important;flex-direction:column;justify-content:flex-end;position:relative;width:auto;flex:none;margin:0;padding:6em 1.1em .7em;overflow:hidden;background:#14161b}',
@@ -24083,23 +24087,23 @@
       '.online-mod-variants--phone .online-mod-variants__util.focus{background:#fff;color:#000}',
       '.online-mod-variants--phone .online-mod-variants__body{padding:.2em 0 1.2em}.online-mod-variants--phone .online-mod-variants__colhead{padding-top:.2em}',
       // the list: one tall row per voice, a play button at the thumb, the source and the quality under the name
-      '.online-mod-variants--phone .online-mod-variants__vlist{margin-top:.5em;border-radius:0;background:none;box-shadow:none;overflow:visible}',
-      '.online-mod-variants--phone .online-mod-variants__vrow{display:flex;align-items:center;margin-bottom:.45em;border-radius:1.1em;overflow:hidden;background:rgba(255,255,255,.055)}',
-      '.online-mod-variants--phone .online-mod-variants__vmain{flex:1;min-width:0;display:flex;align-items:center;min-height:3.9em;padding:.7em 1em;-webkit-tap-highlight-color:transparent;transition:background-color .15s}',
-      '.online-mod-variants--phone .online-mod-variants__vmain:active{background:rgba(255,255,255,.1)}',
-      '.online-mod-variants--phone .online-mod-variants__vrow .online-mod-variants__vmain:not(:last-child){padding-right:.3em}',
-      '.online-mod-variants--phone .online-mod-variants__vplay{position:relative;width:2.6em;height:2.6em;margin-right:.85em;flex-shrink:0;border-radius:50%;background:rgba(255,255,255,.1)}',
-      '.online-mod-variants--phone .online-mod-variants__vplay:before{content:"";position:absolute;left:.97em;top:.89em;border-style:solid;border-width:.42em 0 .42em .68em;border-color:transparent transparent transparent currentColor}',
-      '.online-mod-variants--phone .online-mod-variants__vmain.focus .online-mod-variants__vplay,.online-mod-variants--phone .online-mod-variants__vmain:active .online-mod-variants__vplay{background:#ffb020;color:#241700}',
-      '.online-mod-variants--phone .online-mod-variants__vtext{flex:1;min-width:0}',
-      '.online-mod-variants--phone .online-mod-variants__vname{font-size:1.2em;font-weight:650;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
-      '.online-mod-variants--phone .online-mod-variants__vname i{font-style:normal;margin-left:.6em;font-size:.6em;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#3ddc84;vertical-align:.15em}',
-      '.online-mod-variants--phone .online-mod-variants__vsub{margin-top:.2em;font-size:.85em;opacity:.6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
-      '.online-mod-variants--phone .online-mod-variants__vmain .online-mod-variants__chip{margin-left:.7em}',
-      '.online-mod-variants--phone .online-mod-variants__vmore{width:3.4em;align-self:stretch;display:flex;align-items:center;justify-content:center;flex-shrink:0;-webkit-tap-highlight-color:transparent}',
-      '.online-mod-variants--phone .online-mod-variants__vmore span{min-width:1.9em;height:1.9em;padding:0 .5em;box-sizing:border-box;border-radius:1em;background:rgba(255,255,255,.1);font-size:.85em;font-weight:700;display:flex;align-items:center;justify-content:center}',
-      '.online-mod-variants--phone .online-mod-variants__vall{margin-bottom:.45em;padding:1.1em;border-radius:1.1em;text-align:center;font-weight:600;opacity:.7;background:rgba(255,255,255,.03)}',
-      '.online-mod-variants--phone .online-mod-variants__vmain.focus,.online-mod-variants--phone .online-mod-variants__vmore.focus,.online-mod-variants--phone .online-mod-variants__vall.focus,.online-mod-variants--phone .online-mod-variants__menu.focus{background:rgba(255,255,255,.1)}',
+      '.online-mod-variants--voices .online-mod-variants__vlist{margin-top:.5em;border-radius:0;background:none;box-shadow:none;overflow:visible}',
+      '.online-mod-variants--voices .online-mod-variants__vrow{display:flex;align-items:center;margin-bottom:.45em;border-radius:1.1em;overflow:hidden;background:rgba(255,255,255,.055)}',
+      '.online-mod-variants--voices .online-mod-variants__vmain{flex:1;min-width:0;display:flex;align-items:center;min-height:3.9em;padding:.7em 1em;-webkit-tap-highlight-color:transparent;transition:background-color .15s}',
+      '.online-mod-variants--voices .online-mod-variants__vmain:active{background:rgba(255,255,255,.1)}',
+      '.online-mod-variants--voices .online-mod-variants__vrow .online-mod-variants__vmain:not(:last-child){padding-right:.3em}',
+      '.online-mod-variants--voices .online-mod-variants__vplay{position:relative;width:2.6em;height:2.6em;margin-right:.85em;flex-shrink:0;border-radius:50%;background:rgba(255,255,255,.1)}',
+      '.online-mod-variants--voices .online-mod-variants__vplay:before{content:"";position:absolute;left:.97em;top:.89em;border-style:solid;border-width:.42em 0 .42em .68em;border-color:transparent transparent transparent currentColor}',
+      '.online-mod-variants--voices .online-mod-variants__vmain.focus .online-mod-variants__vplay,.online-mod-variants--voices .online-mod-variants__vmain:active .online-mod-variants__vplay{background:#ffb020;color:#241700}',
+      '.online-mod-variants--voices .online-mod-variants__vtext{flex:1;min-width:0}',
+      '.online-mod-variants--voices .online-mod-variants__vname{font-size:1.2em;font-weight:650;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.online-mod-variants--voices .online-mod-variants__vname i{font-style:normal;margin-left:.6em;font-size:.6em;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#3ddc84;vertical-align:.15em}',
+      '.online-mod-variants--voices .online-mod-variants__vsub{margin-top:.2em;font-size:.85em;opacity:.6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.online-mod-variants--voices .online-mod-variants__vmain .online-mod-variants__chip{margin-left:.7em}',
+      '.online-mod-variants--voices .online-mod-variants__vmore{width:3.4em;align-self:stretch;display:flex;align-items:center;justify-content:center;flex-shrink:0;-webkit-tap-highlight-color:transparent}',
+      '.online-mod-variants--voices .online-mod-variants__vmore span{min-width:1.9em;height:1.9em;padding:0 .5em;box-sizing:border-box;border-radius:1em;background:rgba(255,255,255,.1);font-size:.85em;font-weight:700;display:flex;align-items:center;justify-content:center}',
+      '.online-mod-variants--voices .online-mod-variants__vall{margin-bottom:.45em;padding:1.1em;border-radius:1.1em;text-align:center;font-weight:600;opacity:.7;background:rgba(255,255,255,.03)}',
+      '.online-mod-variants--voices .online-mod-variants__vmain.focus,.online-mod-variants--voices .online-mod-variants__vmore.focus,.online-mod-variants--voices .online-mod-variants__vall.focus,.online-mod-variants--phone .online-mod-variants__menu.focus{background:rgba(255,255,255,.1)}',
       // a source that wants a title picked: a compact amber row, not a banner that eats half the screen
       '.online-mod-variants--phone .online-mod-variant--choose{margin:0 0 .55em;min-height:3.6em;background:rgba(255,176,32,.12);box-shadow:inset 0 0 0 1px rgba(255,176,32,.28);border-left:.25em solid #ffb020}',
       '.online-mod-variants--phone .online-mod-variant--choose:before,.online-mod-variants--phone .online-mod-variant--choose .online-mod-variant__mono{display:none}',

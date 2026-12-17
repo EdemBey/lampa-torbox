@@ -11,6 +11,9 @@
     + '.full-start-new__buttons::-webkit-scrollbar,.full-start__buttons::-webkit-scrollbar{display:none !important}'
     + '.full-start-new__buttons>*,.full-start__buttons>*{flex-shrink:0 !important}'
     + '.full-start-new__buttons .full-start__button,.full-start__buttons .full-start__button,.full-start-new__buttons .full-start__button span,.full-start__buttons .full-start__button span{white-space:nowrap !important}'
+    // online_mod's start button is the way in, as on a phone (mobile_ui.js) and in the TV app: «Смотреть онлайн» and
+    // «Смотреть торрент» are reached from its «Где смотреть»
+    + '.bf-has-main>.view--online_mod,.bf-has-main>.view--torbox{display:none !important}'
     + '</style>');
 
   // a phone with mobile_ui.js lays the buttons out itself (they wrap there)
@@ -29,6 +32,27 @@
       row.addEventListener('scroll', function () { updateFade(row); }, { passive: true });
     }
     updateFade(row);
+  }
+
+  // While online_mod's start button is shown (a button editor may hide it: then the other two stay): first in the row,
+  // moved once as the row is built, so a button editor's own order (it reorders 400ms later) still wins
+  function mainButton(row) {
+    if (!row || phone()) return;
+    var go = $(row).children('.view--online_mod_resume')[0];
+    var on = !!go && !go.classList.contains('hide') && getComputedStyle(go).display !== 'none';
+    row.classList.toggle('bf-has-main', on);
+    if (on && !row._bfMain) {
+      row._bfMain = true;
+      if (row.firstChild !== go) row.insertBefore(go, row.firstChild);
+    }
+  }
+
+  function watchRow(row) {
+    if (!row || row._bfWatch) return;
+    row._bfWatch = true;
+    // plugins add or hide their buttons late; the row only, until the page goes
+    new MutationObserver(function () { mainButton(row); }).observe(row, { childList: true, attributes: true, subtree: true, attributeFilter: ['style', 'class'] });
+    mainButton(row);
   }
 
   function updateFade(row) {
@@ -81,6 +105,7 @@
       e.body.find('.full-start-new__buttons, .full-start__buttons').each(function () {
         fixRow(this);
         updateFade(this);
+        watchRow(this);
       });
     });
   }
