@@ -321,7 +321,7 @@
     return order.filter(function (c) {
       return c.yani_type !== 'tv' && c.yani_type !== 'movie' && (!c.tmdb || keyOf(c) === pageKey);
     }).map(function (c) {
-      return { url: c.yani_url, title: shortTitle(c.title || c.name, showName), kind: c.yani_kind || '', year: c.yani_year || 0 };
+      return { url: c.yani_url, title: shortTitle(c.title || c.name, showName), kind: c.yani_kind || '', year: c.yani_year || 0, img: c.img || '' };
     });
   }
 
@@ -823,8 +823,173 @@
     openKodik({ yani_url: url, title: title }, movie);
   };
 
+  // @module ova-select
+  // LampaX Episodes.seasonsSheet: Lampa's «Season» select on the episodes screen lists the seasons from the first and
+  // «OVA» (the card's yani_ovas) after the last; Lampa lists them last to first with no OVA. Null: not a season select.
+  function seasonSelectItems(items, ovas, current) {
+    if (!items || !items.length || !ovas || !ovas.length) return null;
+    for (var i = 0; i < items.length; i++) if (!items[i] || typeof items[i].season !== 'number') return null;
+    var out = items.slice().sort(function (a, b) { return a.season - b.season; });
+    out.push({ title: 'OVA', subtitle: String(ovas.length), ova: true, selected: current === 'ova' });
+    return out;
+  }
+
+  // The OVAs as one season of Lampa's episodes screen (LampaX Episodes.ovasOf): the header «OVA» with the count, a row
+  // per OVA (its picture, «title · kind year») that open(o) answers. Lampa fills row.params itself, so its onEnter is
+  // swapped on the way out.
+  function ovaSeason(ovas, open, count) {
+    return {
+      name: 'OVA',
+      // Lampa sets the screen's season count from this: the real one, so Left and the select still reach every season
+      seasons_count: count,
+      overview: '',
+      vote_average: 0,
+      air_date: '',
+      episodes: ovas.map(function (o, i) {
+        var kept = {};
+        var ep = {
+          episode_number: i + 1,
+          // not 0: Lampa's mark of a row is made from its season and number, and TMDB's specials (season 0) have the same numbers
+          season_number: 'ova',
+          name: o.title + (o.kind || o.year ? ' · ' + [o.kind, o.year || ''].filter(Boolean).join(' ') : ''),
+          // a dated row: Lampa greys out and counts the days to an undated one; the year is all YummyAnime gives
+          air_date: (o.year || 2000) + '-01-01',
+          runtime: 0,
+          img: o.img || ''
+        };
+        Object.defineProperty(ep, 'params', {
+          enumerable: true,
+          get: function () {
+            var p = {};
+            for (var k in kept) p[k] = kept[k];
+            p.onEnter = function () { open(o); };
+            return p;
+          },
+          set: function (v) { kept = v || {}; }
+        });
+        return ep;
+      })
+    };
+  }
+
+  // The season Left/Right goes to from `current` (a number, or 'ova' after the last season); null at either end.
+  function seasonNeighbour(current, step, total, hasOva) {
+    var order = [];
+    for (var i = 1; i <= total; i++) order.push(i);
+    if (hasOva) order.push('ova');
+    var at = order.indexOf(current) + step;
+    return order.indexOf(current) < 0 || at < 0 || at >= order.length ? null : order[at];
+  }
+
+  // LampaX Episodes.zeroOf: the «00» row above episode 1 (no name: Lampa writes «Серия 0»).
+  function zeroEpisode(season, card) {
+    return { episode_number: 0, season_number: season, name: '', air_date: '', runtime: 0, original_name: card.original_name };
+  }
+  // A copy of Lampa's season data with the «00» row first: the data is Lampa's cached TMDB answer, never written to.
+  function withZero(d, row) {
+    var out = {};
+    for (var k in d) out[k] = d[k];
+    out.episodes = [row].concat(d.episodes);
+    if (d.episodes_original && d.episodes_original !== d.episodes) out.episodes_original = [row].concat(d.episodes_original);
+    else if (d.episodes_original) out.episodes_original = out.episodes;
+    return out;
+  }
+  // What Left/Right on the season header does: a key held down or pressed again while the screen is drawn again is taken
+  // and does nothing; a season past either end is not taken (Lampa's own Left opens the menu).
+  function seasonKey(to, repeat, busy) {
+    if (repeat || busy) return to === null ? 'pass' : 'ignore';
+    return to === null ? 'pass' : 'go';
+  }
+  // @end ova-select
+
+  // The episodes screen as the TV app's Episodes.java: «OVA» after the last season (a season-like list), Left/Right on the
+  // season header between seasons and OVA, an anime season's «00» row when Kodik or Alloha have its episode 0.
+  function wrapEpisodes() {
+    var onEpisodes = function (card) {
+      var act = Lampa.Activity.active();
+      return act && act.component === 'episodes' && act.card && card && act.card.id === card.id ? act : null;
+    };
+    var ovas = function (act) { return act.card.yani_ovas || []; };
+    var show = Lampa.Select.show;
+    Lampa.Select.show = function (params) {
+      var act = Lampa.Activity.active();
+      var items = act && act.component === 'episodes' && act.card && params && seasonSelectItems(params.items, ovas(act), act.season);
+      if (!items) return show.apply(this, arguments);
+      var copy = {};
+      for (var k in params) copy[k] = params[k];
+      copy.items = items;
+      copy.onSelect = function (a) {
+        return params.onSelect.call(this, a.ova ? { season: 'ova', title: a.title } : a);
+      };
+      return show.call(this, copy);
+    };
+
+    // the screen being built (Lampa.Api.seasons is asked for it by season, before it is the active activity)
+    var building = null;
+    var made = Lampa.Component.get('episodes');
+    Lampa.Component.add('episodes', function (object) {
+      building = object;
+      return made.apply(this, arguments);
+    });
+    var lastKey = 0;
+
+    var seasons = Lampa.Api.seasons;
+    Lampa.Api.seasons = function (card, from, done) {
+      var mine = building && from && from.length === 1 && building.card && card && building.card.id === card.id &&
+        from[0] === (building.season || Lampa.Utils.countSeasons(card));
+      if (!mine) return seasons.apply(this, arguments);
+      // the screen's own question, once: online_mod's prefetch and its own episodes screen ask for the same card and season
+      var object = building;
+      building = null;
+      var season = from[0];
+      if (season === 'ova') {
+        var v = {};
+        v.ova = ovaSeason(card.yani_ovas || [], function (o) { window.YummyAnime.openPart(card, o.url, o.title); },
+          object.seasons_count || Lampa.Utils.countSeasons(card));
+        return done(v);
+      }
+      var zero = window.online_mod_zero;
+      return seasons.call(this, card, from, function (v) {
+        var d = v && v[season];
+        var has = function (list) { return list.some(function (e) { return e.episode_number === 0; }); };
+        if (d && d.episodes && zero && season > 0 && !has(d.episodes_original || d.episodes)) {
+          // a known answer goes into the list now; a late one redraws the screen when the focus is still on its header
+          var sync = true;
+          zero(card, season, function (hit) {
+            if (!hit) return;
+            if (sync) v[season] = withZero(d, zeroEpisode(season, card));
+            else {
+              var now = onEpisodes(card);
+              if (now && (now.season || Lampa.Utils.countSeasons(card)) === season && $('.season-info.focus').length) Lampa.Activity.replace({ season: season });
+            }
+          });
+          sync = false;
+        }
+        done(v);
+      }, arguments[3], arguments[4]);
+    };
+
+    // Left/Right on the season header: the season before and after (OVA sits after the last season)
+    document.addEventListener('keydown', function (e) {
+      if (e.keyCode !== 37 && e.keyCode !== 39 || !$('.season-info.focus').length) return;
+      var act = Lampa.Activity.active();
+      if (!act || act.component !== 'episodes' || !act.card) return;
+      var total = act.seasons_count || Lampa.Utils.countSeasons(act.card);
+      var to = seasonNeighbour(act.season || Lampa.Utils.countSeasons(act.card), e.keyCode === 39 ? 1 : -1, total, ovas(act).length > 0);
+      var what = seasonKey(to, e.repeat, Date.now() - lastKey < 600);
+      if (what === 'pass') return;
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      if (what === 'go') {
+        lastKey = Date.now();
+        Lampa.Activity.replace({ season: to });
+      }
+    }, true);
+  }
+
   function start() {
     Lampa.Lang.add(TEXT);
+    wrapEpisodes();
     Lampa.Api.sources.yani = source;
     ['yummyani_tmdb', 'yummyani_tmdb2', 'yummyani_tmdb3', 'yummyani_tmdb4'].forEach(function (old) {
       if (Lampa.Storage.get(old, '')) Lampa.Storage.set(old, '');

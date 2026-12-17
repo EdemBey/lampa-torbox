@@ -22757,7 +22757,7 @@
         finished = true;
         clearTimeout(timer);
         clearTimeout(stepTimer);
-        var res = { status: status, rows: rows, similars: extra && extra.similars || null, message: extra && extra.message || '' };
+        var res = { status: status, rows: rows, similars: extra && extra.similars || null, message: extra && extra.message || '', cut: cut };
         var entry = { res: res, labels: labels && labels.season ? labels.season.slice() : [], done: walked, all: status === 'none' || status === 'choose' || status === 'ok' && !cut };
         // a list placed before Lampa split a single TMDB season keeps TMDB's numbers, an anime's before the other
         // sources' season lists came (watch.alt) is not placed yet: neither is kept
@@ -24554,6 +24554,65 @@
     }
     // looked up ahead: the sources that answer every season and voice in one go; the others start on the episode's screen
     episodesScreen.prefetch = ['alloha', 'kodik', 'rezka2', 'turbo'];
+
+    // LampaX Episodes.zeroOf, for Lampa's own episodes screen (yummyani.js): does Kodik or Alloha have this anime season's
+    // episode 0 (an OVA kept there)? done(bool) at once for a known answer, else when both answered; one search per card+season.
+    // @module zero-row
+    // A source's rows (episodeVariants: {season, voice, element}) hold an episode 0 of this season only when a row is numbered
+    // 0 there (its proven place, else its own numbers); never by absolute numbering (guess/pinRow: S2's 0 would be S1's finale).
+    function zeroRow(rows, season) {
+      return (rows || []).some(function (r) {
+        var el = r.element || {};
+        var w = el.watch_place;
+        if (w) return +w.season === +season && +w.episode === 0;
+        return parseInt(el.season) === +season && el.episode !== undefined && el.episode !== '' && parseInt(el.episode) === 0;
+      });
+    }
+    // The answer of one source: a hit, or a proven miss (a list that was read); an error, a pick or a cut is neither.
+    function zeroVerdict(res, season, covered) {
+      // a list cut short (timeout, a season that failed) or not covering this season proves no miss
+      if (res && res.status === 'ok') return { hit: zeroRow(res.rows, season), proven: !res.cut && covered !== false };
+      return { hit: false, proven: !!res && res.status === 'none' };
+    }
+    // @end zero-row
+    var zeroSeen = { cache: {}, wait: {} };
+    window.online_mod_zero = function (card, season, done) {
+      var key = watch.id(card) + ':' + season;
+      if (zeroSeen.cache[key] !== undefined) return done(zeroSeen.cache[key]);
+      if (zeroSeen.wait[key]) return zeroSeen.wait[key].push(done);
+      var names = Balancers.filter(function (b) {
+        return !b.disabled && (b.name === 'kodik' || b.name === 'alloha');
+      }).map(function (b) {
+        return b.name;
+      });
+      if (!names.length || !animeSkip.isAnime(card)) return done(false);
+      var waiting = zeroSeen.wait[key] = [done];
+      var left = names.length;
+      var hit = false;
+      var proven = true;
+      var pin = { season: season, episode: 0 };
+      names.forEach(function (name) {
+        var tries = 0;
+        var answered = false;
+        (function ask() {
+          episodeVariants(card, name, pin, function (res, covered) {
+            if (answered) return;
+            if (!covered && tries++ < 1) return ask();
+            answered = true;
+            var v = zeroVerdict(res, season, covered);
+            hit = hit || v.hit;
+            proven = proven && v.proven;
+            if (--left) return;
+            // an error or a source that wanted a pick is no answer: told for this call only, asked again next time
+            if (hit || proven) zeroSeen.cache[key] = hit;
+            delete zeroSeen.wait[key];
+            waiting.forEach(function (w) {
+              w(hit);
+            });
+          });
+        })();
+      });
+    };
 
     function loadOnline(object, balancer, pin, pick) {
       if (online_loading) return;
