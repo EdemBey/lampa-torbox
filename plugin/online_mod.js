@@ -20051,8 +20051,10 @@
       search: false,
       kp: true,
       imdb: false,
-      // a browser asks it through the helper (Utils.proxy), so it is on where one is set
-      disabled: disable_dbg && !isAndroid && !Utils.helperServer()
+      // a browser asks it through the helper (Utils.proxy), so it is on where one is set; a getter: the address set later counts at once
+      get disabled() {
+        return disable_dbg && !isAndroid && !Utils.helperServer();
+      }
     }, {
       name: 'videoseed',
       title: 'VideoSeed',
