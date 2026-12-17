@@ -10,3 +10,19 @@ export function yaniTarget(pathname, search) {
   if (/[\s\\]/.test(search || '')) return null;
   return YANI_API + m[1] + (search || '');
 }
+
+// A body read chunk by chunk and stopped the moment it passes `cap` bytes (null then), never buffered whole first.
+export async function readCapped(body, cap) {
+  if (!body) return Buffer.alloc(0);
+  const parts = [];
+  let size = 0;
+  for await (const chunk of body) {
+    size += chunk.length;
+    if (size > cap) {
+      body.cancel?.().catch(() => {});
+      return null;
+    }
+    parts.push(Buffer.from(chunk));
+  }
+  return Buffer.concat(parts);
+}

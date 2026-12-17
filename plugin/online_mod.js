@@ -1981,9 +1981,13 @@
             if (response) cb[0](response);else cb[1]();
           });
         };
-        var net = new Lampa.Reguest();
-        net.timeout(5000);
-        net.silent(this.api + path, function (json) {
+        var api = this.api;
+        // yummyani.js' ask goes through the helper where api.yani.tv is blocked
+        (window.yani_ask || function (p, ok, bad) {
+          var net = new Lampa.Reguest();
+          net.timeout(5000);
+          net.silent(api + p, ok, bad);
+        })(path, function (json) {
           settle(json && json.response);
         }, function () {
           settle();
