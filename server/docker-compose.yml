@@ -21,6 +21,11 @@ services:
     environment:
       # The owner's Alloha API token for /search: in .env next to this file (never committed).
       ALLOHA_TOKEN: ${ALLOHA_TOKEN:-}
+      # The owner's own Turbo (obrut) link, as LampaX's Settings → Turbo domain and id: in .env too.
+      TURBO_DOMAIN: ${TURBO_DOMAIN:-}
+      TURBO_ID: ${TURBO_ID:-}
+      # Torrents with no TorBox key: Lampa reaches TorrServer through this helper at /ts.
+      TORRSERVER: http://torrserver:8090
     volumes:
       # WireGuard profile from `wgcf generate`, kept on the host and never committed.
       # The container runs as uid 1000, which must be able to read it.
@@ -28,6 +33,22 @@ services:
     read_only: true
     tmpfs:
       - /tmp
+      # HLS segments of the smart stream (smart.mjs): a job is paused when it runs ahead, so 2g is enough.
+      - /tmp/smart:size=2g,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    logging: *logging
+
+  # The torrent engine for torrents with no TorBox key (Lampa's own TorrServer client); reached only through alloha's /ts.
+  torrserver:
+    # MatriX.152, pinned by digest.
+    image: ghcr.io/yourok/torrserver:MatriX.152@sha256:3931b898b70cd30364efaebf1432fe4691237f33279653c534ee68dc1a412d4a
+    container_name: alloha-torrserver
+    restart: unless-stopped
+    volumes:
+      # Its settings and torrent list survive a rebuild.
+      - torrserver:/opt/ts/config
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
@@ -49,3 +70,6 @@ services:
     security_opt:
       - no-new-privileges:true
     logging: *logging
+
+volumes:
+  torrserver:

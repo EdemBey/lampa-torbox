@@ -1,9 +1,9 @@
 #!/bin/sh
 set -e
-# A bind mount of a missing file arrives as a directory, which would silently run without WARP.
+# WARP is optional: without server/wireproxy.conf, compose's bind mount arrives as an empty directory
+# and the helper runs direct (Alloha may refuse a datacenter IP; everything else works).
 if [ -d /opt/wireproxy.conf ]; then
-  echo "wireproxy.conf is a directory: create server/wireproxy.conf on the host" >&2
-  exit 1
+  echo "no server/wireproxy.conf: running without Cloudflare WARP" >&2
 fi
 # The container runs as uid 1000, and a host file with mode 600 owned by someone else is unreadable.
 if [ -f /opt/wireproxy.conf ] && [ ! -r /opt/wireproxy.conf ]; then
@@ -31,7 +31,7 @@ if [ -f /opt/wireproxy.conf ]; then
   # "obrut.show" does not cover cdn-xxxx.obrut.show.
   # rezka is reached directly too, its bot check is about the user agent, not WARP.
   # TorBox too: it needs no residential IP, and WARP exits may be blocked.
-  export NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:40000 NO_PROXY=.obrut.show,.superdupercdn.com,rezka.ag,.rezka.ag,hdrezka.ag,.hdrezka.ag,api.torbox.app no_proxy=.obrut.show,.superdupercdn.com,rezka.ag,.rezka.ag,hdrezka.ag,.hdrezka.ag,api.torbox.app
+  export NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:40000 NO_PROXY=.obrut.show,.superdupercdn.com,rezka.ag,.rezka.ag,hdrezka.ag,.hdrezka.ag,api.torbox.app,.tb-cdn.st,torrentio.strem.fun no_proxy=.obrut.show,.superdupercdn.com,rezka.ag,.rezka.ag,hdrezka.ag,.hdrezka.ag,api.torbox.app,.tb-cdn.st,torrentio.strem.fun
 
   # Alloha only hands out usable stream tokens to residential-looking IPs. The tunnel also
   # wedges now and then without exiting — DNS inside it times out and every request fails —

@@ -9,3 +9,4 @@ server/*.test.mjs
 !plugin/*.js
 !plugin/ultra.json
 plugin/rezka-bridge.user.js
+!server/lampa-defaults.js

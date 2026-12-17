@@ -1,4 +1,5 @@
 import assert from 'node:assert';
+import { Readable } from 'node:stream';
 import { decodePlaylist, browserCookie, isCdnHost, masterPlaylist, dddVoiceovers, cdnProxyUrl, proxyPlaylist, handleTurbo } from './turbo.mjs';
 
 // Build a PlayerJS-style blob: junk prefix + base64 JSON with "//" + btoa("c/c/c") markers spliced in.
@@ -128,6 +129,50 @@ try {
   assert.equal(r.statusCode, 400);
   assert.equal(fetchCalled, false);
   console.log('turbo handleTurbo cdn bad host OK');
+} finally {
+  globalThis.fetch = originalFetch;
+}
+
+// The owner's own obrut link (TURBO_DOMAIN, TURBO_ID), as LampaX's TurboRows.ownEmbed
+import { ownEmbed } from './turbo.mjs';
+assert.equal(ownEmbed('abc.obrut.show', 'x1', 'kp=123'), 'https://abc.obrut.show/embed/x1/kinopoisk/123');
+assert.equal(ownEmbed('https://abc.obrut.show/', 'x1', 'imdb=tt0816692'), 'https://abc.obrut.show/embed/x1/imdb/tt0816692');
+assert.equal(ownEmbed('abc', 'x1', 'kp=1'), 'https://abc.obrut.show/embed/x1/kinopoisk/1');
+assert.equal(ownEmbed('evil.com', 'x1', 'kp=1'), '');
+assert.equal(ownEmbed('abc.obrut.show', '', 'kp=1'), '');
+assert.equal(ownEmbed('abc.obrut.show', 'x/../y', 'kp=1'), '');
+assert.equal(ownEmbed('', 'x1', 'kp=1'), '');
+assert.equal(ownEmbed('abc.obrut.show', 'x1', 'imdb=nope'), '');
+console.log('turbo ownEmbed OK');
+
+// an own link to a title obrut does not have answers 404: nothing found, not the human check
+globalThis.fetch = async () => new Response('Not Found', { status: 404 });
+try {
+  const u = new URL('http://h/turbo/playlist');
+  u.searchParams.set('url', 'https://abc.obrut.show/embed/x1/kinopoisk/734884');
+  const r = fakeRes();
+  assert.equal(await handleTurbo({ headers: {} }, r, u, 'http://h'), true);
+  assert.deepEqual(JSON.parse(r.body), { file: [] });
+  console.log('turbo playlist 404 OK');
+} finally {
+  globalThis.fetch = originalFetch;
+}
+
+// the checkbox page answers 404 once the check passed for a title obrut does not have: approved, the window closes
+globalThis.fetch = async () => new Response('Not Found', { status: 404 });
+try {
+  const v = new URL('http://h/turbo/verify');
+  v.searchParams.set('url', 'https://abc.obrut.show/embed/x1/kinopoisk/734884');
+  await handleTurbo({ headers: {} }, fakeRes(), v, 'http://h');
+  const r = fakeRes();
+  // the checkbox posts back to the page; obrut answers that POST with 404 (seen 2026-12-17)
+  const post = Object.assign(Readable.from([Buffer.from('a=1')]), { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' } });
+  assert.equal(await handleTurbo(post, r, new URL('http://h/embed/x1/kinopoisk/734884'), 'http://h'), true);
+  assert.equal(r.statusCode, 200);
+  const st = fakeRes();
+  await handleTurbo({ headers: {} }, st, new URL('http://h/turbo/status'), 'http://h');
+  assert.deepEqual(JSON.parse(st.body), { approved: true });
+  console.log('turbo embed 404 after the check OK');
 } finally {
   globalThis.fetch = originalFetch;
 }

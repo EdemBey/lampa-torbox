@@ -19,6 +19,20 @@ let lastPlaylist = null;
 const isTurboHost = (h) => /(^|\.)obrut\.show$/i.test(h || '');
 export const isCdnHost = (h) => /(^|\.)superdupercdn\.com$/i.test(h || '');
 
+// The user's own obrut link for an id query ('kp=…' or 'imdb=tt…'), as LampaX's TurboRows.ownEmbed builds it from Settings →
+// Turbo domain and id (TURBO_DOMAIN, TURBO_ID); '' without both or without a usable id.
+export function ownEmbed(domain, id, query) {
+  let d = String(domain || '').trim().replace(/^https?:\/\//, '').replace(/\/.*/, '');
+  const i = String(id || '').trim();
+  if (!d || !/^[A-Za-z0-9_-]+$/.test(i)) return '';
+  if (!d.includes('.')) d += '.obrut.show';
+  if (!isTurboHost(d)) return '';
+  const kp = /^kp=(\d{1,9})$/.exec(query || '');
+  if (kp) return 'https://' + d + '/embed/' + i + '/kinopoisk/' + kp[1];
+  const tt = /^imdb=(tt\d+)$/.exec(query || '');
+  return tt ? 'https://' + d + '/embed/' + i + '/imdb/' + tt[1] : '';
+}
+
 export function browserCookie(setCookie, https) {
   // Always drop obrut's domain attribute so the browser treats it as this origin's cookie.
   let s = String(setCookie).replace(/;\s*domain=[^;]*/i, '');
@@ -87,6 +101,8 @@ async function playlist(embed) {
     signal: AbortSignal.timeout(TIMEOUT),
   });
   rememberCookies(up.headers);
+  // obrut has no such title (an own link is built for any id, and an unknown one answers 404): nothing found, no check
+  if (up.status === 404) { await up.body?.cancel(); return { file: [] }; }
   const html = await up.text();
   const cfg = up.ok ? decodePlaylist(html) : null;
   if (cfg && Array.isArray(cfg.file)) {
@@ -364,7 +380,9 @@ export async function handleTurbo(req, res, url, base) {
       let buf = Buffer.from(await up.arrayBuffer());
       let done = false;
       // The player itself came back: whatever cookies made that work are the approval.
-      if (path.startsWith('/embed/') && up.ok && buf.includes('new Player("')) {
+      // or a 404 to the page itself (the checkbox's POST answers it) once the check passed: obrut let us in but has no such title (an own link is built for
+      // any id). The window closes and the playlist then reads "nothing found" instead of the check staying up for good
+      if (path.startsWith('/embed/') && (up.ok && buf.includes('new Player("') || (up.status === 404 && req.method === 'POST'))) {
         for (const part of String(req.headers.cookie || '').split(';')) {
           const i = part.indexOf('=');
           if (i > 0) state.cookies.set(part.slice(0, i).trim(), part.slice(i + 1).trim());
@@ -373,6 +391,7 @@ export async function handleTurbo(req, res, url, base) {
         buf = Buffer.from(DONE_PAGE);
         done = true;
       }
+      const status = done ? 200 : up.status;
       const out = { 'Content-Type': done ? 'text/html; charset=utf-8' : up.headers.get('content-type') || 'text/html; charset=utf-8', 'Cache-Control': 'no-store' };
       const location = up.headers.get('location');
       if (location) out.Location = location.replace(/^https:\/\/[^/]*obrut\.show/i, base);
@@ -381,7 +400,7 @@ export async function handleTurbo(req, res, url, base) {
       const secure = base.startsWith('https:');
       const cookies = (up.headers.getSetCookie ? up.headers.getSetCookie() : []).map((c) => browserCookie(c, secure));
       if (cookies.length) out['Set-Cookie'] = cookies;
-      res.writeHead(up.status, out);
+      res.writeHead(status, out);
       res.end(buf);
       return true;
     }

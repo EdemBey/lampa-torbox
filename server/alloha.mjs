@@ -9,10 +9,12 @@ import http from 'node:http';
 import { Readable, pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { bareLabel, borthFor, numberSame, episodeKey, mapPlaylist, pickQuality, QUALITIES, YB, skipsOf, sourceFor, withDeadline } from './alloha-sign.mjs';
-import { handleTurbo } from './turbo.mjs';
+import { handleTurbo, ownEmbed } from './turbo.mjs';
 import { handleRezka, isRezkaPath } from './rezka.mjs';
 import { handleTorbox } from './torbox.mjs';
 import { serveStatic } from './static.mjs';
+import { handleTorrserver } from './torrserver.mjs';
+import { handleSmart } from './smart.mjs';
 
 const PORT = Number(process.env.PORT || 8790);
 // Alloha drops a session a few minutes in when its requests do not come from a browser, and
@@ -671,6 +673,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) http.createServer(async 
   catch { return send(res, 400, 'bad path'); }
   // The bundled web Lampa (Docker image only); its files are not logged, a page load asks for dozens.
   if (serveStatic(req, res, url.pathname)) return;
+  // TorrServer's streams (Docker image only): a video asks for many ranges, so these are not logged either.
+  if (handleTorrserver(req, res, url)) return;
+  // The smart stream's playlists and segments (Docker image only): one request each, not logged either.
+  if (handleSmart(req, res, url)) return;
   const q = url.searchParams;
   // Behind cloudflared the public scheme is https, and a Location with http:// would be blocked as
   // mixed content. Both halves come from the client, so neither is trusted as is.
@@ -693,9 +699,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) http.createServer(async 
     if (url.pathname === '/search') {
       const token = process.env.ALLOHA_TOKEN || '';
       const query = searchQuery(q);
-      if (!token) return send(res, 503, 'no ALLOHA_TOKEN');
       if (!query) return send(res, 400, 'bad query');
-      return send(res, 200, JSON.stringify(searchAnswer(await apiGet(token, query))), 'application/json; charset=utf-8');
+      // Turbo by the owner's own obrut link too, as LampaX's AllohaRoute answers /search
+      const turbo = ownEmbed(process.env.TURBO_DOMAIN, process.env.TURBO_ID, query);
+      if (!token && !turbo) return send(res, 503, 'no ALLOHA_TOKEN');
+      // Alloha failing must not take Turbo's answer with it
+      const answer = !token ? { data: [] } : turbo ? await apiGet(token, query).then(searchAnswer, () => ({ data: [] })) : searchAnswer(await apiGet(token, query));
+      if (turbo) answer.data.push({ type: 'Turbo', iframeUrl: turbo });
+      return send(res, 200, JSON.stringify(answer), 'application/json; charset=utf-8');
     }
     if (url.pathname === '/page' || url.pathname === '/tracks') {
       if (!isAllowedIframe(src)) return send(res, 400, 'bad url');

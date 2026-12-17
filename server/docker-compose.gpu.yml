@@ -1,0 +1,12 @@
+# Intel/AMD GPU for the smart stream's encoder (VAAPI); start.sh adds this file when /dev/dri/renderD128 exists.
+# By hand: RENDER_GID=$(stat -c %g /dev/dri/renderD128) docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
+# The render group's GID differs per host, so the container's user (uid 1000) joins it by number.
+services:
+  alloha:
+    # the image with Debian's ffmpeg and the VA drivers
+    build:
+      target: gpu
+    devices:
+      - /dev/dri:/dev/dri
+    group_add:
+      - "${RENDER_GID:-109}"
