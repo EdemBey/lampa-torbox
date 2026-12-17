@@ -163,10 +163,12 @@
     '.lxc-grid{display:flex;flex-wrap:wrap;padding:1.5em 1em 3em}',
     '.lxc-tile{width:calc(25% - 1.2em);margin:0 1.2em 1.6em 0;border-radius:1em}',
     '.lxc-tile__pic{width:100%;padding-top:56.25%;border-radius:1em;background:rgba(255,255,255,.08) center/cover no-repeat}',
-    '.lxc-tile__title{margin-top:.6em;font-size:1.2em;line-height:1.3;max-height:2.6em;overflow:hidden}',
+    '.lxc-tile__title{margin-top:.6em;font-size:1.2em;line-height:1.3;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;word-break:break-word}',
     '.lxc-tile.focus .lxc-tile__pic{box-shadow:0 0 0 .25em #fff}',
     // a phone: two a row upright, four sideways
     'body.true--mobile .lxc-tile{width:calc(50% - .8em);margin:0 .8em 1.2em 0}',
+    // the last row clear of the phone's bottom bar
+    'body.true--mobile .lxc-grid{padding-bottom:9em}',
     'body.true--mobile.orientation--landscape .lxc-tile{width:calc(25% - .8em)}'
   ].join('');
 
