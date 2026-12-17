@@ -516,6 +516,12 @@
         if (start.episode > counts[start.season]) return null;
         return hi || at.season === start.season ? at : null;
       },
+      // arm maps this entry's MAL id to the card's whole TMDB show, not to one of its seasons (themoviedb-season null)
+      armWhole: function armWhole(q) {
+        var m = /^shiki:(\d+)$/.exec(q.src || '');
+        var a = m && q.tmdb > 0 ? this.armOf(m[1]) : null;
+        return !!(a && !a.e && a.d === +q.tmdb && a.w);
+      },
       // A Kodik part YummyAnime does not list: arm says which TMDB season it belongs to, and the parts of that
       // season are laid end to end. Proven when they fill the season (or, for the last, running one, do not exceed it).
       // null: arm not answered yet
@@ -741,6 +747,9 @@
         group: function (map, counts, anime, q, alt) {
           var one = q.seasons === 1 && (q.season === 1 || q.season < 0) && (q.max > counts[1] + (counts[2] || 0) || q.min === 1 && q.max > counts[1] && this.whole(q.max, counts));
           if (alt && alt.a && !q.split && (one || this.chain(q.span, q.seasons)) && (!q.src || alt.ys && q.src === 'shiki:' + alt.ys[0])) return this.absolute(alt.a, q.episode, counts);
+          // An entry arm maps to the whole TMDB show (no season: One Piece, Naruto) numbers absolutely, however few of its
+          // episodes a voice has or whether YummyAnime answered (a Kodik list also holds the specials as season 0)
+          if (alt && alt.a && !q.split && q.src && !q.part && q.seasons === 1 && q.season === 1 && this.armWhole(q)) return this.absolute(alt.a, q.episode, counts);
         },
         // a source numbering by its own releases is never guessed
         release: function (map, counts, anime, q) {
@@ -880,7 +889,8 @@
             delete self.armWait[mal];
             delete self.arms['m' + mal];
             self.arms['m' + mal] = entry;
-            if (entry.s >= 1) placed = true;
+            // a season, or the whole show (no season), of this card's show: both place rows
+            if ((entry.s >= 1 || entry.w) && entry.d === +card.id) placed = true;
             if (--left) return;
             var keys = Object.keys(self.arms);
             // shortcut: keeps the 500 newest answers
@@ -896,7 +906,8 @@
           net.silent('https://arm.haglund.dev/api/v2/ids?source=myanimelist&id=' + encodeURIComponent(mal), function (ids) {
             var d = ids && +ids.themoviedb || 0;
             // no TMDB mapping: asked again soon, but not a failure (u): armed() skips such a part
-            done(d ? { t: Date.now(), d: d, s: +ids['themoviedb-season'] || 0 } : { t: Date.now(), e: 1, u: 1, d: 0, s: 0 });
+            // w: no season at all (null) is the whole show; 0 is TMDB's specials (an OVA, a film), never a show's numbering
+            done(d ? { t: Date.now(), d: d, s: +ids['themoviedb-season'] || 0, w: ids['themoviedb-season'] === null ? 1 : 0 } : { t: Date.now(), e: 1, u: 1, d: 0, s: 0 });
           }, function () {
             done({ t: Date.now(), e: 1, d: 0, s: 0 });
           });
@@ -1253,7 +1264,8 @@
           min: Math.min.apply(null, nums),
           max: Math.max.apply(null, nums),
           split: this.isSplit(card),
-          seasons: seasons,
+          // a source may count its seasons otherwise than its list (Kodik's season 0 is the specials, not a season)
+          seasons: typeof info.seasons == 'number' ? info.seasons : seasons,
           // the source's [min, max] per season, for sources whose lists hold one season at a time
           span: typeof info.span == 'function' ? info.span() : info.span,
           tmdb: this.id(card).indexOf('tmdb_') === 0 ? card.id : 0
@@ -1263,6 +1275,8 @@
         // what the rules cannot prove another source may: fetched once, used when the list is placed again
         if (place === null && anime && (!q.src || /^shiki:/.test(q.src)) && items) this.alt(card);
         if (place === null && q.part && q.part.index < 0 && q.part.all && items) this.arm(card, q.part.all);
+        // a lone Kodik entry (not merged): arm may tell it is the whole show
+        else if (place === null && anime && items && !q.part && q.season === 1 && q.seasons === 1 && /^shiki:(\d+)$/.test(q.src)) this.arm(card, [{ shiki: q.src.slice(6) }]);
         // read by the match menu (phase 2c)
         element.watch_q = q;
         // one file without its list (TorBox) proves no run-on numbering: only its own numbers
@@ -1410,10 +1424,11 @@
       // it in YummyAnime's order, else by its own numbers (LampaX's WatchPlaceRow guess, the owner's call 2026-12-08)
       guess: function guess(pin, loose, card) {
         var abs = +pin.episode;
-        (card.seasons || []).forEach(function (s) {
+        var alt = this.altOf(card);
+        // TMDB's own number of a run-on season (One Piece S2 = 62..77) is already counted from the first season
+        if (!this.runOn(alt && alt.a, +pin.season, this.counts(card))) (card.seasons || []).forEach(function (s) {
           if (s.season_number > 0 && s.season_number < pin.season) abs += s.episode_count || 0;
         });
-        var alt = this.altOf(card);
         var own = null;
         for (var i = 0; i < loose.length; i++) {
           var el = loose[i].element;
@@ -1906,6 +1921,24 @@
       if (cap) best = Math.min(best, cap);
       return !best ? '' : best >= 2160 ? '4K' : best >= 1080 ? 'FHD' : best >= 720 ? 'HD' : 'SD';
     }
+    // The «Season» select of «По сериям», as the TV app's Seasons sheet lists it (LampaX Episodes.seasonsSheet): the seasons
+    // from the first, then «OVA», the card's OVA/ONA/special parts (yani_ovas, YummyAnime's
+    // viewing order) that TMDB keeps inside the show or has no card for
+    function seasonChoices(card, total, current) {
+      var L = Lampa.Lang.translate;
+      var out = [];
+      for (var i = 1; i <= total; i++) out.push({ title: L('torrent_serial_season') + ' ' + i, season: i, selected: current === i });
+      var ovas = card && card.yani_ovas || [];
+      if (ovas.length) out.push({ title: L('online_mod_ova'), subtitle: String(ovas.length), ova: true });
+      return out;
+    }
+    // A Kodik season saved as an index of the list ordered by id (before season 0 went last): the season's id
+    function legacySeason(seasons, index) {
+      var old = seasons.slice().sort(function (a, b) {
+        return a.id - b.id;
+      })[index];
+      return old ? old.id : undefined;
+    }
     // a source's list of similar titles settled by the user, per card and source (kept for the next search)
     var similarTitles = {
       store: 'online_mod_similar',
@@ -1964,7 +1997,7 @@
      * the YummyAnime timings of its own upload ({segments}). Alloha: the helper's /skips url ({url}), only; replaces TheIntroDB. Regular TV series: TheIntroDB/IntroDB urls ({url}).
      */
     var animeSkip = {
-      api: 'https://api.yani.tv',
+      api: 'https://api.yani.tv', // the browser's direct path (its CORS lets the Lang header through); yummyani.js' yani_ask handles the rest
       cache: {},
       pending: {},
       get: function get(path, ok, fail) {
@@ -1981,9 +2014,13 @@
             if (response) cb[0](response);else cb[1]();
           });
         };
-        var net = new Lampa.Reguest();
-        net.timeout(5000);
-        net.silent(this.api + path, function (json) {
+        var api = this.api;
+        // yummyani.js' ask goes through the helper where api.yani.tv is blocked
+        (typeof window !== 'undefined' && window.yani_ask || function (p, ok, bad) {
+          var net = new Lampa.Reguest();
+          net.timeout(5000);
+          net.silent(api + p, ok, bad);
+        })(path, function (json) {
           settle(json && json.response);
         }, function () {
           settle();
@@ -15715,6 +15752,7 @@
         };
         kodik_merged = true;
         choice.season = 0;
+        choice.season_id = undefined;
         choice.voice = 0;
         choice.voice_name = '';
         if (wanted) {
@@ -16006,6 +16044,8 @@
 
       this.extendChoice = function (saved) {
         Lampa.Arrays.extend(choice, saved, true);
+        // a save of before the season id was kept holds an index into the list as it was ordered then (season 0 first)
+        if (saved && saved.season_id === undefined) choice.legacy_season = +saved.season || 0;
       };
       /**
        * Сброс фильтра
@@ -16033,6 +16073,7 @@
 
       this.filter = function (type, a, b) {
         choice[a.stype] = b.index;
+        if (a.stype == 'season') choice.season_id = extract.seasons[b.index] && extract.seasons[b.index].id;
         if (a.stype == 'voice') choice.voice_name = filter_items.voice[b.index];
         component.reset();
         filter();
@@ -16103,10 +16144,16 @@
             }
           }
         });
+        // Kodik's season "0" is the specials (One Piece's subtitles): after the real seasons, so the list opens on the show
         seasons.sort(function (a, b) {
-          return a.id - b.id;
+          return (a.id == 0) - (b.id == 0) || a.id - b.id;
         });
         kodik_merged = false;
+        // the saved index of the old order (ascending ids) names a season: kept by its id from now on
+        if (choice.legacy_season !== undefined) {
+          choice.season_id = legacySeason(seasons, choice.legacy_season);
+          delete choice.legacy_season;
+        }
         extract = {
           items: items,
           seasons: seasons
@@ -16126,6 +16173,13 @@
           voice_info: [],
           voice_note: []
         };
+        // the season the user picked, by id (the list's order is not theirs)
+        if (choice.season_id !== undefined && !kodik_merged) {
+          var picked = extract.seasons.map(function (x) {
+            return x.id;
+          }).indexOf(choice.season_id);
+          if (picked >= 0) choice.season = picked;
+        }
         if (!filter_items.season[choice.season]) choice.season = 0;
 
         if (extract.seasons.length) {
@@ -16214,7 +16268,9 @@
                 episode: parseInt(episode_id),
                 shikimori: translation.shikimori_id || '',
                 kodik_voice: voice_name,
-                watch_info: kodik_merged ? { src: 'shiki:' + translation.shikimori_id, part: part } : translation.shikimori_id ? { src: 'shiki:' + translation.shikimori_id } : null,
+                watch_info: kodik_merged ? { src: 'shiki:' + translation.shikimori_id, part: part } : translation.shikimori_id ? { src: 'shiki:' + translation.shikimori_id, seasons: extract.seasons.filter(function (x) {
+                  return x.id != 0;
+                }).length || extract.seasons.length } : null,
                 link: link
               });
             }
@@ -21704,6 +21760,7 @@
         online_mod_skip_recap: { ru: 'Пропустить пересказ', en: 'Skip recap' },
         online_mod_episodes_short: { ru: ' эп.', en: ' ep.' },
         online_mod_season: { ru: 'Сезон', en: 'Season' },
+        online_mod_ova: { ru: 'OVA', en: 'OVA', uk: 'OVA' },
         online_mod_episode: { ru: 'Серия', en: 'Episode' },
         online_mod_watch_ask: { ru: 'какая это серия в Lampa?', en: 'which episode is it in Lampa?' },
         online_mod_watch_by: { ru: 'По данным', en: 'According to' },
@@ -21758,6 +21815,8 @@
         online_mod_variants_hold: { ru: 'удерж. OK', en: 'hold OK' },
         online_mod_variants_hint_hold: { ru: 'действия и порядок', en: 'actions and order' },
         online_mod_variants_retry_all: { ru: 'Обновить все', en: 'Reload all' },
+        online_mod_variants_vsources: { ru: 'Балансеры', uk: 'Балансери', en: 'Sources of this voice' },
+        online_mod_variants_vactions: { ru: 'Действия балансера', uk: 'Дії балансера', en: "Source's actions" },
         online_mod_trakt_id: { ru: 'Trakt: Client ID', en: 'Trakt: Client ID' },
         online_mod_trakt_secret: { ru: 'Trakt: Client Secret', en: 'Trakt: Client Secret' },
         online_mod_trakt_in: { ru: 'Войти: код на экране, ввести на телефоне', en: 'Sign in: a code on screen, entered on the phone' },
@@ -22782,7 +22841,7 @@
     // @module variants-store
     episodeVariants.store = 'online_mod_variants_v2';
     // bump when the placement rules change: answers saved under older rules are not reused
-    episodeVariants.rules = 7;
+    episodeVariants.rules = 9;
     episodeVariants.all = function () {
       if (!episodeVariants.mem) {
         var old = Lampa.Storage.get('online_mod_variants', '{}');
@@ -23135,6 +23194,8 @@
       var timeline = object.episode && object.episode.data && object.episode.data.timeline || {};
       // a phone lists voices, not sources: what the sources found merged by voice (vlist), see voices()
       var phone = !!(window.matchMedia && window.matchMedia('(max-width:767px)').matches);
+      // TV / desktop / landscape phone: LampaX's WhereScreen look (voices as tiles three to a line, its sizes)
+      var wide = !phone;
       // voices, not sources, on every screen as the TV app's WhereScreen and a phone list them (the owner's call, 2026-12-17);
       // phone stays for the narrow layout only
       var voices = true;
@@ -23143,6 +23204,9 @@
       // phone: the source chip picked as a filter (null: every source), and whether the first voice row is the watched one
       var vFilter = null;
       var vMineTop = false;
+      // the remote has not moved yet: the focus goes to «Продолжить», else the first voice, as WhereScreen's does
+      var moved = false;
+      var landing = false;
       var srcs = null;
       var cont = null;
       var stats = null;
@@ -23152,6 +23216,8 @@
       var focusable = function focusable(item) {
         item.on('hover:focus', function (e) {
           last = e.target;
+          // a focus the screen did not put itself (mouse, touch, remote) ends the first-look focus
+          if (!landing) moved = true;
           scroll.update($(e.target), true);
         });
         return item;
@@ -23419,7 +23485,7 @@
       var resume = function resume() {
         var g = rec && groups[rec.b];
         // phone: the watched voice is the list's first row already, the sticky bar would be the same button twice
-        if (voices && vMineTop) {
+        if (phone && vMineTop) {
           cont.hide().removeClass('selector');
           if (last === cont[0]) last = null;
           return;
@@ -23497,7 +23563,39 @@
         failed.wrap.toggle(!vFilter);
 
       };
-      // phone: one row per voice, its best source plays on a tap; the count lists the other sources
+      // a voice's sources, each with the voice's name there and its quality
+      var sourcesOf = function sourcesOf(e) {
+        moved = true;
+        Lampa.Select.show({
+          title: e.name,
+          items: e.all.map(function (x) {
+            return { title: [x.g.b.title, voiceLabel(x.r.voice)].filter(function (t, i, a) { return t && a.indexOf(t) === i; }).join(' \u00B7 '), subtitle: x.q || '', x: x };
+          }),
+          onBack: function onBack() {
+            Lampa.Controller.toggle('content');
+          },
+          onSelect: function onSelect(a) {
+            Lampa.Controller.toggle('content');
+            open(a.x.g.b, pickOf(a.x));
+          }
+        });
+      };
+      // hold on a voice (WhereScreen.voiceMenu): its sources, and the best source's actions
+      var voiceMenu = function voiceMenu(e, best) {
+        moved = true; // the held voice stays the focus when the menu closes
+        Lampa.Select.show({
+          title: e.name,
+          items: [{ title: L('online_mod_variants_vsources'), subtitle: e.all.length, k: 0 }, { title: L('online_mod_variants_vactions'), subtitle: best.g.b.title, k: 1 }],
+          onBack: function onBack() {
+            Lampa.Controller.toggle('content');
+          },
+          onSelect: function onSelect(a) {
+            Lampa.Controller.toggle('content');
+            if (a.k) actions(best.g.b);else sourcesOf(e);
+          }
+        });
+      };
+      // one row per voice, its best source plays on a tap or OK; the count lists the other sources
       var voiceList = function voiceList() {
         if (!vlist) return;
         var found = [];
@@ -23548,7 +23646,7 @@
         var keep = last && $.contains(vlist[0], last) ? $(last).closest('.online-mod-variants__vrow').data('k') : null;
         if (keep) last = null;
         vlist.empty().toggle(list.length > 0);
-        var MAX = 8;
+        var MAX = wide ? 24 : 8;
         list.slice(0, vAll || list.length <= MAX + 1 ? list.length : MAX).forEach(function (e) {
           var best = e.all[0];
           var item = $('<div class="online-mod-variants__vrow"><div class="online-mod-variants__vmain selector"><div class="online-mod-variants__vplay"></div><div class="online-mod-variants__vtext"><div class="online-mod-variants__vname"></div><div class="online-mod-variants__vsub"></div></div></div></div>').data('k', e.k);
@@ -23557,32 +23655,31 @@
           if (e.mine) main.find('.online-mod-variants__vname').append($('<i></i>').text(L('online_mod_variants_mine')));
           main.find('.online-mod-variants__vsub').text(e.all.length > 1 ? L('online_mod_variants_also').replace('{b}', best.g.b.title).replace('{n}', e.all.length - 1) : best.g.b.title);
           main.append(badgeChip(best.q));
+          if (e.mine) item.addClass('online-mod-variants__vrow--mine');
           main.on('hover:enter', function () {
             open(best.g.b, pickOf(best));
           });
-          // hold: the source's own menu (open it, move it, reload), as on the TV
+          // hold: «Балансеры» (the voice's sources) and «Действия балансера» (open it, move it, reload), as WhereScreen's
           main.on('hover:long', function () {
-            actions(best.g.b);
+            voiceMenu(e, best);
           });
           if (e.all.length > 1) {
-            var more = focusable($('<div class="online-mod-variants__vmore selector"><span></span></div>'));
-            more.find('span').text(e.all.length);
-            more.on('hover:enter', function () {
-              Lampa.Select.show({
-                title: e.name,
-                items: e.all.map(function (x) {
-                  return { title: x.g.b.title, subtitle: x.q || '', x: x };
-                }),
-                onBack: function onBack() {
-                  Lampa.Controller.toggle('content');
-                },
-                onSelect: function onSelect(a) {
-                  Lampa.Controller.toggle('content');
-                  open(a.x.g.b, pickOf(a.x));
-                }
+            if (wide) {
+              // a tile is one stop: the count is a chip in it, a click on it lists the sources, hold OK does the same
+              var cnt = chip(e.all.length, 'online-mod-variants__count-chip');
+              cnt.on('click', function (ev) {
+                ev.stopPropagation();
+                sourcesOf(e);
               });
-            });
-            item.append(more);
+              main.append(cnt);
+            } else {
+              var more = focusable($('<div class="online-mod-variants__vmore selector"><span></span></div>'));
+              more.find('span').text(e.all.length);
+              more.on('hover:enter', function () {
+                sourcesOf(e);
+              });
+              item.append(more);
+            }
           }
           vlist.append(item);
           if (keep === e.k) last = main[0];
@@ -23591,8 +23688,10 @@
           var all = focusable($('<div class="online-mod-variants__vall selector"></div>').text(L('online_mod_variants_more').replace('{n}', list.length - MAX)));
           all.on('hover:enter', function () {
             vAll = true;
+            moved = true;
             last = null;
             voiceList();
+            last = vlist.find('.online-mod-variants__vmain').eq(MAX)[0] || null;
             refresh();
           });
           vlist.append(all);
@@ -23600,6 +23699,15 @@
         // the watched voice is already the first row: the sticky «Продолжить» below would be the same button twice
         vMineTop = !!(list[0] && list[0].mine);
         if (cont) resume();
+        if (!moved && !phone) {
+          var to = cont && cont.hasClass('selector') && !phone ? cont : vlist.find('.online-mod-variants__vmain').first();
+          if (to.length && !to.hasClass('focus')) {
+            last = to[0];
+            landing = true;
+            refresh();
+            landing = false;
+          }
+        }
       };
       // the column's progress, the hero's totals and the «Продолжить» row
       var summary = function summary() {
@@ -23617,8 +23725,10 @@
           if (!top || (RANK[g.badge] || 0) > (RANK[top.badge] || 0)) top = g;
         });
         // the chips carry each source's count on a phone: the line stays only while something still searches
-        colHead.find('.online-mod-variants__progress-text').text(loading ? L('online_mod_variants_searching').replace('{k}', loading) : voices ? '' : L('online_mod_variants_found').replace('{x}', ok).replace('{n}', total));
-        colHead.find('.online-mod-variants__progress').toggle(!voices || loading > 0);
+        // wide: «Нашли в 7 из 12 · ещё ищут 3» and the bar stay, as WhereScreen's header has them
+        var foundText = L('online_mod_variants_found').replace('{x}', ok).replace('{n}', total);
+        colHead.find('.online-mod-variants__progress-text').text(wide ? foundText + (loading ? ' \u00B7 ' + L('online_mod_variants_searching').replace('{k}', loading) : '') : loading ? L('online_mod_variants_searching').replace('{k}', loading) : voices ? '' : foundText);
+        colHead.find('.online-mod-variants__progress').toggle(wide || !voices || loading > 0);
         colHead.find('.online-mod-variants__progress-bar i').css('width', (total ? (total - loading) / total * 100 : 100) + '%');
         stats.find('b').eq(0).text(top && top.badge || '—');
         stats.find('span').eq(0).text(L('online_mod_variants_best') + (top && top.badge ? ' · ' + top.b.title : ''));
@@ -23730,6 +23840,7 @@
         if (!$('#online-mod-variants-css').length) $('head').append('<style id="online-mod-variants-css">' + variantsScreen.css + '</style>');
         if (Lampa.Storage.field('animation') === false) html.addClass('online-mod-variants--static');
         if (phone) html.addClass('online-mod-variants--phone');
+        if (wide) html.addClass('online-mod-variants--wide');
         if (voices) html.addClass('online-mod-variants--voices');
         var enabled = Balancers.filter(function (b) {
           return !b.disabled;
@@ -23918,16 +24029,23 @@
             Lampa.Controller.collectionFocus(last || false, scroll.render());
           },
           up: function up() {
+            moved = true;
             if (Navigator.canmove('up')) Navigator.move('up');else Lampa.Controller.toggle('head');
           },
           down: function down() {
+            moved = true;
+            // «Продолжить» is as wide as the tiles under it: Down lands on the first voice, not the one below its middle
+            var first = last === cont[0] && !phone ? vlist.find('.online-mod-variants__vmain').first() : null;
+            if (first && first.length) return Lampa.Controller.collectionFocus(first[0], scroll.render());
             Navigator.move('down');
           },
           left: function left() {
+            moved = true;
             if (Navigator.canmove('left')) Navigator.move('left');else Lampa.Controller.toggle('menu');
           },
           // voice tiles and the bottom buttons sit side by side
           right: function right() {
+            moved = true;
             Navigator.move('right');
           },
           back: function back() {
@@ -24051,6 +24169,51 @@
       '.focus .online-mod-variants__chip--error{background:#ff5d63;color:#fff}',
       '.online-mod-variants--static *{animation:none!important;transition:none!important}',
       '.online-mod-variants--static .focus{transform:none!important}',
+      // wide (TV, desktop, a phone on its side): LampaX's WhereScreen — its sizes are the app's sp over 11.4 dp to the em, its text bigger for a sofa
+      '.online-mod-variants--wide .online-mod-variants__still-top span{font-size:1.05em}',
+      '.online-mod-variants--wide .online-mod-variants__stopped{font-size:1.14em}',
+      '.online-mod-variants--wide .online-mod-variants__series{font-size:1.05em;font-weight:500}',
+      '.online-mod-variants--wide .online-mod-variants__meta span{font-size:1.14em;background:rgba(255,255,255,.08);color:rgba(255,255,255,.9)}',
+      '.online-mod-variants--wide .online-mod-variants__overview{font-size:1.14em}',
+      '.online-mod-variants--wide .online-mod-variants__stats b{font-size:1.93em}',
+      '.online-mod-variants--wide .online-mod-variants__stats span{display:block;font-size:1.05em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.online-mod-variants--wide .online-mod-variants__hint{font-size:1.05em}',
+      '.online-mod-variants--wide .online-mod-variants__hint i{font-size:.92em}',
+      '.online-mod-variants--wide .online-mod-variants__where{font-size:2.1em;line-height:1.2}',
+      '.online-mod-variants--wide .online-mod-variants__count{font-size:1.14em;margin-top:0}',
+      '.online-mod-variants--wide .online-mod-variants__progress-text{font-size:1.14em}',
+      '.online-mod-variants--wide .scroll--mask{-webkit-mask-image:none;mask-image:none}',
+      '.online-mod-variants--wide .scroll__content{padding-top:0}',
+      '.online-mod-variants--wide .online-mod-variants__body{padding:.5em 1em 3em .3em}',
+      '.online-mod-variants--wide .online-mod-variants__srcs{margin:0 0 .5em}',
+      '.online-mod-variants--wide .online-mod-variants__src{min-height:0;padding:.7em 1.1em;border-radius:.9em;font-size:1.23em;background:rgba(255,255,255,.06)}',
+      '.online-mod-variants--wide .online-mod-variants__src b{margin-left:.6em;padding:0;border-radius:0;background:none;font-size:1em;font-weight:inherit}',
+      '.online-mod-variants--wide .online-mod-variants__src.is-on,.online-mod-variants--wide .online-mod-variants__src.is-on.focus{background:#f0a020}',
+      '.online-mod-variants--wide .online-mod-variants__src.is-on b{background:none}',
+      '.online-mod-variants--wide .online-mod-variants__src.focus{background:#fff}',
+      '.online-mod-variants--wide .online-mod-variants__src.is-off{opacity:.4}',
+      '.online-mod-variants--wide .online-mod-variants__utils{margin:0 0 1em;padding:0;border:0}',
+      '.online-mod-variants--wide .online-mod-variants__util{font-size:1.4em;font-weight:500}',
+      '.online-mod-variants--wide .online-mod-variants__resume b{font-size:1.58em}',
+      '.online-mod-variants--wide .online-mod-variants__resume small{font-size:1.14em}',
+      '.online-mod-variants--wide .online-mod-variants__play:before{font-size:1.2em}',
+      '.online-mod-variants--wide .online-mod-variant__mono{width:2.44em;height:2.44em;margin-right:.81em;border-radius:.49em;font-size:1.23em}',
+      '.online-mod-variants--wide .online-mod-variant__title{font-size:1.58em;font-weight:500}',
+      '.online-mod-variants--wide .online-mod-variant__subtitle{font-size:1.14em}',
+      '.online-mod-variants--wide .online-mod-variants__chip{font-size:.96em}',
+      '.online-mod-variants--wide .online-mod-variant__status{width:.67em;height:.67em;margin-left:.41em;font-size:1.93em;line-height:.67em}',
+      '.online-mod-variants--wide .online-mod-variant__status.is-loading{font-size:1.3em;width:1.3em;height:1.3em;margin-left:.8em}',
+      '.online-mod-variants--wide .online-mod-variants__vlist{display:flex;flex-wrap:wrap;margin:0}',
+      '.online-mod-variants--wide .online-mod-variants__vrow{position:relative;box-sizing:border-box;width:calc((100% - 1.5em) / 3);margin:0 .5em .5em 0}',
+      '.online-mod-variants--wide .online-mod-variants__vmain{display:flex;align-items:center;padding:.6em .7em .6em .9em;border-radius:.9em;background:rgba(255,255,255,.06)}',
+      '.online-mod-variants--wide .online-mod-variants__vmain.focus{background:#fff;color:#000;transform:scale(1.015);box-shadow:0 .8em 2em rgba(0,0,0,.4)}',
+      '.online-mod-variants--wide .online-mod-variants__vplay,.online-mod-variants--wide .online-mod-variants__vsub,.online-mod-variants--wide .online-mod-variants__vname i{display:none}',
+      '.online-mod-variants--wide .online-mod-variants__vtext{flex:1;min-width:0}',
+      '.online-mod-variants--wide .online-mod-variants__vname{font-size:1.3em;font-weight:500;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.online-mod-variants--wide .online-mod-variants__vmain .online-mod-variants__chip{margin-left:.4em}',
+      '.online-mod-variants--wide .online-mod-variants__vrow--mine:before{content:"";position:absolute;z-index:1;left:0;top:.6em;bottom:.6em;width:.25em;border-radius:0 .3em .3em 0;background:#3ddc84}',
+      '.online-mod-variants--wide .online-mod-variants__vall{box-sizing:border-box;width:100%;margin:0 0 .5em;padding:.8em 1.2em;border-radius:.8em;text-align:center;font-size:1.4em;font-weight:500;background:rgba(255,255,255,.06)}',
+      '.online-mod-variants--wide .online-mod-variants__vall.focus{background:#fff;color:#000;opacity:1}',
       '@media screen and (max-width:767px){.online-mod-variants{padding:0 1em}.online-mod-variants__hero{display:none}.online-mod-variants__voices,.online-mod-variants__failed{margin-left:1em}.online-mod-variants__voice{width:49%}.online-mod-variants__progress{width:10em}}',
       // phone (online-mod-variants--phone): a list of voices; sources that found them hide, «Продолжить» sticks to the bottom
       '.online-mod-variants--phone{flex-direction:column;padding:0}.online-mod-variants--phone .online-mod-variants__col{flex:1;min-height:0;padding:0 .8em}.online-mod-variants--voices .online-mod-variant--ok,.online-mod-variants--voices .online-mod-variant--loading,.online-mod-variants--voices .online-mod-variants__voices{display:none!important}',
@@ -24087,23 +24250,23 @@
       '.online-mod-variants--phone .online-mod-variants__util.focus{background:#fff;color:#000}',
       '.online-mod-variants--phone .online-mod-variants__body{padding:.2em 0 1.2em}.online-mod-variants--phone .online-mod-variants__colhead{padding-top:.2em}',
       // the list: one tall row per voice, a play button at the thumb, the source and the quality under the name
-      '.online-mod-variants--voices .online-mod-variants__vlist{margin-top:.5em;border-radius:0;background:none;box-shadow:none;overflow:visible}',
-      '.online-mod-variants--voices .online-mod-variants__vrow{display:flex;align-items:center;margin-bottom:.45em;border-radius:1.1em;overflow:hidden;background:rgba(255,255,255,.055)}',
-      '.online-mod-variants--voices .online-mod-variants__vmain{flex:1;min-width:0;display:flex;align-items:center;min-height:3.9em;padding:.7em 1em;-webkit-tap-highlight-color:transparent;transition:background-color .15s}',
-      '.online-mod-variants--voices .online-mod-variants__vmain:active{background:rgba(255,255,255,.1)}',
-      '.online-mod-variants--voices .online-mod-variants__vrow .online-mod-variants__vmain:not(:last-child){padding-right:.3em}',
-      '.online-mod-variants--voices .online-mod-variants__vplay{position:relative;width:2.6em;height:2.6em;margin-right:.85em;flex-shrink:0;border-radius:50%;background:rgba(255,255,255,.1)}',
-      '.online-mod-variants--voices .online-mod-variants__vplay:before{content:"";position:absolute;left:.97em;top:.89em;border-style:solid;border-width:.42em 0 .42em .68em;border-color:transparent transparent transparent currentColor}',
-      '.online-mod-variants--voices .online-mod-variants__vmain.focus .online-mod-variants__vplay,.online-mod-variants--voices .online-mod-variants__vmain:active .online-mod-variants__vplay{background:#ffb020;color:#241700}',
-      '.online-mod-variants--voices .online-mod-variants__vtext{flex:1;min-width:0}',
-      '.online-mod-variants--voices .online-mod-variants__vname{font-size:1.2em;font-weight:650;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
-      '.online-mod-variants--voices .online-mod-variants__vname i{font-style:normal;margin-left:.6em;font-size:.6em;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#3ddc84;vertical-align:.15em}',
-      '.online-mod-variants--voices .online-mod-variants__vsub{margin-top:.2em;font-size:.85em;opacity:.6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
-      '.online-mod-variants--voices .online-mod-variants__vmain .online-mod-variants__chip{margin-left:.7em}',
-      '.online-mod-variants--voices .online-mod-variants__vmore{width:3.4em;align-self:stretch;display:flex;align-items:center;justify-content:center;flex-shrink:0;-webkit-tap-highlight-color:transparent}',
-      '.online-mod-variants--voices .online-mod-variants__vmore span{min-width:1.9em;height:1.9em;padding:0 .5em;box-sizing:border-box;border-radius:1em;background:rgba(255,255,255,.1);font-size:.85em;font-weight:700;display:flex;align-items:center;justify-content:center}',
-      '.online-mod-variants--voices .online-mod-variants__vall{margin-bottom:.45em;padding:1.1em;border-radius:1.1em;text-align:center;font-weight:600;opacity:.7;background:rgba(255,255,255,.03)}',
-      '.online-mod-variants--voices .online-mod-variants__vmain.focus,.online-mod-variants--voices .online-mod-variants__vmore.focus,.online-mod-variants--voices .online-mod-variants__vall.focus,.online-mod-variants--phone .online-mod-variants__menu.focus{background:rgba(255,255,255,.1)}',
+      '.online-mod-variants--phone .online-mod-variants__vlist{margin-top:.5em;border-radius:0;background:none;box-shadow:none;overflow:visible}',
+      '.online-mod-variants--phone .online-mod-variants__vrow{display:flex;align-items:center;margin-bottom:.45em;border-radius:1.1em;overflow:hidden;background:rgba(255,255,255,.055)}',
+      '.online-mod-variants--phone .online-mod-variants__vmain{flex:1;min-width:0;display:flex;align-items:center;min-height:3.9em;padding:.7em 1em;-webkit-tap-highlight-color:transparent;transition:background-color .15s}',
+      '.online-mod-variants--phone .online-mod-variants__vmain:active{background:rgba(255,255,255,.1)}',
+      '.online-mod-variants--phone .online-mod-variants__vrow .online-mod-variants__vmain:not(:last-child){padding-right:.3em}',
+      '.online-mod-variants--phone .online-mod-variants__vplay{position:relative;width:2.6em;height:2.6em;margin-right:.85em;flex-shrink:0;border-radius:50%;background:rgba(255,255,255,.1)}',
+      '.online-mod-variants--phone .online-mod-variants__vplay:before{content:"";position:absolute;left:.97em;top:.89em;border-style:solid;border-width:.42em 0 .42em .68em;border-color:transparent transparent transparent currentColor}',
+      '.online-mod-variants--phone .online-mod-variants__vmain.focus .online-mod-variants__vplay,.online-mod-variants--phone .online-mod-variants__vmain:active .online-mod-variants__vplay{background:#ffb020;color:#241700}',
+      '.online-mod-variants--phone .online-mod-variants__vtext{flex:1;min-width:0}',
+      '.online-mod-variants--phone .online-mod-variants__vname{font-size:1.2em;font-weight:650;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.online-mod-variants--phone .online-mod-variants__vname i{font-style:normal;margin-left:.6em;font-size:.6em;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#3ddc84;vertical-align:.15em}',
+      '.online-mod-variants--phone .online-mod-variants__vsub{margin-top:.2em;font-size:.85em;opacity:.6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.online-mod-variants--phone .online-mod-variants__vmain .online-mod-variants__chip{margin-left:.7em}',
+      '.online-mod-variants--phone .online-mod-variants__vmore{width:3.4em;align-self:stretch;display:flex;align-items:center;justify-content:center;flex-shrink:0;-webkit-tap-highlight-color:transparent}',
+      '.online-mod-variants--phone .online-mod-variants__vmore span{min-width:1.9em;height:1.9em;padding:0 .5em;box-sizing:border-box;border-radius:1em;background:rgba(255,255,255,.1);font-size:.85em;font-weight:700;display:flex;align-items:center;justify-content:center}',
+      '.online-mod-variants--phone .online-mod-variants__vall{margin-bottom:.45em;padding:1.1em;border-radius:1.1em;text-align:center;font-weight:600;opacity:.7;background:rgba(255,255,255,.03)}',
+      '.online-mod-variants--phone .online-mod-variants__vmain.focus,.online-mod-variants--phone .online-mod-variants__vmore.focus,.online-mod-variants--phone .online-mod-variants__vall.focus,.online-mod-variants--phone .online-mod-variants__menu.focus{background:rgba(255,255,255,.1)}',
       // a source that wants a title picked: a compact amber row, not a banner that eats half the screen
       '.online-mod-variants--phone .online-mod-variant--choose{margin:0 0 .55em;min-height:3.6em;background:rgba(255,176,32,.12);box-shadow:inset 0 0 0 1px rgba(255,176,32,.28);border-left:.25em solid #ffb020}',
       '.online-mod-variants--phone .online-mod-variant--choose:before,.online-mod-variants--phone .online-mod-variant--choose .online-mod-variant__mono{display:none}',
@@ -24139,20 +24302,30 @@
       });
       var chooseSeason = function chooseSeason() {
         var total = object.seasons_count || Lampa.Utils.countSeasons(card);
-        var select = [];
-        for (var i = total; i > 0; i--) {
-          select.push({
-            title: Lampa.Lang.translate('torrent_serial_season') + ' ' + i,
-            season: i,
-            selected: object.season == i
-          });
-        }
+        var select = seasonChoices(card, total, +object.season);
         Lampa.Select.show({
           title: Lampa.Lang.translate('torrent_serial_season'),
           items: select,
           onSelect: function onSelect(a) {
+            if (a.ova) return chooseOva();
             Lampa.Controller.toggle('content');
             Lampa.Activity.replace({ season: a.season });
+          },
+          onBack: function onBack() {
+            Lampa.Controller.toggle('content');
+          }
+        });
+      };
+      // «OVA»: the card's OVA/ONA/special parts; a pick opens that part on Kodik (the TV app's Where to watch for an OVA)
+      var chooseOva = function chooseOva() {
+        Lampa.Select.show({
+          title: Lampa.Lang.translate('online_mod_ova'),
+          items: card.yani_ovas.map(function (o, i) {
+            return { title: (i + 1) + '. ' + o.title, subtitle: [o.kind, o.year || ''].filter(Boolean).join(', '), ova: o };
+          }),
+          onSelect: function onSelect(a) {
+            Lampa.Controller.toggle('content');
+            if (window.YummyAnime && window.YummyAnime.openPart) window.YummyAnime.openPart(card, a.ova.url, a.ova.title);
           },
           onBack: function onBack() {
             Lampa.Controller.toggle('content');
