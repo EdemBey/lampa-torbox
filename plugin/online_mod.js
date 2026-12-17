@@ -1983,7 +1983,7 @@
         };
         var api = this.api;
         // yummyani.js' ask goes through the helper where api.yani.tv is blocked
-        (window.yani_ask || function (p, ok, bad) {
+        (typeof window !== 'undefined' && window.yani_ask || function (p, ok, bad) {
           var net = new Lampa.Reguest();
           net.timeout(5000);
           net.silent(api + p, ok, bad);
