@@ -6,15 +6,60 @@
 // belongs to this server. After that the server reads playlists on its own until obrut
 // asks again, and online_mod then shows the checkbox again.
 import { Readable, pipeline } from 'node:stream';
+import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { readBody } from './body.mjs';
 const TIMEOUT = 20000;
 const PARENT = 'https://on.kinohub.vip/'; // the site kinobox's links are issued to
 // Shown instead of obrut's player once the check passes: the phone (or the TV iframe) only had to tick the box.
 const DONE_PAGE = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Turbo</title><body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#111;color:#fff;font:600 1.3em system-ui,sans-serif;text-align:center"><div><div style="font-size:3em;color:#4caf50">✓</div>Готово, смотрите на телевизоре</div></body>';
 
-// One user per helper: the obrut host, the approval cookies and the browser that earned them.
-const state = { host: '', cookies: new Map(), ua: '', approved: false };
+// One user per helper: the obrut host, the approval cookies (name → value, with their expiry in ms where obrut gave one)
+// and the user agent of the browser that earned them. Kept in a file (TURBO_STATE) so a restart of the helper keeps the approval.
+const state = { host: '', cookies: new Map(), expires: new Map(), seen: new Set(), ua: '', approved: false };
+let stateFile = '';
 let lastPlaylist = null;
+
+const warn = (what, e) => console.warn('turbo: ' + what + ' (' + (e && e.code || e && e.name || 'error') + ')'); // never a cookie value
+
+// Cookie name → [value, expiry ms or 0] on disk; the file holds the approval, so it is written 0600, atomically.
+export function saveState() {
+  if (!stateFile) return;
+  try {
+    const cookies = {};
+    for (const [k, v] of state.cookies) cookies[k] = [v, state.expires.get(k) || 0];
+    mkdirSync(dirname(stateFile), { recursive: true });
+    const tmp = stateFile + '.tmp';
+    writeFileSync(tmp, JSON.stringify({ host: state.host, ua: state.ua, approved: state.approved, seen: [...state.seen], cookies }), { mode: 0o600 });
+    renameSync(tmp, stateFile);
+  } catch (e) { warn('state not saved', e); }
+}
+
+// Point the state at a file and read what it holds; a missing or broken file leaves the state as it is.
+export function useStateFile(file) {
+  stateFile = file || '';
+  if (!stateFile) return;
+  let o;
+  try { o = JSON.parse(readFileSync(stateFile, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') warn('state unreadable', e); return; }
+  if (!o || typeof o !== 'object' || !o.cookies || typeof o.cookies !== 'object') return;
+  state.host = typeof o.host === 'string' && isTurboHost(o.host) ? o.host : '';
+  state.ua = typeof o.ua === 'string' ? o.ua : '';
+  state.cookies.clear();
+  state.expires.clear();
+  for (const [k, v] of Object.entries(o.cookies)) {
+    if (Array.isArray(v) && typeof v[0] === 'string') { state.cookies.set(k, v[0]); if (v[1] > 0) state.expires.set(k, Number(v[1])); }
+  }
+  state.seen = new Set(Array.isArray(o.seen) ? o.seen.filter((x) => typeof x === 'string') : []);
+  state.approved = o.approved === true && !expired('wd_approval');
+}
+
+// The approval cookie lives as long as obrut said (Max-Age / Expires); only then the check is asked again.
+function expired(name) {
+  const t = state.expires.get(name);
+  return !!t && t <= Date.now();
+}
+
+const isApproved = () => state.approved && !expired('wd_approval');
 
 const isTurboHost = (h) => /(^|\.)obrut\.show$/i.test(h || '');
 export const isCdnHost = (h) => /(^|\.)superdupercdn\.com$/i.test(h || '');
@@ -49,16 +94,49 @@ export function browserCookie(setCookie, https) {
   return s;
 }
 
-function rememberCookies(headers) {
-  for (const line of headers.getSetCookie ? headers.getSetCookie() : []) {
-    const pair = line.split(';')[0];
-    const i = pair.indexOf('=');
-    if (i > 0) state.cookies.set(pair.slice(0, i).trim(), pair.slice(i + 1).trim());
+// One Set-Cookie line → name, value and expiry (ms; 0 = session cookie), or gone when obrut deletes it.
+export function parseSetCookie(line, now = Date.now()) {
+  const parts = String(line).split(';');
+  const i = parts[0].indexOf('=');
+  if (i <= 0) return null;
+  let exp = 0, maxAge = null;
+  for (const a of parts.slice(1)) {
+    const m = /^\s*(expires|max-age)\s*=\s*(.*?)\s*$/i.exec(a);
+    if (!m) continue;
+    if (m[1].toLowerCase() === 'max-age') { if (/^-?\d+$/.test(m[2])) maxAge = Number(m[2]); } else { const t = Date.parse(m[2]); if (!isNaN(t)) exp = t; }
   }
+  if (maxAge !== null) exp = now + maxAge * 1000; // Max-Age wins over Expires
+  return { name: parts[0].slice(0, i).trim(), value: parts[0].slice(i + 1).trim(), exp, gone: exp !== 0 && exp <= now };
 }
 
+function rememberCookies(headers) {
+  let changed = false;
+  for (const line of headers.getSetCookie ? headers.getSetCookie() : []) {
+    const c = parseSetCookie(line);
+    if (!c) continue;
+    state.seen.add(c.name);
+    if (c.gone) { state.cookies.delete(c.name); state.expires.delete(c.name); } else {
+      state.cookies.set(c.name, c.value);
+      if (c.exp) state.expires.set(c.name, c.exp); else state.expires.delete(c.name);
+    }
+    changed = true;
+  }
+  if (changed) saveState();
+}
+
+// The browser's cookies are shared by every port of this machine: of them only obrut's own are kept — the ones obrut set,
+// wd_*, ones already held, and (as the native app keeps the whole WebView jar) any cookie the browser got during the open
+// check: its challenge script may set the approval from JS under a name nobody can know in advance.
+function obrutCookie(name) {
+  return state.seen.has(name) || state.cookies.has(name) || /^wd_/.test(name) || (!!check.before && !check.before.has(name));
+}
+// The check a /turbo/verify opened (memory only): when it started, and the cookie names the browser had before it.
+const check = { at: 0, before: null };
+const checkOpen = () => check.at > 0 && Date.now() - check.at < 10 * 60 * 1000;
+const cookieNames = (h) => new Set(String(h || '').split(';').map((p) => p.split('=')[0].trim()).filter(Boolean));
+
 function cookieHeader(fromBrowser) {
-  const jar = new Map(state.cookies);
+  const jar = new Map([...state.cookies].filter(([k]) => !expired(k)));
   // The challenge script also sets cookies from JS; those reach us only through the browser.
   for (const part of String(fromBrowser || '').split(';')) {
     const i = part.indexOf('=');
@@ -103,13 +181,19 @@ async function playlist(embed) {
   rememberCookies(up.headers);
   // obrut has no such title (an own link is built for any id, and an unknown one answers 404): nothing found, no check
   if (up.status === 404) { await up.body?.cancel(); return { file: [] }; }
+  // obrut busy or down: not the check, so the approval stays and the caller sees an error instead of the checkbox
+  if (up.status === 429 || up.status >= 500) { await up.body?.cancel(); throw new Error('obrut ' + up.status); }
   const html = await up.text();
   const cfg = up.ok ? decodePlaylist(html) : null;
   if (cfg && Array.isArray(cfg.file)) {
-    state.approved = true;
+    if (!state.approved) { state.approved = true; saveState(); }
     return { file: slim(cfg.file) };
   }
+  // obrut asks for the check: what we hold is dead
+  state.cookies.delete('wd_approval');
+  state.expires.delete('wd_approval');
   state.approved = false;
+  saveState();
   return { verify: true, status: up.status };
 }
 
@@ -230,9 +314,10 @@ export async function handleTurbo(req, res, url, base) {
       if (embed.protocol !== 'https:' || !isTurboHost(embed.hostname)) { json(res, 400, { error: 'not a turbo url' }); return true; }
       state.host = embed.hostname;
       if (path === '/turbo/verify') {
-        // Asked for a check, so the approval we hold is dead: /turbo/status waits for a new one.
-        state.cookies.delete('wd_approval');
-        state.approved = false;
+        check.at = Date.now();
+        check.before = null;
+        // The approval is dropped where obrut asked for the check again (playlist()); here it stays, so a second
+        // window (the phone's QR) opened after the first passed does not wipe it.
         // The checkbox page, served from this origin so its requests come back through us.
         res.writeHead(302, { Location: base + embed.pathname + embed.search });
         res.end();
@@ -244,7 +329,7 @@ export async function handleTurbo(req, res, url, base) {
 
     // Cheap poll while the checkbox is open: set once obrut serves the player through the proxy.
     if (path === '/turbo/status') {
-      json(res, 200, { approved: state.approved });
+      json(res, 200, { approved: isApproved() });
       return true;
     }
 
@@ -361,10 +446,13 @@ export async function handleTurbo(req, res, url, base) {
 
     // Reverse proxy for the checkbox page and its scripts (absolute paths on obrut's side).
     if (state.host && /^\/(embed|include|build)\//.test(path)) {
-      state.ua = req.headers['user-agent'] || state.ua;
+      // This request's own agent: another client's request must not rewrite the one that earned the approval.
+      const ua = req.headers['user-agent'] || state.ua || 'Mozilla/5.0';
+      // the browser's cookies when the checkbox page first loads: whatever appears after that came from the check
+      if (checkOpen() && !check.before && path.startsWith('/embed/') && req.method === 'GET') check.before = cookieNames(req.headers.cookie);
       const target = 'https://' + state.host + path + url.search;
       const headers = {
-        'User-Agent': state.ua,
+        'User-Agent': ua,
         Accept: req.headers.accept || '*/*',
         'Accept-Language': req.headers['accept-language'] || 'ru',
         Cookie: cookieHeader(req.headers.cookie),
@@ -382,12 +470,21 @@ export async function handleTurbo(req, res, url, base) {
       // The player itself came back: whatever cookies made that work are the approval.
       // or a 404 to the page itself (the checkbox's POST answers it) once the check passed: obrut let us in but has no such title (an own link is built for
       // any id). The window closes and the playlist then reads "nothing found" instead of the check staying up for good
-      if (path.startsWith('/embed/') && (up.ok && buf.includes('new Player("') || (up.status === 404 && req.method === 'POST'))) {
+      // the 404 only while a check this server opened is on: a stray POST must not store anything
+      if (path.startsWith('/embed/') && (up.ok && buf.includes('new Player("') || (up.status === 404 && req.method === 'POST' && checkOpen()))) {
+        // what obrut set in this very answer is already stored with its expiry; the browser's older copy must not replace it
+        const fresh = new Set((up.headers.getSetCookie ? up.headers.getSetCookie() : []).map((c) => c.split('=')[0].trim()));
         for (const part of String(req.headers.cookie || '').split(';')) {
           const i = part.indexOf('=');
-          if (i > 0) state.cookies.set(part.slice(0, i).trim(), part.slice(i + 1).trim());
+          const name = part.slice(0, i).trim();
+          // the browser's value replaces an old one, and with it the old expiry
+          if (i > 0 && !fresh.has(name) && obrutCookie(name)) { state.cookies.set(name, part.slice(i + 1).trim()); state.expires.delete(name); }
         }
+        check.at = 0;
+        check.before = null;
+        state.ua = ua; // obrut wants the passing browser's agent back
         state.approved = true;
+        saveState();
         buf = Buffer.from(DONE_PAGE);
         done = true;
       }
@@ -412,3 +509,5 @@ export async function handleTurbo(req, res, url, base) {
     return true;
   }
 }
+
+useStateFile(process.env.TURBO_STATE);

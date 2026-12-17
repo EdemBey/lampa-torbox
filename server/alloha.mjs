@@ -15,6 +15,7 @@ import { handleTorbox } from './torbox.mjs';
 import { serveStatic } from './static.mjs';
 import { handleTorrserver } from './torrserver.mjs';
 import { handleSmart } from './smart.mjs';
+import { yaniTarget, readCapped } from './yani.mjs';
 
 const PORT = Number(process.env.PORT || 8790);
 // Alloha drops a session a few minutes in when its requests do not come from a browser, and
@@ -839,6 +840,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) http.createServer(async 
       });
       const text = await up.text();
       return up.ok ? send(res, 200, text, 'text/vtt; charset=utf-8') : empty('cdn ' + up.status);
+    }
+    if (url.pathname.startsWith('/yani/')) {
+      // api.yani.tv through this helper's exit: its WAF drops some networks. GET only, that host only.
+      const target = req.method === 'GET' ? yaniTarget(url.pathname, url.search) : null;
+      if (!target) return send(res, 400, 'bad yani path');
+      const up = await cfetch(target, { headers: { Accept: 'application/json', Lang: req.headers.lang === 'en' ? 'en' : 'ru' }, signal: AbortSignal.timeout(TIMEOUT) });
+      const bodyless = up.status === 204 || up.status === 304;
+      const buf = bodyless ? Buffer.alloc(0) : await readCapped(up.body, 2e6);
+      if (!buf) return send(res, 502, 'too large');
+      return send(res, up.status, bodyless ? undefined : buf, 'application/json; charset=utf-8');
     }
     send(res, 404, 'not found');
   } catch (e) {
