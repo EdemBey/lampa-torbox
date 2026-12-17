@@ -2,8 +2,9 @@
 import assert from 'node:assert';
 import { read, slice } from './_slice.mjs';
 
-const { seasonSelectItems, ovaSeason, seasonNeighbour, zeroEpisode } = new Function(
-  slice(read('yummyani.js'), 'ova-select') + 'return { seasonSelectItems, ovaSeason, seasonNeighbour, zeroEpisode };')();
+const { seasonSelectItems, ovaSeason, seasonNeighbour, zeroEpisode, withZero, seasonKey } = new Function(
+  slice(read('yummyani.js'), 'ova-select') + 'return { seasonSelectItems, ovaSeason, seasonNeighbour, zeroEpisode, withZero, seasonKey };')();
+const { zeroRow, zeroVerdict } = new Function(slice(read('online_mod.js'), 'zero-row') + 'return { zeroRow, zeroVerdict };')();
 
 const lampa = [3, 2, 1].map((n) => ({ title: 'Сезон ' + n, season: n, selected: n === 3 }));
 const out = seasonSelectItems(lampa, [{}, {}], 3);
@@ -36,4 +37,46 @@ assert.strictEqual(seasonNeighbour('ova', 1, 3, true), null);
 assert.strictEqual(seasonNeighbour(2, 1, 3, true), 3);
 
 assert.strictEqual(zeroEpisode(2, { original_name: 'X' }).episode_number, 0);
+
+// the OVA season keeps the real season count, and its rows are marked apart from TMDB's specials (season 0)
+assert.strictEqual(ovaSeason([{ title: 'a' }], () => {}, 4).seasons_count, 4);
+assert.strictEqual(ovaSeason([{ title: 'a' }], () => {}, 4).episodes[0].season_number, 'ova');
+
+// the «00» row goes into a copy: Lampa's cached season data is not written to, the split's episodes_original gets it too
+const row = zeroEpisode(2, {});
+const tmdb = { episodes: [{ episode_number: 1 }], episodes_original: [{ episode_number: 1 }, { episode_number: 2 }] };
+const w = withZero(tmdb, row);
+assert.strictEqual(tmdb.episodes.length, 1);
+assert.strictEqual(tmdb.episodes_original.length, 2);
+assert.strictEqual(w.episodes[0], row);
+assert.strictEqual(w.episodes_original.length, 3);
+const same = { episodes: [{ episode_number: 1 }] };
+same.episodes_original = same.episodes;
+assert.strictEqual(withZero(same, row).episodes_original.length, 2);
+assert.strictEqual(same.episodes.length, 1);
+
+// Left/Right on the header: held or busy is ignored (no rebuild per repeat); past either end falls through to Lampa
+assert.strictEqual(seasonKey(2, false, false), 'go');
+assert.strictEqual(seasonKey(2, true, false), 'ignore');
+assert.strictEqual(seasonKey(2, false, true), 'ignore');
+assert.strictEqual(seasonKey(null, false, false), 'pass');
+assert.strictEqual(seasonKey(null, true, false), 'pass');
+
+// online_mod's zeroRow: only a row numbered 0 in that season; absolute numbering never makes one
+const place = (s, e) => ({ element: { season: 1, episode: 5, watch_place: { season: s, episode: e } } });
+assert(zeroRow([place(2, 0)], 2));
+assert(!zeroRow([place(1, 12)], 2)); // S1's finale, which a guess() would hand to S2's episode 0
+assert(!zeroRow([place(1, 0)], 2));
+assert(zeroRow([{ element: { season: '2', episode: '0' } }], 2)); // unplaced: its own numbers
+assert(!zeroRow([{ element: { season: 2, episode: 1 } }], 2));
+assert(!zeroRow([{ element: { season: 3, episode: 0 } }], 2));
+assert(!zeroRow([{ element: {} }, {}], 2));
+assert(!zeroRow(null, 2));
+// only a read list is an answer; an error or a pick is not cached
+assert.deepStrictEqual(zeroVerdict({ status: 'ok', rows: [place(2, 0)] }, 2), { hit: true, proven: true });
+assert.deepStrictEqual(zeroVerdict({ status: 'ok', rows: [place(1, 12)] }, 2), { hit: false, proven: true });
+assert.deepStrictEqual(zeroVerdict({ status: 'none', rows: [] }, 2), { hit: false, proven: true });
+assert.deepStrictEqual(zeroVerdict({ status: 'error', rows: [] }, 2), { hit: false, proven: false });
+assert.deepStrictEqual(zeroVerdict({ status: 'choose', rows: [] }, 2), { hit: false, proven: false });
+assert.deepStrictEqual(zeroVerdict(null, 2), { hit: false, proven: false });
 console.log('ok');

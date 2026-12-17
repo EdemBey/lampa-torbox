@@ -837,9 +837,11 @@
   // The OVAs as one season of Lampa's episodes screen (LampaX Episodes.ovasOf): the header «OVA» with the count, a row
   // per OVA (its picture, «title · kind year») that open(o) answers. Lampa fills row.params itself, so its onEnter is
   // swapped on the way out.
-  function ovaSeason(ovas, open) {
+  function ovaSeason(ovas, open, count) {
     return {
       name: 'OVA',
+      // Lampa sets the screen's season count from this: the real one, so Left and the select still reach every season
+      seasons_count: count,
       overview: '',
       vote_average: 0,
       air_date: '',
@@ -847,7 +849,8 @@
         var kept = {};
         var ep = {
           episode_number: i + 1,
-          season_number: 0,
+          // not 0: Lampa's mark of a row is made from its season and number, and TMDB's specials (season 0) have the same numbers
+          season_number: 'ova',
           name: o.title + (o.kind || o.year ? ' · ' + [o.kind, o.year || ''].filter(Boolean).join(' ') : ''),
           // a dated row: Lampa greys out and counts the days to an undated one; the year is all YummyAnime gives
           air_date: (o.year || 2000) + '-01-01',
@@ -882,6 +885,21 @@
   function zeroEpisode(season, card) {
     return { episode_number: 0, season_number: season, name: '', air_date: '', runtime: 0, original_name: card.original_name };
   }
+  // A copy of Lampa's season data with the «00» row first: the data is Lampa's cached TMDB answer, never written to.
+  function withZero(d, row) {
+    var out = {};
+    for (var k in d) out[k] = d[k];
+    out.episodes = [row].concat(d.episodes);
+    if (d.episodes_original && d.episodes_original !== d.episodes) out.episodes_original = [row].concat(d.episodes_original);
+    else if (d.episodes_original) out.episodes_original = out.episodes;
+    return out;
+  }
+  // What Left/Right on the season header does: a key held down or pressed again while the screen is drawn again is taken
+  // and does nothing; a season past either end is not taken (Lampa's own Left opens the menu).
+  function seasonKey(to, repeat, busy) {
+    if (repeat || busy) return to === null ? 'pass' : 'ignore';
+    return to === null ? 'pass' : 'go';
+  }
   // @end ova-select
 
   // The episodes screen as the TV app's Episodes.java: «OVA» after the last season (a season-like list), Left/Right on the
@@ -913,16 +931,21 @@
       building = object;
       return made.apply(this, arguments);
     });
+    var lastKey = 0;
 
     var seasons = Lampa.Api.seasons;
     Lampa.Api.seasons = function (card, from, done) {
       var mine = building && from && from.length === 1 && building.card && card && building.card.id === card.id &&
         from[0] === (building.season || Lampa.Utils.countSeasons(card));
       if (!mine) return seasons.apply(this, arguments);
+      // the screen's own question, once: online_mod's prefetch and its own episodes screen ask for the same card and season
+      var object = building;
+      building = null;
       var season = from[0];
       if (season === 'ova') {
         var v = {};
-        v.ova = ovaSeason(card.yani_ovas || [], function (o) { window.YummyAnime.openPart(card, o.url, o.title); });
+        v.ova = ovaSeason(card.yani_ovas || [], function (o) { window.YummyAnime.openPart(card, o.url, o.title); },
+          object.seasons_count || Lampa.Utils.countSeasons(card));
         return done(v);
       }
       var zero = window.online_mod_zero;
@@ -934,11 +957,8 @@
           var sync = true;
           zero(card, season, function (hit) {
             if (!hit) return;
-            if (sync) {
-              var row = zeroEpisode(season, card);
-              d.episodes.unshift(row);
-              if (d.episodes_original && d.episodes_original !== d.episodes) d.episodes_original.unshift(row);
-            } else {
+            if (sync) v[season] = withZero(d, zeroEpisode(season, card));
+            else {
               var now = onEpisodes(card);
               if (now && (now.season || Lampa.Utils.countSeasons(card)) === season && $('.season-info.focus').length) Lampa.Activity.replace({ season: season });
             }
@@ -956,9 +976,14 @@
       if (!act || act.component !== 'episodes' || !act.card) return;
       var total = act.seasons_count || Lampa.Utils.countSeasons(act.card);
       var to = seasonNeighbour(act.season || Lampa.Utils.countSeasons(act.card), e.keyCode === 39 ? 1 : -1, total, ovas(act).length > 0);
+      var what = seasonKey(to, e.repeat, Date.now() - lastKey < 600);
+      if (what === 'pass') return;
       e.stopImmediatePropagation();
       e.preventDefault();
-      if (to !== null && e.type === 'keydown') Lampa.Activity.replace({ season: to });
+      if (what === 'go') {
+        lastKey = Date.now();
+        Lampa.Activity.replace({ season: to });
+      }
     }, true);
   }
 

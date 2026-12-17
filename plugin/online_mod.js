@@ -24557,6 +24557,23 @@
 
     // LampaX Episodes.zeroOf, for Lampa's own episodes screen (yummyani.js): does Kodik or Alloha have this anime season's
     // episode 0 (an OVA kept there)? done(bool) at once for a known answer, else when both answered; one search per card+season.
+    // @module zero-row
+    // A source's rows (episodeVariants: {season, voice, element}) hold an episode 0 of this season only when a row is numbered
+    // 0 there (its proven place, else its own numbers); never by absolute numbering (guess/pinRow: S2's 0 would be S1's finale).
+    function zeroRow(rows, season) {
+      return (rows || []).some(function (r) {
+        var el = r.element || {};
+        var w = el.watch_place;
+        if (w) return +w.season === +season && +w.episode === 0;
+        return parseInt(el.season) === +season && el.episode !== undefined && el.episode !== '' && parseInt(el.episode) === 0;
+      });
+    }
+    // The answer of one source: a hit, or a proven miss (a list that was read); an error, a pick or a cut is neither.
+    function zeroVerdict(res, season) {
+      if (res && res.status === 'ok') return { hit: zeroRow(res.rows, season), proven: true };
+      return { hit: false, proven: !!res && res.status === 'none' };
+    }
+    // @end zero-row
     var zeroSeen = { cache: {}, wait: {} };
     window.online_mod_zero = function (card, season, done) {
       var key = watch.id(card) + ':' + season;
@@ -24567,10 +24584,11 @@
       }).map(function (b) {
         return b.name;
       });
-      if (!names.length || !animeSkip.isAnime(card)) return done(zeroSeen.cache[key] = false);
+      if (!names.length || !animeSkip.isAnime(card)) return done(false);
       var waiting = zeroSeen.wait[key] = [done];
       var left = names.length;
       var hit = false;
+      var proven = true;
       var pin = { season: season, episode: 0 };
       names.forEach(function (name) {
         var tries = 0;
@@ -24580,9 +24598,12 @@
             if (answered) return;
             if (!covered && tries++ < 1) return ask();
             answered = true;
-            if (res && res.status === 'ok' && watch.pinVariants(pin, res.rows, card).length) hit = true;
+            var v = zeroVerdict(res, season);
+            hit = hit || v.hit;
+            proven = proven && v.proven;
             if (--left) return;
-            zeroSeen.cache[key] = hit;
+            // an error or a source that wanted a pick is no answer: told for this call only, asked again next time
+            if (hit || proven) zeroSeen.cache[key] = hit;
             delete zeroSeen.wait[key];
             waiting.forEach(function (w) {
               w(hit);
