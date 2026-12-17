@@ -1981,13 +1981,19 @@
             if (response) cb[0](response);else cb[1]();
           });
         };
-        var net = new Lampa.Reguest();
-        net.timeout(5000);
-        net.silent(this.api + path, function (json) {
-          settle(json && json.response);
-        }, function () {
-          settle();
-        });
+        var self = this;
+        var live = function live() {
+          var net = new Lampa.Reguest();
+          net.timeout(5000);
+          net.silent(self.api + path, function (json) {
+            settle(json && json.response);
+          }, function () {
+            settle();
+          });
+        };
+        // yummyani.js's static mirror of the API answers first when that plugin is loaded
+        var mirror = typeof window !== 'undefined' && window.YummyAnime && window.YummyAnime.mirrorGet;
+        mirror ? mirror(path, settle, live) : live();
       },
       isAnime: function isAnime(card, skip) {
         if (skip && (skip.shikimori || skip.mal)) return true;
