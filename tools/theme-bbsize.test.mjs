@@ -34,4 +34,18 @@ assert.strictEqual(bbCount(960, 0), 0);
 assert.strictEqual(bbCount(NaN, 10), 0);
 assert.strictEqual(bbCount(0, 10), 0);
 assert.strictEqual(bbCount(1920, 0.5), 20); // anomalous em: capped
+// Settings → «Карточек в ряду»: the card em that puts n cards across (1.5 fs indent, 13.8 em a card); 0 = Auto
+const { perEm } = new Function(slice(read('theme.js'), 'theme-bbsize') + '\nreturn { perEm };')();
+assert.strictEqual(perEm(1280, fs(1280), 0), 0);
+assert.strictEqual(perEm(1280, fs(1280), 4), 0); // outside 5..10: Auto
+assert.strictEqual(perEm(1280, fs(1280), 11), 0);
+for (const w of [960, 1280, 1920]) {
+  for (const n of [5, 7, 10]) {
+    const em = perEm(w, fs(w), n);
+    assert(em * fs(w) * 13.8 * n <= w, w + ' ' + n + ' fit');
+    assert(em * fs(w) * 13.8 * (n + 1) > w - 1.5 * fs(w), w + ' ' + n + ' the next one peeks in');
+  }
+}
+assert(perEm(1280, fs(1280), 9) <= 0.72 && perEm(1280, fs(1280), 8) > 0.72); // 9 and more keep the billboard
+assert.strictEqual(bbSize(720, fs(1280), 0.6).ck, 0.6); // the rows area follows the asked size
 console.log('theme-bbsize ok');

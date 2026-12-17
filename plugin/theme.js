@@ -340,6 +340,7 @@
     if (!isOn() && document.body) document.body.classList.remove('lampa-theme--card-down');
     fxApply();
     tvClass();
+    perSync();
     bbSync();
     bakeSync();
     shadowSync();
@@ -437,6 +438,13 @@
       param: { name: 'lampa_theme_billboard', type: 'trigger', default: true },
       field: { name: 'Афиша на главной', description: 'Описание и рейтинги выбранной карточки над рядами' },
       onChange: apply
+    });
+    // LampaX Settings → Cards in a row (7fd1b75): Auto, or 5..10 posters across the screen
+    Lampa.SettingsApi.addParam({
+      component: 'interface',
+      param: { name: PER, type: 'select', default: '0', values: { 0: 'Авто', 5: '5', 6: '6', 7: '7', 8: '8', 9: '9', 10: '10' } },
+      field: { name: 'Карточек в ряду', description: 'Сколько постеров умещается в ряд. Авто: по размеру афиши. Меньше 9 — карточки крупнее афиши, и она скрывается. Телефон: свой вид сеткой' },
+      onChange: perApply
     });
     // LampaX Settings → Background color (53c4c7f): ten dark grounds where no film picture is, graphite by default. Lampa's own «Фон» (background) already switches the picture off, as LampaX's Background does
     var ru = true, gv = {};
@@ -616,7 +624,33 @@
   function bbEnabled() {
     var v = true;
     try { v = String(Lampa.Storage.get('lampa_theme_billboard', 'true')) !== 'false' && !Lampa.Platform.screen('mobile'); } catch (e) {}
-    return isOn() && v && !!document.documentElement.closest;
+    return isOn() && v && !!document.documentElement.closest && !(perCk() > PER_BB_MAX);
+  }
+
+  // the card em asked for in Settings → «Карточек в ряду» (0: Auto; a phone has its own grid)
+  var PER = 'lx_cards_per_row';
+  function perCk(fs) {
+    try {
+      if (Lampa.Platform.screen('mobile')) return 0;
+      return perEm(window.innerWidth, fs || parseFloat(window.getComputedStyle(document.body).fontSize) || 17, parseInt(qGet(PER, '0'), 10));
+    } catch (e) { return 0; }
+  }
+  // the rows' card size outside the billboard (its own rule is more specific and takes the same size)
+  function perSync() {
+    var ck = perCk(), st = document.getElementById('lampa-theme-perrow');
+    if (!st) {
+      st = document.createElement('style');
+      st.id = 'lampa-theme-perrow';
+      document.head.appendChild(st);
+    }
+    st.textContent = ck ? 'body:not(.true--mobile) .items-line .card:not(.card--wide):not(.card--collection){font-size:' + ck + 'em}' : '';
+  }
+  function perApply() {
+    perSync();
+    bbSync();
+    bbRebuild();
+    shadowSync();
+    try { Lampa.Activity.active().activity.resize(); } catch (e) {}
   }
 
   // @module theme-bbsize
@@ -634,17 +668,22 @@
     try { document.body.classList.toggle('lampa-theme--tv', isTv()); } catch (e) {}
   }
 
-  function bbSize(H, fs) {
+  function bbSize(H, fs, want) {
     // ck shrinks below .68 only when the row would not fit above .96 H counted from the old .46 H line (short or wide windows).
     var sizeRows = Math.round(H * 0.46 - 2 * fs);
     var ck = Math.max(0.45, Math.min(0.68, ((H * 0.96 - sizeRows) / fs - 6.85) / 26.4));
     ck = Math.round(ck * 100) / 100;
+    if (want > 0) ck = want; // Settings → «Карточек в ряду»: the cards' size is the user's, the rows area follows it
     // Ряд стоит вплотную к низу окна на любом экране: на высоких (16:10 и выше) под ним больше не остаётся пустой полосы,
     // всё лишнее место уходит фону-афише. На ТВ 960x540 это прежний предел 51%.
     var rows = Math.max(sizeRows, Math.round(H - fs * (6.85 + 26.4 * ck))), bottom = Math.round(rows + 2 * fs);
     return { bottom: bottom, rows: rows, ck: ck, tail: Math.round(2.4 * fs), lift: Math.round(0.7 * fs), fade: [Math.round(2.1 * fs), Math.round(3.3 * fs), Math.round(1 * fs)] };
   }
   // cards to have in a row: the window width over the card width (13.8 card-em, measured), rounded up (the one peeking in at the edge is already counted)
+  // Settings → «Карточек в ряду» (LampaX 7fd1b75: Auto or 5..10): the card em (a factor of the body font size) that puts n cards across
+  // the window, after the row's own indent of 1.5 fs; 0: Auto. Larger than PER_BB_MAX it no longer leaves room for the billboard.
+  var PER_BB_MAX = 0.72;
+  function perEm(W, fs, n) { return n >= 5 && n <= 10 && W > 0 && fs > 0 ? Math.round((W - 1.5 * fs) / (13.8 * n) / fs * 100) / 100 : 0; }
   function bbCount(W, em) { return em > 0 && W > 0 ? Math.min(20, Math.ceil(W / (13.8 * em))) : 0; }
   // @end theme-bbsize
 
@@ -657,7 +696,7 @@
 
   function bbBuild() {
     var H = window.innerHeight, head = (bbQ('.head') || {}).offsetHeight || 66;
-    var fs = parseFloat(window.getComputedStyle(document.body).fontSize) || 17, z = bbSize(H, fs), rows = z.rows;
+    var fs = parseFloat(window.getComputedStyle(document.body).fontSize) || 17, z = bbSize(H, fs, perCk(fs)), rows = z.rows;
     var act = bbQ('.activity--active');
     var actTop = act ? act.getBoundingClientRect().top : head;
     var t = bbQ('.activity--active .items-line__title');
@@ -704,7 +743,7 @@
       B + '.activity--active .activity__body>div>.scroll{margin-top:' + Math.max(0, Math.round(rows - actTop)) + 'px !important;height:' + h + 'px !important;' +
       '-webkit-mask-image:-webkit-linear-gradient(top,rgba(0,0,0,0) 0,rgba(0,0,0,0) ' + z.fade[0] + 'px,#000 ' + z.fade[1] + 'px,#000 ' + (h - z.fade[2]) + 'px,rgba(0,0,0,0) ' + h + 'px) !important}' +
       'body.search--open .lampa-bb,body.search--open .lampa-bb-shade,body.settings--open .lampa-bb,body.settings--open .lampa-bb-shade,body.selectbox--open .lampa-bb,body.selectbox--open .lampa-bb-shade{display:none !important}' +
-      B + '.activity--active .items-line .card{font-size:' + z.ck + 'em' + '}' +
+      B + '.activity--active .items-line .card:not(.card--wide):not(.card--collection){font-size:' + z.ck + 'em' + '}' +
       B + '.activity--active .items-line .card .card__title{-webkit-line-clamp:2 !important;overflow:hidden !important}';
   }
 
@@ -833,10 +872,10 @@
     var v = line.view, a = line.active;
     try {
       // cheap exits first (no layout reads): off, not the TV branch, or all the cards are already there
-      if (!bb.on || !line.tv || line.data.results.length <= line.items.length || !line.render(true).closest('.activity--active')) return;
+      if (!(bb.on || perCk()) || !line.tv || line.data.results.length <= line.items.length || !line.render(true).closest('.activity--active')) return;
       // the size comes from the formula, not from offsetWidth: the cards may still be in their font-size transition
       var fs = parseFloat(window.getComputedStyle(document.body).fontSize) || 17;
-      var n = bbCount(window.innerWidth, bbSize(window.innerHeight, fs).ck * fs);
+      var n = bbCount(window.innerWidth, (bb.on ? bbSize(window.innerHeight, fs, perCk(fs)).ck : perCk(fs)) * fs);
       if (n > line.items.length) {
         line.view = n - 1; // the core loads up to view + 1 ...
         line.active = 0; // ... when active is 0: for a focused card further along it would load a whole extra page
@@ -893,6 +932,7 @@
     // resize_end comes after Lampa has rescaled the font; the window event is a fallback. One timer pair serves both, and a second
     // rebuild follows because the rows keep settling after the rescale.
     if (Lampa.Listener) Lampa.Listener.follow('resize_end', bbResize);
+    if (Lampa.Listener) Lampa.Listener.follow('resize_end', perSync);
     window.addEventListener('resize', bbResize);
     if (Lampa.Listener) Lampa.Listener.follow('line', bbOnLine);
     if (Lampa.Listener) Lampa.Listener.follow('resize_end', shadowSync);

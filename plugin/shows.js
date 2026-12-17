@@ -64,13 +64,10 @@
   }
   // @end shows-core
 
-  // on by default on a phone (the owner's call, 2026-12-15), off elsewhere as in LampaX
+  // on by default everywhere, as in LampaX (the owner's call, 2026-12-16; a phone since 12-15)
   function plainOn() {
-    var v = Lampa.Storage.get(PLAIN, phone());
+    var v = Lampa.Storage.get(PLAIN, true);
     return v === true || v === 'true';
-  }
-  function phone() {
-    return document.body.classList.contains('true--mobile');
   }
 
   function start() {
@@ -84,7 +81,7 @@
         if (from === 'tv' || from === 'movie') e.object.lx_kind = from;
       }
       if (e.type === 'init' || e.type === 'start') screen = e.object;
-      if (e.type === 'start') watch(e.object);
+      try { if (e.type === 'start') watch(e.object); } catch (err) {}
     });
     // Rows TMDB.api does not ask (CUB's recommendations, episode releases, «Продолжить просмотр») lose their drawn cards on
     // a Movies or Series screen too, once Lampa has built them (the owner's call: continue too)
@@ -129,7 +126,7 @@
       var root = $(act.activity.render())[0];
       if (!root || root.lx_plain) return;
       root.lx_plain = true;
-      var all = function () { root.querySelectorAll('.card').forEach(card); };
+      var all = function () { try { Array.prototype.forEach.call(root.querySelectorAll('.card'), card); } catch (err) {} };
       all();
       // until the screen goes (the observer goes with its element)
       new MutationObserver(all).observe(root, { childList: true, subtree: true });
@@ -206,7 +203,7 @@
 
     Lampa.SettingsApi.addParam({
       component: 'interface',
-      param: { name: PLAIN, type: 'trigger', default: phone() },
+      param: { name: PLAIN, type: 'trigger', default: true },
       field: {
         name: ru ? 'Не показывать аниме и мультфильмы в Фильмах и Сериалах' : 'Hide anime and cartoons in Movies and Series',
         description: ru ? 'Кнопка «Ещё» в рядах показывает всё' : 'A row\'s More still lists everything'

@@ -463,6 +463,12 @@
         if (window.AndroidJS && AndroidJS.openBrowser) AndroidJS.openBrowser(link); else window.open(link, '_blank');
       });
       html.append(open);
+      // the same link as a QR for a phone's camera (LampaX DriveSignIn's qr, 656604a); Lampa's own generator, white for a camera
+      try {
+        var qr = $('<div style="width:11em;height:11em;margin:1em auto 0;padding:.5em;background:#fff;border-radius:.5em;box-sizing:content-box"></div>');
+        html.append(qr);
+        Lampa.Utils.qrcode(link, qr, function () { qr.remove(); });
+      } catch (e) {}
       Lampa.Modal.open({
         title: 'Google Drive',
         html: html,
