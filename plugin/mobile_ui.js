@@ -533,9 +533,14 @@
       }
     });
     Lampa.Component.add('lxm_history', historyScreen);
-    var plain = Lampa.Favorite.historyActivity;
+    var plain = Lampa.Favorite.historyActivity, call = Lampa.Router.call;
     if (plain) Lampa.Favorite.historyActivity = function () {
       return daysOn() ? { url: '', component: 'lxm_history', title: Lampa.Lang.translate('menu_history'), page: 1 } : plain.apply(this, arguments);
+    };
+    // the menu hands that screen to Router.call('favorite', screen), which would open its own list
+    Lampa.Router.call = function (name, data) {
+      if (name === 'favorite' && data && data.component === 'lxm_history') return Lampa.Activity.push(data);
+      return call.apply(this, arguments);
     };
     Lampa.SettingsApi.addParam({
       component: 'interface',
