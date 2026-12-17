@@ -64,13 +64,10 @@
   }
   // @end shows-core
 
-  // on by default on a phone (the owner's call, 2026-12-15), off elsewhere as in LampaX
+  // on by default everywhere, as in LampaX (the owner's call, 2026-12-16; a phone since 12-15)
   function plainOn() {
-    var v = Lampa.Storage.get(PLAIN, phone());
+    var v = Lampa.Storage.get(PLAIN, true);
     return v === true || v === 'true';
-  }
-  function phone() {
-    return document.body.classList.contains('true--mobile');
   }
 
   function start() {
@@ -206,7 +203,7 @@
 
     Lampa.SettingsApi.addParam({
       component: 'interface',
-      param: { name: PLAIN, type: 'trigger', default: phone() },
+      param: { name: PLAIN, type: 'trigger', default: true },
       field: {
         name: ru ? 'Не показывать аниме и мультфильмы в Фильмах и Сериалах' : 'Hide anime and cartoons in Movies and Series',
         description: ru ? 'Кнопка «Ещё» в рядах показывает всё' : 'A row\'s More still lists everything'
