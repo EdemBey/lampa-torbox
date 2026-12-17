@@ -21321,8 +21321,6 @@
       this.append = function (item) {
         item.on('hover:focus', function (e) {
           last = e.target;
-          // a focus the screen did not put itself (mouse, touch, remote) ends the first-look focus
-          if (!landing) moved = true;
           scroll.update($(e.target), true);
         });
         scroll.append(item);
@@ -23218,6 +23216,8 @@
       var focusable = function focusable(item) {
         item.on('hover:focus', function (e) {
           last = e.target;
+          // a focus the screen did not put itself (mouse, touch, remote) ends the first-look focus
+          if (!landing) moved = true;
           scroll.update($(e.target), true);
         });
         return item;
