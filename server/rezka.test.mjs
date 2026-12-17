@@ -28,3 +28,10 @@ console.log('rezka host guards OK');
 assert.equal(isRezkaPath('/enc2/x'), true);
 assert.equal(isRezkaPath('/page'), false);
 console.log('rezka isRezkaPath OK');
+
+// FanSerials' player page goes the same way (a browser gets no CORS from it); nothing else, not even its subdomains' lookalikes
+assert.ok(parseProxyPath('/param/Referer=https%3A%2F%2Fx.test%2F/https://malsed.site/met/404900'));
+assert.equal(parseProxyPath('/https://malsed.site.evil.com/met/1'), null);
+assert.equal(parseProxyPath('/http://malsed.site/met/1'), null);
+assert.equal(parseProxyPath('/https://evilmalsed.site/met/1'), null);
+console.log('rezka fanserials OK');

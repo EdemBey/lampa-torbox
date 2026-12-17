@@ -32,7 +32,7 @@ https://edembey.github.io/lampa-torbox/ultra.js
 
 ### online_mod
 
-Фильм или сериал → **Онлайн** → выбрать источник. Балансеры: HDrezka, Filmix, CDNVideoHub, AniLibria.top, Kodik, Naruto Based, Alloha, Turbo. FanSerials — только на Android; Collaps — только когда Lampa открыта по http(s) с адреса без «lampa» в имени. Остальные балансеры исходного online_mod отключены.
+Фильм или сериал → **Онлайн** → выбрать источник. Балансеры: HDrezka, Filmix, CDNVideoHub, AniLibria.top, Kodik, Naruto Based, Alloha, Turbo. Collaps включён с любого адреса; FanSerials в браузере идёт через сервер (адрес сервера задан), на Android напрямую. Остальные балансеры исходного online_mod отключены.
 
 - **Alloha** и **Turbo** работают только через свой сервер (см. [Сервер](#сервер)). Ищутся они через `api.kinobox.tv` (замена отключившегося onomovie.ru), а он отвечает только браузеру: на Android-версии Lampa поиск Alloha и Turbo не найдёт ничего. Если на сервере задан свой токен Alloha, Alloha ищется ещё и через него, см. [Токен Alloha](#токен-alloha).
 - **HDrezka** на Android работает напрямую. В браузере (lampa.mx) сайт не отвечает странице и показывает проверку на бота, поэтому нужен один из вариантов:
