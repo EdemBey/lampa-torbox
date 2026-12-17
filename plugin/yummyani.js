@@ -21,23 +21,61 @@
     { title: 'Фильмы', q: 'types=movie&sort=top&sort_forward=true' },
     { title: 'Случайное', q: 'sort=random', random: true }
   ];
-  var RECS = [
-    { title: 'Рекомендации нейросети · YummyAnime', ai: true },
-    { title: 'Рекомендации зрителей · YummyAnime', ai: false }
-  ];
+  var RECS = [{ ai: true }, { ai: false }];
+  // Labels as native (Lang.java): ru/uk/en by the interface language.
+  var TEXT = {
+    yani_order: { ru: 'Порядок просмотра', uk: 'Порядок перегляду', en: 'Watch order' },
+    yani_order_title: { ru: 'Порядок просмотра · YummyAnime', uk: 'Порядок перегляду · YummyAnime', en: 'Watch order · YummyAnime' },
+    yani_recs_ai: { ru: 'Рекомендации нейросети · YummyAnime', uk: 'Рекомендації нейромережі · YummyAnime', en: 'AI recommendations · YummyAnime' },
+    yani_recs_users: { ru: 'Рекомендации зрителей · YummyAnime', uk: 'Рекомендації глядачів · YummyAnime', en: 'Viewer recommendations · YummyAnime' }
+  };
+  // Answers that came after the page was built wait here for the page to be built again (see wrapFull).
+  var ready = {};
+  function tr(key) {
+    return Lampa.Lang.translate(key);
+  }
 
   var cache = {};
 
   function get(path, ok, err, fresh) {
     if (cache[path] && !fresh) return ok(cache[path]);
-    new Lampa.Reguest().silent(API + path, function (json) {
+    var done = function (json) {
       if (!json || !json.response) return err && err();
       if (Object.keys(cache).length > 100) cache = {};
       if (!fresh) cache[path] = json.response;
       ok(json.response);
-    }, function () {
+    };
+    var fail = function () {
       if (err) err();
-    }, false, { headers: { Lang: 'ru' } }); // without it the API answers in the browser's language
+    };
+    var ask = function (base, good, bad) {
+      new Lampa.Reguest().silent(base + path, good, bad, false, { headers: { Lang: 'ru' } }); // without it the API answers in the browser's language
+    };
+    var helper = helperServer();
+    // api.yani.tv's WAF drops some networks (connect hangs): the helper reaches it through its own exit.
+    // Our own Docker Lampa goes through it at once; elsewhere the API is asked first and the helper is the fallback.
+    if (!helper) return ask(API, done, fail);
+    if (helper === location.origin) return ask(helper + '/yani', done, fail);
+    var settled = false;
+    var viaHelper = function () {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      ask(helper + '/yani', done, fail);
+    };
+    var timer = setTimeout(viaHelper, 4000);
+    ask(API, function (json) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      done(json);
+    }, viaHelper);
+  }
+
+  // online_mod's «Адрес своего сервера» (the Alloha helper), with a scheme.
+  function helperServer() {
+    var s = String(Lampa.Storage.get('online_mod_alloha_server', '') || '').trim().replace(/\/+$/, '');
+    return s && !/^https?:\/\//i.test(s) ? 'https://' + s : s;
   }
 
   function yearOf(s) {
@@ -449,15 +487,23 @@
       orig.call(src, params, function (data) {
         var called = false;
         var finish = function (res) {
-          if (called) return;
+          if (called) {
+            // The 3 s timer won (a cold yani lookup takes longer in a browser): the answer is cached now,
+            // so build the page again once and it takes the rows and the order from `ready`.
+            if (res && (res.order.length || res.ai.length || res.users.length) && params === Lampa.Activity.active() && !Lampa.Player.opened()) {
+              ready[pageKey] = res;
+              Lampa.Activity.replace();
+            }
+            return;
+          }
           called = true;
           // The user left the page while we waited: don't build into a dead activity.
           if (params.component === 'full' && params !== Lampa.Activity.active()) return;
           if (res && (res.ai.length || res.users.length)) {
             delete data.recomend;
             delete data.simular;
-            if (res.ai.length) data.recomend = row(RECS[0].title, res.ai);
-            if (res.users.length) data.simular = row(RECS[1].title, res.users);
+            if (res.ai.length) data.recomend = row(tr('yani_recs_ai'), res.ai);
+            if (res.users.length) data.simular = row(tr('yani_recs_users'), res.users);
           }
           if (res && res.urls.length) {
             data.movie.yani_order_urls = res.urls;
@@ -475,6 +521,11 @@
         setTimeout(finish, 3000);
         if (!data || !data.movie) return finish();
         var pageKey = (params.method || (data.movie.name ? 'tv' : 'movie')) + data.movie.id;
+        if (ready[pageKey]) {
+          var late = ready[pageKey];
+          delete ready[pageKey];
+          return finish(late);
+        }
         yaniData(data.movie, pageKey, params.yani_url, finish);
       }, onerror);
     };
@@ -483,11 +534,11 @@
   function addOrderButton(e) {
     var buttons = e.body.find('.full-start-new__buttons, .full-start__buttons').first();
     if (!buttons.length || buttons.find('.button--yani-order').length) return;
-    var btn = $('<div class="full-start__button selector button--yani-order">' + ORDER_ICON + '<span>Порядок просмотра</span></div>');
+    var btn = $('<div class="full-start__button selector button--yani-order">' + ORDER_ICON + '<span>' + tr('yani_order') + '</span></div>');
     btn.on('hover:enter', function () {
       var ctrl = Lampa.Controller.enabled().name;
       Lampa.Select.show({
-        title: 'Порядок просмотра · YummyAnime',
+        title: tr('yani_order_title'),
         items: e.data.yani_order,
         onSelect: function (a) {
           // This page, another season of the same show or a special living inside it:
@@ -714,6 +765,7 @@
   };
 
   function start() {
+    Lampa.Lang.add(TEXT);
     Lampa.Api.sources.yani = source;
     ['yummyani_tmdb', 'yummyani_tmdb2', 'yummyani_tmdb3', 'yummyani_tmdb4'].forEach(function (old) {
       if (Lampa.Storage.get(old, '')) Lampa.Storage.set(old, '');

@@ -48,7 +48,7 @@ COPY --from=tools /out/ /usr/local/bin/
 WORKDIR /app
 COPY --from=lampa /lampa/ lampa/
 # The build context is the repo root (see docker-compose.yml): ultra.js needs plugin/.
-COPY server/alloha.mjs server/alloha-sign.mjs server/body.mjs server/turbo.mjs server/rezka.mjs server/torbox.mjs server/static.mjs server/torrserver.mjs server/smart.mjs server/warp-check.mjs ./
+COPY server/alloha.mjs server/alloha-sign.mjs server/body.mjs server/turbo.mjs server/rezka.mjs server/torbox.mjs server/static.mjs server/torrserver.mjs server/smart.mjs server/yani.mjs server/warp-check.mjs ./
 COPY --chmod=755 server/entrypoint.sh ./
 
 # /data: what must outlive a restart (Turbo's approval); a named volume mounted there takes this owner.
