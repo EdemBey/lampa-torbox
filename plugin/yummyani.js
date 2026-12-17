@@ -823,8 +823,53 @@
     openKodik({ yani_url: url, title: title }, movie);
   };
 
+  // @module ova-select
+  // LampaX Episodes.seasonsSheet: Lampa's «Season» select on the episodes screen lists the seasons from the first and
+  // «OVA» (the card's yani_ovas) after the last; Lampa lists them last to first with no OVA. Null: not a season select.
+  function seasonSelectItems(items, ovas) {
+    if (!items || !items.length || !ovas || !ovas.length) return null;
+    for (var i = 0; i < items.length; i++) if (!items[i] || typeof items[i].season !== 'number') return null;
+    var out = items.slice().sort(function (a, b) { return a.season - b.season; });
+    out.push({ title: 'OVA', subtitle: String(ovas.length), ova: true });
+    return out;
+  }
+  // @end ova-select
+
+  // Lampa.Select.show on the episodes screen: the season list gets «OVA»; its pick lists the OVAs, each opens on Kodik.
+  function wrapSeasonSelect() {
+    var show = Lampa.Select.show;
+    Lampa.Select.show = function (params) {
+      var act = Lampa.Activity.active();
+      var card = act && act.component === 'episodes' && act.card;
+      var items = card && params && seasonSelectItems(params.items, card.yani_ovas);
+      if (!items) return show.apply(this, arguments);
+      var onSelect = params.onSelect;
+      var copy = {};
+      for (var k in params) copy[k] = params[k];
+      copy.items = items;
+      copy.onSelect = function (a) {
+        if (!a.ova) return onSelect && onSelect.apply(this, arguments);
+        show.call(Lampa.Select, {
+          title: 'OVA',
+          items: card.yani_ovas.map(function (o) {
+            return { title: o.title, subtitle: [o.kind, o.year || ''].filter(Boolean).join(' · '), ova: o };
+          }),
+          onSelect: function (b) {
+            Lampa.Controller.toggle('content');
+            window.YummyAnime.openPart(card, b.ova.url, b.ova.title);
+          },
+          onBack: function () {
+            Lampa.Controller.toggle('content');
+          }
+        });
+      };
+      return show.call(this, copy);
+    };
+  }
+
   function start() {
     Lampa.Lang.add(TEXT);
+    wrapSeasonSelect();
     Lampa.Api.sources.yani = source;
     ['yummyani_tmdb', 'yummyani_tmdb2', 'yummyani_tmdb3', 'yummyani_tmdb4'].forEach(function (old) {
       if (Lampa.Storage.get(old, '')) Lampa.Storage.set(old, '');
