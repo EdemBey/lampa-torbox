@@ -337,7 +337,7 @@
   // the setting turns it back to Lampa's list
   var DAYS = 'lx_history_days';
   function daysOn() {
-    return Lampa.Storage.get(DAYS, true) !== false && !!(Lampa.Maker && Lampa.Router && Lampa.Timeline && Lampa.Timeline.filename);
+    return Lampa.Storage.get(DAYS, true) !== false && !!(Lampa.Maker && Lampa.Router && Lampa.Timeline && Lampa.Timeline.filename) && !(Lampa.Account && Lampa.Account.Permit && Lampa.Account.Permit.sync); // CUB sync: its own watch_history, as Lampa and LampaX have it
   }
 
   // ---- Lampa's bottom bar: Shots after Главная; on Android История in place of Назад ----
@@ -533,12 +533,12 @@
       }
     });
     Lampa.Component.add('lxm_history', historyScreen);
-    var plain = Lampa.Favorite.historyActivity, call = Lampa.Router.call;
-    if (plain) Lampa.Favorite.historyActivity = function () {
+    var plain = Lampa.Favorite.historyActivity, call = Lampa.Router && Lampa.Router.call;
+    if (plain && call) Lampa.Favorite.historyActivity = function () {
       return daysOn() ? { url: '', component: 'lxm_history', title: Lampa.Lang.translate('menu_history'), page: 1 } : plain.apply(this, arguments);
     };
     // the menu hands that screen to Router.call('favorite', screen), which would open its own list
-    Lampa.Router.call = function (name, data) {
+    if (call) Lampa.Router.call = function (name, data) {
       if (name === 'favorite' && data && data.component === 'lxm_history') return Lampa.Activity.push(data);
       return call.apply(this, arguments);
     };

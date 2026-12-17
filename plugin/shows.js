@@ -81,7 +81,7 @@
         if (from === 'tv' || from === 'movie') e.object.lx_kind = from;
       }
       if (e.type === 'init' || e.type === 'start') screen = e.object;
-      if (e.type === 'start') watch(e.object);
+      try { if (e.type === 'start') watch(e.object); } catch (err) {}
     });
     // Rows TMDB.api does not ask (CUB's recommendations, episode releases, «Продолжить просмотр») lose their drawn cards on
     // a Movies or Series screen too, once Lampa has built them (the owner's call: continue too)
@@ -126,7 +126,7 @@
       var root = $(act.activity.render())[0];
       if (!root || root.lx_plain) return;
       root.lx_plain = true;
-      var all = function () { root.querySelectorAll('.card').forEach(card); };
+      var all = function () { try { Array.prototype.forEach.call(root.querySelectorAll('.card'), card); } catch (err) {} };
       all();
       // until the screen goes (the observer goes with its element)
       new MutationObserver(all).observe(root, { childList: true, subtree: true });

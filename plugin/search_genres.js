@@ -49,6 +49,13 @@
         setTimeout(function () { key.data('fired', false); }, 600); // one tap comes as both click and hover:enter
         open(g);
       });
+      // what Lampa's own keys do on focus: the row follows it (its Scroll is not ours to call, the row is moved the same way)
+      key.on('hover:focus', function () {
+        var box = body.parent(), view = box.parent().width(), x = parseFloat(body.data('lxx')) || 0, l = key[0].offsetLeft, r = l + key.outerWidth(true);
+        if (r + x > view) x = view - r - 20;
+        if (l + x < 0) x = -l;
+        body.data('lxx', x).css('transform', 'translate3d(' + x + 'px,0,0)');
+      });
       body.append(key);
     });
   }

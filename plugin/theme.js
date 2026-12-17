@@ -643,7 +643,7 @@
       st.id = 'lampa-theme-perrow';
       document.head.appendChild(st);
     }
-    st.textContent = ck ? 'body:not(.true--mobile) .items-line .card{font-size:' + ck + 'em}' : '';
+    st.textContent = ck ? 'body:not(.true--mobile) .items-line .card:not(.card--wide):not(.card--collection){font-size:' + ck + 'em}' : '';
   }
   function perApply() {
     perSync();
@@ -743,7 +743,7 @@
       B + '.activity--active .activity__body>div>.scroll{margin-top:' + Math.max(0, Math.round(rows - actTop)) + 'px !important;height:' + h + 'px !important;' +
       '-webkit-mask-image:-webkit-linear-gradient(top,rgba(0,0,0,0) 0,rgba(0,0,0,0) ' + z.fade[0] + 'px,#000 ' + z.fade[1] + 'px,#000 ' + (h - z.fade[2]) + 'px,rgba(0,0,0,0) ' + h + 'px) !important}' +
       'body.search--open .lampa-bb,body.search--open .lampa-bb-shade,body.settings--open .lampa-bb,body.settings--open .lampa-bb-shade,body.selectbox--open .lampa-bb,body.selectbox--open .lampa-bb-shade{display:none !important}' +
-      B + '.activity--active .items-line .card{font-size:' + z.ck + 'em' + '}' +
+      B + '.activity--active .items-line .card:not(.card--wide):not(.card--collection){font-size:' + z.ck + 'em' + '}' +
       B + '.activity--active .items-line .card .card__title{-webkit-line-clamp:2 !important;overflow:hidden !important}';
   }
 

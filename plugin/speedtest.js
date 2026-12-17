@@ -30,7 +30,7 @@
     $('.settings-param[data-name="' + NAME + '"] .settings-param__descr').text(line || descr());
   }
   function descr() {
-    return ru() ? 'OK качает файл с Cloudflare 8 секунд по 4 соединениям: скорость, которую это устройство получает из интернета' : 'OK downloads from Cloudflare for 8 seconds over 4 connections: the speed this device gets from the internet';
+    return ru() ? 'OK качает файл с Cloudflare 8 секунд по 4 соединениям (до ~100 МБ и больше трафика на быстрой линии): скорость, которую это устройство получает из интернета' : 'OK downloads from Cloudflare for 8 seconds over 4 connections (up to ~100 MB or more of traffic on a fast line): the speed this device gets from the internet';
   }
 
   // one connection: the file again and again until the deadline, bytes counted as they come
@@ -67,6 +67,7 @@
     show();
     var bytes = 0, start = Date.now(), end = start + MS, ctl = new AbortController(), all = [];
     for (var i = 0; i < STREAMS; i++) all.push(stream(end, function (n) { bytes += n; }, ctl));
+    setTimeout(function () { ctl.abort(); }, MS); // a stalled connection ends with the deadline too
     Promise.all(all).then(function () {
       running = false;
       line = speedLine(mbps(bytes, Math.min(Date.now(), end) - start), ru());
