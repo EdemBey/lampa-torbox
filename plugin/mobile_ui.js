@@ -398,7 +398,7 @@
   // titles change; a param this list doesn't know (another plugin's) keeps its own title, under the groups
   var IFACE = [
     ['', ['interface_size', 'light_version', 'lx_mobile_ui']],
-    ['Содержимое', ['lx_no_animation', 'rus_movie_view', 'rus_movie_main']],
+    ['Содержимое', ['lx_no_animation', 'lx_collections_source', 'rus_movie_view', 'rus_movie_main']],
     ['Карточка', ['card_interfice_poster', 'card_interfice_cover', 'card_interfice_reactions', 'buttons_editor_enabled']],
     ['Тема оформления', ['lampa_theme_enabled', 'lampa_theme_preset', 'lampa_theme_poster', 'lampa_theme_billboard', 'lampa_theme_ground']],
     ['Фон', ['background', 'background_type', 'black_style']],
@@ -446,7 +446,7 @@
   // and the user's Edit wins afterwards
   var MENU = [
     'main', 'movie', 'tv', 'lx_shows', 'cartoon', 'anime', 'YummyAnime', 'Русское', // what to watch
-    'Shots', 'feed', 'relise', 'timetable', // what's new
+    'Shots', 'feed', 'relise', 'lx_collections', 'timetable', // what's new
     'favorite', 'history', 'subscribes', 'mytorrents', // the user's own
     'catalog', 'filter', 'myperson', 'Спорт', 'achievements' // tools and the rest
   ];
