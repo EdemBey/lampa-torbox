@@ -947,7 +947,8 @@ try {
     },
     // ▶ Play's release: the biggest cached one in the wanted audio languages (none wanted: any), never a whole disc;
     // the first of equal sizes (the list's own order). items: the list's rows {cached, size, raw_title, filename, audio_langs}
-    best(items, wanted) {
+    // maxBytes: a ceiling (0 none) that gives way when nothing is under it
+    best(items, wanted, maxBytes = 0) {
       const want = new Set((wanted || []).map((l) => String(l).toUpperCase()));
       let best = null;
       (items || []).forEach((t) => {
@@ -955,8 +956,14 @@ try {
         if (want.size && !(t.audio_langs || []).some((l) => want.has(String(l).toUpperCase()))) return;
         if (!best || (Number(t.size) || 0) > (Number(best.size) || 0)) best = t;
       });
+      if (maxBytes && best && best.size > maxBytes) {
+        const under = Picks.best((items || []).filter((t) => !(Number(t.size) > maxBytes)), wanted);
+        if (under) return under;
+      }
       return best;
     },
+    // No audio language set (native: all): the interface language's, ru -> RU, uk -> UK or RU, else EN
+    defaultLangs: (ui) => ({ ru: ['RU'], uk: ['UK', 'RU'] }[String(ui || '').toLowerCase()] || ['EN']),
     // ParserQuery.offered: one row per text the parsers can be asked by, each the very text sent as Query=
     offered(imdb, kp, name, original, year) {
       const out = [];
@@ -993,7 +1000,9 @@ try {
 
   // A release's other episodes found, kept for the page's life: a repeat play asks only the episodes not found yet
   const RELEASE_MEMORY = new Map(); // imdb|season|release → Map(episode → {episode, hash, fileIdx, name})
-  const RELEASE_LISTS_MS = 8000; // the other episodes' lists, all asked at once
+  const RELEASE_LISTS_MS = 8000; // the other episodes' lists, together
+  const RELEASE_WINDOW = 10; // episodes either side of the playing one
+  const RELEASE_MISSES = new Set(); // imdb|season|release|episode with no such release
 
   // The card's Kinopoisk id: its own field, else what online_mod's search found (window.online_mod_kp_of, when it shares it); 0 none
   const kpOf = (movie) => {
@@ -2152,6 +2161,12 @@ try {
     let scroll = new Lampa.Scroll({ mask: true, over: true, step: 250 });
     let files = new Lampa.Explorer(object);
     let filter = new Lampa.Filter(object);
+    // LampaX's source list head: «Sources», then what for, how many found and the sort under it
+    const headBox = $('<div class="torbox-head"><div class="torbox-head__title"></div><div class="torbox-head__sub"></div></div>');
+    const hideBar = () => {
+      filter.render().hide();
+      headBox.hide();
+    };
     let abort = new AbortController();
     let initialized = false;
     let lastFocused = null;
@@ -2516,12 +2531,7 @@ try {
     const focusSearchControl = () => {
       if (!filter || typeof filter.render !== 'function') return false;
       refreshFilterFocusBinding();
-      const container = filter.render();
-
-      let searchBtn = container.find('.filter--search.selector').first();
-      if (!searchBtn.length) searchBtn = container.find('.filter--search').first();
-      if (searchBtn.length) return focusElement(searchBtn);
-
+      // Up from the list lands on the bar's first button: Filter (LampaX's order)
       return focusFilterItem(0);
     };
 
@@ -2806,8 +2816,9 @@ try {
       const publishDate = raw?.PublishDate ? new Date(raw.PublishDate) : null;
 
       const viewItem = {
-        title: Utils.escapeHtml(raw?.Title || translate('torbox_no_title')),
+        title: Utils.escapeHtml(String(raw?.Title || '').split('\n')[0] || translate('torbox_no_title')), // the first line: Torrentio's others are the file and the stats (LampaX TorBoxRows.entries)
         raw_title: raw?.Title || '',
+        file_line: Utils.escapeHtml(String(raw?.Title || '').split('\n').slice(1).find((l) => l.trim() && !l.includes('\u{1F464}')) || raw?.Filename || ''), // a pack's file (Torrentio's 2nd line); size, seeders and source are in the lines under it
         size: Number(raw?.Size) || 0,
         magnet: raw?.MagnetUri || '',
         hash: hashHex,
@@ -2851,7 +2862,7 @@ try {
       focusState.zone = FocusZones.FILE;
       focusState.index = 0;
       scroll.clear();
-      filter.render().hide();
+      hideBar();
 
       const mid = object.movie.imdb_id || object.movie.id || 'unknown';
       const torrentKey = torrentData.hash || torrentData.id;
@@ -3696,18 +3707,25 @@ try {
       const ctl = new AbortController();
       const timer = setTimeout(() => ctl.abort(), RELEASE_LISTS_MS);
       try {
-        Lampa.Loading.start(() => ctl.abort(), translate('torbox_playlist_preparing'));
-      } catch (e) {}
-      try {
-        const back = ReleaseRun.before(episode);
-        const ahead = ReleaseRun.after(episode, last);
-        const lists = new Map();
-        // the next ones first: the most watched
-        [...ahead, ...back].filter((n) => !kept.has(n)).forEach((n) => lists.set(n, Api.listEpisode(imdb, season, n, ctl.signal).catch(() => null)));
+        // ±RELEASE_WINDOW episodes; each side asks one list at a time (two at once), the next ones first; an episode with
+        // no such release is remembered for the session
+        const back = ReleaseRun.before(episode).slice(0, RELEASE_WINDOW);
+        const ahead = ReleaseRun.after(episode, last).slice(0, RELEASE_WINDOW);
         const at = async (n) => {
           if (kept.has(n)) return kept.get(n);
-          const e = ReleaseRun.same((await lists.get(n)) || [], title);
-          if (!e) return null;
+          const miss = `${key}|${n}`;
+          if (RELEASE_MISSES.has(miss)) return null;
+          let rows = null;
+          try {
+            rows = await Api.listEpisode(imdb, season, n, ctl.signal);
+          } catch (x) {
+            return null; // not remembered: it may only be late
+          }
+          const e = ReleaseRun.same(rows, title);
+          if (!e) {
+            RELEASE_MISSES.add(miss);
+            return null;
+          }
           const k = { episode: n, hash: e.InfoHash, fileIdx: e._fileIdx, name: e._filename };
           kept.set(n, k);
           return k;
@@ -3734,9 +3752,6 @@ try {
         return null;
       } finally {
         clearTimeout(timer);
-        try {
-          Lampa.Loading.stop();
-        } catch (e) {}
       }
     };
 
@@ -3815,11 +3830,13 @@ try {
 
         // An episode that is a torrent of its own: its release's other episodes go with it as a playlist (inner player)
         if (isSeriesContent() && !external && mode !== 'off' && (torrentData?.files || []).filter((f) => isVideoName(f?.name)).length <= 1) {
-          const around = await releasePlaylist(torrentData, file, { ...playbackConfig });
-          if (around) {
-            playbackConfig.playlist = around.list;
+          // not waited for: the episode starts at once, the playlist is set when the neighbours are found
+          releasePlaylist(torrentData, file, { ...playbackConfig }).then((around) => {
+            if (!around || !playbackStarted) return;
+            if (typeof Lampa.Player.opened === 'function' && !Lampa.Player.opened()) return;
+            Lampa.Player.playlist(around.list);
             playlistLast.value = around.last;
-          }
+          }).catch((e) => LOG('Release playlist not set', e?.message || e));
         }
 
         const startResult = Lampa.Player.play(playbackConfig);
@@ -4252,12 +4269,33 @@ try {
     };
 
     // ───────────────────────────── Search/Build pipeline ─────────────────────────────
+    // n: rows shown (null while loading); «title · S1 E2 · 12 found · Seeders»
+    const updateHead = (n) => {
+      const m = object.movie || {};
+      const pick = state.picked || (Number(m.season_number) > 0 ? { season: m.season_number, episode: m.episode_number } : null);
+      const parts = [(pick ? m.name || m.title : m.title || m.name) || ''];
+      if (pick) parts[0] += ` · ${translate('torbox_season_short')}${pick.season} ${translate('torbox_episode_short')}${pick.episode}${state.picked && state.picked.title ? ` «${state.picked.title}»` : ''}`;
+      if (state.search_query) parts.push(`${translate('torbox_search_query')}: ${state.search_query}`);
+      if (n != null) {
+        const total = state.all_torrents.length;
+        parts.push(
+          (n === total ? translate('torbox_n_found') : translate('torbox_n_of')).replace('{n}', n).replace('{total}', total)
+        );
+        const sort = sortVariants.find((x) => x.key === state.sort) || sortVariants[0];
+        parts.push(translate(sort.labelKey));
+      }
+      headBox.find('.torbox-head__title').text(translate('torbox_sources_title'));
+      headBox.find('.torbox-head__sub').text(parts.filter(Boolean).join(' · '));
+    };
+
     const build = () => {
       buildFilter();
       // Ensure filter is visible (in case we came back from episodes view)
       if (filter && typeof filter.render === 'function') filter.render().show();
+      headBox.show();
       if (cachedToggleBtn) updateCachedToggleVisual();
       const filtered = applyFiltersSort();
+      updateHead(filtered.length);
       if (Config.debug) {
         const snapshotRaw = Store.get(lastTorrentStorageKey(), '') || '';
         LOG('TorBox render stats', {
@@ -4417,6 +4455,8 @@ try {
 
         const item = Lampa.Template.get('torbox_item', {
           ...data,
+          // a tinted glyph, not an emoji: green ⚡ cached, gray ☁ not (LampaX's source row)
+          icon: `<span class="torbox-item__icon torbox-item__icon--${data.cached ? 'on' : 'off'}">${data.cached ? '⚡\uFE0E' : '<svg viewBox="0 0 24 24" width="1em" height="1em"><path fill="currentColor" d="M19.4 10a7 7 0 0 0-13.3-1.5A5.5 5.5 0 0 0 6.5 19.5h12a4.8 4.8 0 0 0 .9-9.5z"/></svg>'}</span>`,
           last_played_icon: lastPlayedIcon,
         });
 
@@ -4663,7 +4703,7 @@ try {
       scroll.clear();
       state.view = 'picker';
       state.pickerLevel = 'seasons';
-      if (filter && filter.render) filter.render().hide();
+      hideBar();
 
       const current = focusSeason || (state.picked && state.picked.season);
       let focusTarget = null;
@@ -4691,7 +4731,7 @@ try {
       scroll.clear();
       state.view = 'picker';
       state.pickerLevel = 'episodes';
-      if (filter && filter.render) filter.render().hide();
+      hideBar();
 
       scroll.append(
         makeBackItem(translate('torbox_back_to_seasons'), () =>
@@ -4740,7 +4780,7 @@ try {
     const openEpisodePicker = (onPick, preferSeason) => {
       const imdb = String(object.movie?.imdb_id || '').trim();
       state.view = 'picker';
-      if (filter && filter.render) filter.render().hide();
+      hideBar();
       empty(translate('torbox_episodes_loading'));
 
       const fallback = () => {
@@ -4826,12 +4866,16 @@ try {
     const playBestOnce = () => {
       if (!object.autoplay) return;
       object.autoplay = false;
-      const best = Picks.best(state.all_torrents, getPreferredAudioLangs());
+      const explicit = getPreferredAudioLangs();
+      let ui = '';
+      try { ui = Lampa.Storage.field('language'); } catch (e) {}
+      // set by the user: as native (any size); not set: the interface language's, and no 40 GiB+ remux on a TV
+      const best = explicit.length ? Picks.best(state.all_torrents, explicit) : Picks.best(state.all_torrents, Picks.defaultLangs(ui), 43e9);
       if (best) {
         LOG('Play picks: best cached', best.hash, best.size);
         onTorrentClick(best);
       } else {
-        Lampa.Noty.show(translateWithParams('torbox_play_none', { langs: getPreferredAudioLangs().join(', ') || translate('torbox_play_any') }));
+        Lampa.Noty.show(translateWithParams('torbox_play_none', { langs: (explicit.length ? explicit : Picks.defaultLangs(ui)).join(', ') }));
       }
     };
 
@@ -4964,7 +5008,10 @@ try {
     this.create = function () {
       this.activity.loader(false);
       scroll.body().addClass('torbox-list-container');
+      updateHead(null);
       files.appendFiles(scroll.render());
+      files.render().addClass('torbox-screen');
+      files.appendHead(headBox);
       files.appendHead(filter.render());
       scroll.minus(files.render().find('.explorer__files-head'));
       return this.render();
@@ -5077,6 +5124,12 @@ try {
       );
       searchBtn.on('hover:enter', () => openSearchSheet());
       filter.render().find('.filter--sort').after(searchBtn);
+
+      // LampaX's order: Filter, Sort, Search, then the plugin's own (the parsers' search, cached only, all sources)
+      const bar = filter.render();
+      const sortBtn = bar.find('.filter--sort');
+      sortBtn.parent().append(bar.find('.filter--filter'), sortBtn, bar.find('.filter--search'), bar.find('.torbox-search'), bar.find('.torbox-cached-toggle'), bar.find('.torbox-balancer'));
+      bar.find('.filter--search').attr('data-label', Lampa.Lang.translate('search'));
 
       empty(translate('torbox_loading_initial'));
       search();
@@ -5253,6 +5306,12 @@ try {
     Lampa.Lang.add({
       torbox_watch: { ru: 'Смотреть через TorBox', en: 'Watch via TorBox', uk: 'Дивитися через TorBox' },
       title_torbox: { ru: 'TorBox', uk: 'TorBox', en: 'TorBox' },
+      torbox_search_query: { ru: 'Поиск', en: 'Search', uk: 'Пошук' },
+      torbox_sources_title: { ru: 'Источники', en: 'Sources', uk: 'Джерела' },
+      torbox_n_found: { ru: 'найдено: {n}', en: '{n} found', uk: 'знайдено: {n}' },
+      torbox_n_of: { ru: '{n} из {total}', en: '{n} of {total}', uk: '{n} з {total}' },
+      torbox_season_short: { ru: 'S', en: 'S', uk: 'S' }, // as online_mod's: «С» and «Э» read badly
+      torbox_episode_short: { ru: 'E', en: 'E', uk: 'E' },
       torbox_all_sources: { ru: 'Все источники', en: 'All sources', uk: 'Усі джерела' },
       torbox_cached_toggle_all: { ru: 'Все торренты', en: 'All torrents', uk: 'Усі торренти' },
       torbox_cached_toggle_cached: { ru: 'Только кешированные', en: 'Cached only', uk: 'Лише кешовані' },
@@ -5802,6 +5861,7 @@ try {
         'torbox_item',
         '<div class="torbox-item selector" data-hash="{hash}">' +
           '<div class="torbox-item__title">{last_played_icon}{icon} {title}</div>' +
+          '<div class="torbox-item__file">{file_line}</div>' +
           '<div class="torbox-item__main-info">{info_formated}</div>' +
           '<div class="torbox-item__meta">{meta_formated}</div>' +
           '{tech_bar_html}' +
@@ -5997,19 +6057,51 @@ try {
         css.id = 'torbox-stable-styles';
         css.textContent = `
           .torbox-list-container { display:block; padding:1em; }
-          .torbox-item { position:relative; padding:1em 1.2em; margin:0 0 1em 0; border-radius:.8em; background: var(--color-background-light); cursor:pointer; transition:.25s; border:2px solid transparent; overflow:hidden; }
+          /* LampaX's source list (SourcesScreen): no poster column, a head, glass buttons, rows that draw nothing at rest and turn white under focus (as online_mod's «Где смотреть») */
+          .torbox-screen .explorer__left { display:none; }
+          .torbox-screen .explorer__files { width:100%; }
+          .torbox-screen .explorer__files-head { padding:1.3em 1.5em 0; }
+          .torbox-screen .explorer__files-head .scroll { padding-top:0; padding-bottom:0; }
+          .torbox-screen .torbox-list-container { padding-top:0; }
+          .torbox-head { padding:0 0 .7em; }
+          .torbox-screen .torbox-ep-current { display:none; } /* the head says it, with the episode's name */
+          .torbox-head__title { font-size:1.6em; font-weight:800; line-height:1.2; }
+          .torbox-head__sub { margin-top:.25em; font-size:.95em; opacity:.6; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+          .torbox-screen .torrent-filter { flex-wrap:wrap; padding-bottom:0; }
+          .torbox-screen .torrent-filter .simple-button, .torbox-screen .torrent-filter .torbox-cached-toggle { margin:0 .6em .6em 0; padding:0 1.3em; min-height:2.6em; display:inline-flex; align-items:center; justify-content:center; font-size:1.1em; font-weight:600; border-radius:1.5em; background:rgba(255,255,255,.08); color:inherit; transition:transform .15s, background-color .15s; }
+          .torbox-screen .torrent-filter .simple-button.focus, .torbox-screen .torrent-filter .simple-button:hover, .torbox-screen .torrent-filter .torbox-cached-toggle.focus { background:#fff; color:#000; transform:scale(1.03); }
+          body:not(.true--mobile):not(.touch-device) .torbox-screen .torrent-filter .filter--back { display:none; }
+          .torbox-screen .filter--search > span, .torbox-screen .filter--search::after { margin-top:-.2em; }
+          .torbox-screen .torbox-cached-toggle__label { margin:0; padding:0; background:none; font-size:1em; font-weight:600; }
+          .torbox-screen .torbox-cached-toggle__icon { font-size:1.2em; }
+          .torbox-screen .filter--search svg { display:none; }
+          .torbox-screen .filter--search::after { content:attr(data-label); }
+          .torbox-screen .filter--search div { display:none; }
+          .torbox-screen .filter--filter > div { background:rgba(255,255,255,.18); }
+          .torbox-screen .filter--filter.focus > div { background:rgba(0,0,0,.12); }
+          .torbox-item { position:relative; padding:.7em 1.2em; margin:0 0 .45em 0; border-radius:1em; background:transparent; cursor:pointer; transition:transform .15s, background-color .15s; border:0; overflow:hidden; }
           .torbox-item:last-child { margin-bottom:0; }
           .torbox-item:hover, .torbox-item.focus,
           .torbox-watched-item:hover, .torbox-watched-item.focus,
           .torbox-file-item:hover, .torbox-file-item.focus {
-            background:var(--color-primary); color:var(--color-background); transform:translateY(-1px); border-color:rgba(255,255,255,.28);
-            box-shadow:0 6px 24px rgba(0,0,0,.18);
+            background:#fff; color:#111; transform:scale(1.012);
+            box-shadow:0 .8em 2em rgba(0,0,0,.4);
           }
-          .torbox-item__title { font-weight:600; margin-bottom:.35em; font-size:1.05em; line-height:1.35; display:flex; align-items:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+          .torbox-item__title { font-weight:600; margin-bottom:.3em; font-size:1.1em; line-height:1.35; display:flex; align-items:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+          .torbox-item__icon { margin-right:.4em; font-style:normal; }
+          .torbox-item__icon--on { color:#2ecc71; }
+          .torbox-item__icon--off { color:#8a8a8a; }
+          .torbox-item.focus .torbox-item__icon--on, .torbox-item:hover .torbox-item__icon--on { color:#0a7d3e; }
+          .torbox-item.focus .torbox-item__icon--off, .torbox-item:hover .torbox-item__icon--off { color:#4a4a4a; }
           .torbox-item__last-played-icon { display:inline-flex; width:1.1em; height:1.1em; margin-right:.5em; color:var(--color-second); }
           .torbox-item__last-played-icon svg{ width:100%; height:100%; }
-          .torbox-item__main-info { font-size:.95em; opacity:.95; line-height:1.4; margin-bottom:.25em; }
-          .torbox-item__meta { font-size:.88em; opacity:.75; line-height:1.4; margin-bottom:.7em; }
+          .torbox-item__file { font-size:.9em; opacity:.55; line-height:1.35; margin-bottom:.25em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+          .torbox-item__file:empty { display:none; }
+          .torbox-item__icon svg { vertical-align:-.12em; }
+          .torbox-item__main-info { font-size:.95em; opacity:.72; line-height:1.4; margin-bottom:.25em; }
+          .torbox-item__meta { font-size:.88em; opacity:.55; line-height:1.4; margin-bottom:.4em; }
+          .torbox-item.focus .torbox-item__main-info span:first-of-type, .torbox-item:hover .torbox-item__main-info span:first-of-type { color:#0a7d3e !important; }
+          .torbox-item.focus .torbox-item__main-info span:last-of-type, .torbox-item:hover .torbox-item__main-info span:last-of-type { color:#c0392b !important; }
           .torbox-item__progress { position:absolute; left:0; right:0; bottom:0; height:3px; background:rgba(255,255,255,.22); }
           .torbox-item__progress > div { height:100%; background:var(--color-primary); }
           .torbox-ep-season { font-weight:700; font-size:1.05em; opacity:.85; margin:1.1em 0 .6em; }
@@ -6023,7 +6115,7 @@ try {
           .torbox-back-item { opacity:.8; }
           .torbox-back-item__icon { display:inline-block; margin-right:.4em; font-size:1.2em; }
           .torbox-season-item { padding:.7em .5em; }
-          .torbox-item__tech-bar { display:flex; flex-wrap:wrap; align-items:center; gap:.45em 1em; margin:0 -1.2em -1em; padding:.6em 1.2em; background:rgba(0,0,0,.12); font-size:.82em; font-weight:600; }
+          .torbox-item__tech-bar { display:flex; flex-wrap:wrap; align-items:center; gap:.45em 1em; margin:.3em 0 0; padding:0; font-size:.82em; font-weight:600; }
           .torbox-tags__group { display:inline-flex; flex-wrap:wrap; align-items:center; gap:.35em; }
           .torbox-tags__icon { font-size:1.1em; margin-right:.1em; }
           .torbox-tags__studios { opacity:.85; font-weight:500; }

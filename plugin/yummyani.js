@@ -4,7 +4,11 @@
   if (window.yummyani_plugin_ready) return;
   window.yummyani_plugin_ready = true;
 
+  // The browser asks api.yani.tv: its CORS lets any page send the Lang header. old.yummyani.me is the same API and lets
+  // through networks api.yani.tv's WAF drops, but its preflight allows only yummyani.me, so a page reaches it only with a
+  // plain GET (no Lang: titles then come in the browser's language) — the last resort; the helpers ask it with Lang.
   var API = 'https://api.yani.tv';
+  var OPEN = 'https://old.yummyani.me/api';
   var LIMIT = 20;
   var STORE = 'yummyani_tmdb5'; // v5: MAL id -> TMDB via arm.haglund.dev before title search
   var ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><circle cx="100.3" cy="100.3" r="82.8" style="fill:#333"/><path style="fill:#F66" d="M100.3 0C44.9 0 0 44.9 0 100.4c0 31.7 14.7 59.9 37.6 78.3.5.4 1.1.9 1.6 1.3 1 .8 2 1.6 3.1 2.3q3.6 2.55 7.5 4.8c14.8 8.6 32.1 13.6 50.5 13.6 26.5 0 50.6-10.3 68.5-27.1 1.7-1.6 3.4-3.3 5-5l.6-.6c.5-.5 1-1.1 1.4-1.6 15.4-17.6 24.7-40.7 24.7-66C200.7 44.9 155.8 0 100.3 0m76.4 101.9c-.3 14.3-4.5 27.7-11.6 39-.4.7-.8 1.3-1.3 2-4.8 7.1-10.7 13.3-17.5 18.5-.5.4-1.1.8-1.6 1.2-12.1 8.7-26.9 13.9-42.9 14.2-11.3.2-22-2-31.7-6.2-.6-.3-1.2-.5-1.8-.8-7-3.3-13.5-7.5-19.1-12.7-.5-.5-1-.9-1.5-1.4-14.2-13.6-23.2-32.6-23.6-53.8-.2-10.4 1.7-20.4 5.3-29.5.4-1.1.9-2.2 1.4-3.3.4-.9.9-1.9 1.3-2.8C35 60.4 38.7 54.9 43 50c.1-.2.3-.4.5-.5.7-.8 1.4-1.5 2.1-2.3a76.23 76.23 0 0 1 53.3-23.1c1.9 0 3.9 0 5.8.1q5.85.3 11.4 1.5c18.5 3.9 34.6 14.5 45.5 29.1.6.9 1.3 1.7 1.9 2.6 4.6 6.8 8.2 14.4 10.4 22.5.3 1.3.7 2.5.9 3.8 1.1 4.9 1.7 10 1.8 15.2v3z"/><path style="fill:#F66" d="m27.6 68.4 37.3 47.4 11.4-26.3-33.9-43.1zm58.7 59h44.1l-15.1-36.8-6.6-16.1-7.2 17.1c-5.1 11.9-10.1 23.9-15.2 35.8m77.8 15.5 9.4 22.1-.6.6c-1.6 1.7-3.3 3.4-5 5l-19.4.1-3.1-7.3-1.6-3.8-4.3-10.2H77l-7.7 18.2-1.8 4.2-5.1 11.9-13.4.4q-3.9-2.25-7.5-4.8c-1.1-.7-2.1-1.5-3.1-2.3 2.8-6.4 5.6-12.9 8.4-19.3l1.5-3.6c5.5-12.8 11.1-25.5 16.6-38.3 3.8-8.8 7.6-17.5 11.4-26.3 9.2-21.1 18.3-42.2 27.5-63.3.4-1 .8-1.9 1.2-2.9l8.8 1.1 1.4 3.3 24 56.6 11.2 26.4 12.4 29.2zm15-68.8L150 111l-11-26 37-47.2z"/></svg>'; // ru.yummyani.me/favicon.svg
@@ -21,23 +25,87 @@
     { title: 'Фильмы', q: 'types=movie&sort=top&sort_forward=true' },
     { title: 'Случайное', q: 'sort=random', random: true }
   ];
-  var RECS = [
-    { title: 'Рекомендации нейросети · YummyAnime', ai: true },
-    { title: 'Рекомендации зрителей · YummyAnime', ai: false }
-  ];
+  var RECS = [{ ai: true }, { ai: false }];
+  // Labels as native (Lang.java): ru/uk/en by the interface language.
+  var TEXT = {
+    yani_order: { ru: 'Порядок просмотра', uk: 'Порядок перегляду', en: 'Watch order' },
+    yani_order_title: { ru: 'Порядок просмотра · YummyAnime', uk: 'Порядок перегляду · YummyAnime', en: 'Watch order · YummyAnime' },
+    yani_recs_ai: { ru: 'Рекомендации нейросети · YummyAnime', uk: 'Рекомендації нейромережі · YummyAnime', en: 'AI recommendations · YummyAnime' },
+    yani_recs_users: { ru: 'Рекомендации зрителей · YummyAnime', uk: 'Рекомендації глядачів · YummyAnime', en: 'Viewer recommendations · YummyAnime' }
+  };
+  var lastFull = null; // the 'full' page built last: a late answer goes into it
+  function tr(key) {
+    return Lampa.Lang.translate(key);
+  }
 
   var cache = {};
 
   function get(path, ok, err, fresh) {
     if (cache[path] && !fresh) return ok(cache[path]);
-    new Lampa.Reguest().silent(API + path, function (json) {
+    yaniAsk(path, function (json) {
       if (!json || !json.response) return err && err();
       if (Object.keys(cache).length > 100) cache = {};
       if (!fresh) cache[path] = json.response;
       ok(json.response);
     }, function () {
       if (err) err();
-    }, false, { headers: { Lang: 'ru' } }); // without it the API answers in the browser's language
+    });
+  }
+
+  var BLOCKED = 'yummyani_direct_blocked';
+
+  // The direct call failed and the helper answered: for an hour go helper-first (a blocked network would wait 4 s on every call).
+  function directBlocked() {
+    try {
+      return Date.now() - (+localStorage.getItem(BLOCKED) || 0) < 3600000;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // GET api.yani.tv/<path>, the raw JSON. api.yani.tv's WAF drops some networks (connect hangs): the helper reaches
+  // it through its own exit. Our own Docker Lampa goes through it at once; elsewhere the API is asked first
+  // (the request is aborted after 4 s, never both at once) and the helper is the fallback. Shared: online_mod uses it too.
+  function yaniAsk(path, good, bad) {
+    var helper = helperServer();
+    var net = new Lampa.Reguest();
+    var ask = function (base, ok, no) {
+      net.clear();
+      net = new Lampa.Reguest();
+      net.silent(base + path, ok, no, false, { headers: { Lang: 'ru' } }); // without it the API answers in the browser's language
+    };
+    // a plain GET (no custom header, no preflight): what old.yummyani.me lets a foreign page read
+    var open = function () {
+      net.clear();
+      net = new Lampa.Reguest();
+      net.silent(OPEN + path, good, bad);
+    };
+    var viaHelper = function (remember) {
+      ask(helper + '/yani', function (json) {
+        if (remember) {
+          try {
+            localStorage.setItem(BLOCKED, String(Date.now()));
+          } catch (e) {}
+        }
+        good(json);
+      }, open);
+    };
+    // our own Docker Lampa: its helper reaches YummyAnime for the page at once
+    if (helper && helper === location.origin) return viaHelper(false);
+    if (helper && directBlocked()) return viaHelper(false);
+    net.timeout(4000);
+    ask(API, good, function () {
+      // a helper without /yani (LampaX Mobile's own) answers 404 and the plain GET is next
+      if (helper) viaHelper(true);
+      else open();
+    });
+  }
+  window.yani_ask = yaniAsk;
+
+  // online_mod's «Адрес своего сервера» (the Alloha helper), with a scheme.
+  function helperServer() {
+    var s = String(Lampa.Storage.get('online_mod_alloha_server', '') || '').trim().replace(/\/+$/, '');
+    return s && !/^https?:\/\//i.test(s) ? 'https://' + s : s;
   }
 
   function yearOf(s) {
@@ -247,6 +315,32 @@
       (card.tmdb.loose || pageKey === undefined || keyOf(card) === pageKey));
   }
 
+  // LampaX YaniOrder.ovas (the owner's call 2026-12-06): the viewing order's parts TMDB keeps inside this show (its own tv id,
+  // or no TMDB card at all), main seasons (tv) and movies left out; they are the «OVA» entry of the season list.
+  function ovaList(order, pageKey, showName) {
+    return order.filter(function (c) {
+      return c.yani_type !== 'tv' && c.yani_type !== 'movie' && (!c.tmdb || keyOf(c) === pageKey);
+    }).map(function (c) {
+      return { url: c.yani_url, title: shortTitle(c.title || c.name, showName), kind: c.yani_kind || '', year: c.yani_year || 0 };
+    });
+  }
+
+  // LampaX YaniOrder.shortTitle: the show's own title (or the part before its colon) taken off an OVA's name, if something remains.
+  function shortTitle(title, showName) {
+    title = String(title || '');
+    var base = String(showName || '').trim();
+    var colon = base.indexOf(':');
+    var names = colon >= 4 ? [base, base.slice(0, colon).trim()] : [base];
+    for (var i = 0; i < names.length; i++) {
+      var p = names[i];
+      if (p.length < 3 || title.toLowerCase().indexOf(p.toLowerCase()) !== 0) continue;
+      if (p.length < title.length && /[0-9A-Za-z\u00C0-\u024F\u0400-\u04FF]/.test(title.charAt(p.length))) continue;
+      var rest = title.slice(p.length).replace(/^[\s:\-\u2013\u2014\/\u00B7.,]+/, '').trim();
+      if (rest.length >= 2) return rest;
+    }
+    return title;
+  }
+
   // Tells where such an entry is inside the show: season 0 episode by English title, else by unique air year.
   function specialNote(card) {
     var name = card.title || card.name;
@@ -390,7 +484,8 @@
               // Franchise entry pages for the Kodik balancer: seasons and OVA are separate there.
               urls: order.map(function (c) { return c.yani_url; }),
               show: sameShow(order, pageKey),
-              shikimori: anime.remote_ids && anime.remote_ids.shikimori_id ? [anime.remote_ids.shikimori_id] : []
+              shikimori: anime.remote_ids && anime.remote_ids.shikimori_id ? [anime.remote_ids.shikimori_id] : [],
+              ovas: ovaList(order, pageKey, movie.name || movie.title)
             });
           };
           // TMDB posters are cosmetic: a cold cache needs dozens of searches, so wait at most 1 s
@@ -422,20 +517,25 @@
       orig.call(src, params, function (data) {
         var called = false;
         var finish = function (res) {
-          if (called) return;
+          if (called) {
+            // The 3 s timer won (a cold yani lookup is slower than that): put the answer into the live page.
+            if (res && (res.order.length || res.ai.length || res.users.length) && lastFull && lastFull.data === data && params === Lampa.Activity.active()) addLate(lastFull, data, res, pageKey);
+            return;
+          }
           called = true;
           // The user left the page while we waited: don't build into a dead activity.
           if (params.component === 'full' && params !== Lampa.Activity.active()) return;
           if (res && (res.ai.length || res.users.length)) {
             delete data.recomend;
             delete data.simular;
-            if (res.ai.length) data.recomend = row(RECS[0].title, res.ai);
-            if (res.users.length) data.simular = row(RECS[1].title, res.users);
+            if (res.ai.length) data.recomend = row(tr('yani_recs_ai'), res.ai);
+            if (res.users.length) data.simular = row(tr('yani_recs_users'), res.users);
           }
           if (res && res.urls.length) {
             data.movie.yani_order_urls = res.urls;
             data.movie.yani_show_urls = res.show;
             data.movie.yani_shikimori = res.shikimori;
+            data.movie.yani_ovas = res.ovas;
           }
           if (res && res.order.length) {
             data.yani_order = res.order;
@@ -452,14 +552,52 @@
     };
   }
 
+  // A yani answer after the page is built, as a live change (no rebuild: it would add a history entry, drop the
+  // focus and strand an open Select): the button into the row, the yani rows in place of TMDB's two.
+  function addLate(e, data, res, pageKey) {
+    try {
+      if (res.urls.length) {
+        data.movie.yani_order_urls = res.urls;
+        data.movie.yani_show_urls = res.show;
+        data.movie.yani_shikimori = res.shikimori;
+      }
+      if (res.order.length) {
+        data.yani_order = res.order;
+        data.yani_page = pageKey;
+        addOrderButton(e);
+        // Lampa binds hover/click only to what is .selector when the controller collects; the start buttons do it again on toggle.
+        if (Lampa.Controller.enabled().name === 'full_start') Lampa.Controller.toggle('full_start');
+      }
+      if (!res.ai.length && !res.users.length) return;
+      var link = e.link;
+      var rows = link.rows;
+      [data.recomend, data.simular].forEach(function (old) {
+        var i = old ? rows.map(function (r) { return r[1]; }).indexOf(old) : -1;
+        if (i < 0) return;
+        if (link.items[i]) link.items.splice(i, 1)[0].destroy();
+        rows.splice(i, 1);
+      });
+      var built = link.items.length >= rows.length; // all rows exist already: the new ones are made now, else Lampa makes them on scroll
+      if (res.ai.length) rows.push(['cards', row(tr('yani_recs_ai'), res.ai)]);
+      if (res.users.length) rows.push(['cards', row(tr('yani_recs_users'), res.users)]);
+      if (built) {
+        link.fragment = document.createDocumentFragment();
+        rows.slice(link.items.length).forEach(function (r) { link.emit('createAndAppend', r); });
+        link.scroll.append(link.fragment);
+      }
+    } catch (x) {
+      console.log('yummyani late', x && x.message);
+    }
+  }
+
   function addOrderButton(e) {
     var buttons = e.body.find('.full-start-new__buttons, .full-start__buttons').first();
     if (!buttons.length || buttons.find('.button--yani-order').length) return;
-    var btn = $('<div class="full-start__button selector button--yani-order">' + ORDER_ICON + '<span>Порядок просмотра</span></div>');
+    var btn = $('<div class="full-start__button selector button--yani-order">' + ORDER_ICON + '<span>' + tr('yani_order') + '</span></div>');
     btn.on('hover:enter', function () {
       var ctrl = Lampa.Controller.enabled().name;
       Lampa.Select.show({
-        title: 'Порядок просмотра · YummyAnime',
+        title: tr('yani_order_title'),
         items: e.data.yani_order,
         onSelect: function (a) {
           // This page, another season of the same show or a special living inside it:
@@ -680,8 +818,13 @@
 
   window.YummyAnime = window.YummyAnime || {};
   window.YummyAnime.shikimoriIds = shikimoriIds;
+  // one OVA/special of the card's viewing order, opened on Kodik (the «OVA» entry of «По сериям»' season list)
+  window.YummyAnime.openPart = function (movie, url, title) {
+    openKodik({ yani_url: url, title: title }, movie);
+  };
 
   function start() {
+    Lampa.Lang.add(TEXT);
     Lampa.Api.sources.yani = source;
     ['yummyani_tmdb', 'yummyani_tmdb2', 'yummyani_tmdb3', 'yummyani_tmdb4'].forEach(function (old) {
       if (Lampa.Storage.get(old, '')) Lampa.Storage.set(old, '');
@@ -725,6 +868,7 @@
     wrapFull('cub');
 
     Lampa.Listener.follow('full', function (e) {
+      if (e.type === 'complite') lastFull = e;
       if (e.type === 'complite' && e.body && e.data && e.data.yani_order) addOrderButton(e);
     });
   }

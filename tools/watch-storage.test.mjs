@@ -63,14 +63,20 @@ const net = (m, table) => {
 // online_mod_watch_arm: an answer, no TMDB mapping, a failed request
 {
   const m = makeWatch(code);
-  const asked = net(m, [['id=5', { themoviedb: 101, 'themoviedb-season': 2 }], ['id=6', { themoviedb: null }]]);
-  m.watch.arm(card, [{ shiki: '5' }, { shiki: '6' }, { shiki: '7' }]);
-  assert.deepStrictEqual(asked, ['5', '6', '7'].map((id) => 'https://arm.haglund.dev/api/v2/ids?source=myanimelist&id=' + id));
+  const asked = net(m, [['id=5', { themoviedb: 101, 'themoviedb-season': 2 }], ['id=6', { themoviedb: null }], ['id=8', { themoviedb: 101, 'themoviedb-season': null }], ['id=9', { themoviedb: 101, 'themoviedb-season': 0 }]]);
+  m.watch.arm(card, [{ shiki: '5' }, { shiki: '6' }, { shiki: '7' }, { shiki: '8' }, { shiki: '9' }]);
+  assert.deepStrictEqual(asked, ['5', '6', '7', '8', '9'].map((id) => 'https://arm.haglund.dev/api/v2/ids?source=myanimelist&id=' + id));
   const arm = m.store.online_mod_watch_arm;
-  assert.deepStrictEqual(Object.keys(arm), ['m5', 'm6', 'm7']);
-  assert.deepStrictEqual(stamped(arm.m5), { d: 101, s: 2 });
+  assert.deepStrictEqual(Object.keys(arm), ['m5', 'm6', 'm7', 'm8', 'm9']);
+  assert.deepStrictEqual(stamped(arm.m5), { d: 101, s: 2, w: 0 });
   assert.deepStrictEqual(stamped(arm.m6), { e: 1, u: 1, d: 0, s: 0 });
   assert.deepStrictEqual(stamped(arm.m7), { e: 1, d: 0, s: 0 });
+  // no season is the whole show (w); season 0 is TMDB's specials (an OVA, a film), not
+  assert.deepStrictEqual(stamped(arm.m8), { d: 101, s: 0, w: 1 });
+  assert.deepStrictEqual(stamped(arm.m9), { d: 101, s: 0, w: 0 });
+  const own = (shiki) => m.watch.armWhole({ src: 'shiki:' + shiki, tmdb: 101 });
+  assert.deepStrictEqual(['5', '8', '9', '6'].map(own), [false, true, false, false]);
+  assert.strictEqual(m.watch.armWhole({ src: 'shiki:8', tmdb: 202 }), false); // another show
 }
 // read back: an answer lives 7 days, a failure 10 minutes
 {

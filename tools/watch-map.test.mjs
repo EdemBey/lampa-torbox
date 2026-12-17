@@ -61,14 +61,16 @@ const Lampa = {
       listeners.forEach((fn) => fn({ data: { hash: p.hash, road: viewed[p.hash] } }));
     }
   },
-  Listener: { follow: () => {} }
+  Listener: { follow: () => {} },
+  // the network never answers (arm's lookups)
+  Reguest: function () { this.timeout = () => {}; this.silent = () => {}; }
 };
 
 const animeSkip = { isAnime: (card) => !!card.anime, get: () => {} };
 const skipOf = () => null;
 
 const watch = new Function('Lampa', 'animeSkip', 'skipOf', 'window', code + '\nreturn watch;')(Lampa, animeSkip, skipOf, {});
-const { qualityBadge, similarTitles, urlParam } = new Function('Lampa', 'watch', slice(src, 'watch-misc') + '\nreturn { qualityBadge, similarTitles, urlParam };')(Lampa, watch);
+const { qualityBadge, similarTitles, urlParam, seasonChoices, legacySeason } = new Function('Lampa', 'watch', slice(src, 'watch-misc') + '\nreturn { qualityBadge, similarTitles, urlParam, seasonChoices, legacySeason };')(Lampa, watch);
 
 // canon
 {
@@ -799,6 +801,13 @@ function q(extra) { return Object.assign({ src: '', balancer: 'rezka2' }, extra)
   const two = { id: 7, original_title: 'Two', original_name: 'Two', seasons: [{ season_number: 1, episode_count: 12 }, { season_number: 2, episode_count: 13 }] };
   assert.strictEqual(watch.pinRow({ season: 2, episode: 3 }, rows('shiki:2', 10), two), 'e3');
   assert.strictEqual(watch.pinRow({ season: 1, episode: 3 }, rows('shiki:2', 10), two), null); // part 1 is another entry
+  // One Piece: TMDB numbers S2 62..77, the entry's own number is the absolute one (no earlier seasons added to it)
+  const op = { id: 37854, original_title: 'OP', original_name: 'OP', seasons: [{ season_number: 1, episode_count: 61 }, { season_number: 2, episode_count: 16 }] };
+  const keep = watch.alts;
+  watch.alts = { tmdb_37854: { y: [1180], ys: ['21'], a: [[1, 1, 1, 61], [62, 2, 62, 16]] } };
+  const opRows = rows('shiki:21', 70);
+  assert.strictEqual(watch.pinRow({ season: 2, episode: 64 }, opRows, op), 'e64');
+  watch.alts = keep;
   // a placed row still wins, and without the card nothing is guessed (as before)
   const placed = rows('shiki:2', 10);
   placed[4].element.watch_place = { season: 2, episode: 3 };
@@ -1597,3 +1606,24 @@ assert.strictEqual(watch.place({}, { 1: 24, 2: 13 }, true, { src: '', balancer: 
 }
 
 console.log('watch-map OK');
+// the «Season» select: seasons from the first, then «OVA» (LampaX Episodes.seasonsSheet)
+{
+  const ownLang = Lampa.Lang;
+  Lampa.Lang = { translate: (k) => k };
+  const show = { seasons: [{ season_number: 0, episode_count: 3 }, { season_number: 1, episode_count: 12 }, { season_number: 2, episode_count: 12 }], yani_ovas: [{ url: 'a', title: 'A' }, { url: 'b', title: 'B' }] };
+  const all = seasonChoices(show, 2, 2);
+  assert.deepStrictEqual(all.map((c) => c.title + (c.subtitle ? '/' + c.subtitle : '')), ['torrent_serial_season 1', 'torrent_serial_season 2', 'online_mod_ova/2']);
+  assert.deepStrictEqual(all.map((c) => !!c.selected), [false, true, false]);
+  // no OVA: seasons only
+  assert.deepStrictEqual(seasonChoices({ seasons: [{ season_number: 1, episode_count: 5 }] }, 1, 1).map((c) => c.season), [1]);
+  Lampa.Lang = ownLang;
+}
+
+// a Kodik season saved as an index (season 0 first then) keeps its season now that season 0 is last
+{
+  const now = [{ id: '1' }, { id: '0' }]; // One Piece: the show, then the specials
+  assert.strictEqual(legacySeason(now, 1), '1'); // saved "Season 1" was index 1
+  assert.strictEqual(legacySeason(now, 0), '0');
+  assert.strictEqual(legacySeason(now, 5), undefined);
+  assert.strictEqual(legacySeason([{ id: '1' }, { id: '2' }, { id: '0' }], 2), '2');
+}
