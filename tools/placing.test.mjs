@@ -78,7 +78,8 @@ function listsOf(c, watch, card) {
   }
   if (so.type === 'entry') {
     // a Kodik entry of its own (not merged): its shikimori id, no part
-    return so.lists.map((l) => ({ label: 'shiki ' + so.shiki + ' s' + l.season, seasons: so.seasons, items: range(l.from, l.to).map((e) => ({ season: l.season, episode: e, watch_info: { src: 'shiki:' + so.shiki } })) }));
+    // so.count: how many seasons the balancer counts without its specials (Kodik's season 0), as filtred() tells hashOf
+    return so.lists.map((l) => ({ label: l.label || 'shiki ' + so.shiki + ' s' + l.season, seasons: so.seasons, items: range(l.from, l.to).map((e) => ({ season: l.season, episode: e, watch_info: so.count ? { src: 'shiki:' + so.shiki, seasons: so.count } : { src: 'shiki:' + so.shiki } })) }));
   }
   if (so.type === 'nb') {
     // Naruto Based as its filtred() does: seasons of [malId, episodeNumber]

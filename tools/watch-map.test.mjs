@@ -61,7 +61,9 @@ const Lampa = {
       listeners.forEach((fn) => fn({ data: { hash: p.hash, road: viewed[p.hash] } }));
     }
   },
-  Listener: { follow: () => {} }
+  Listener: { follow: () => {} },
+  // the network never answers (arm's lookups)
+  Reguest: function () { this.timeout = () => {}; this.silent = () => {}; }
 };
 
 const animeSkip = { isAnime: (card) => !!card.anime, get: () => {} };
@@ -799,6 +801,13 @@ function q(extra) { return Object.assign({ src: '', balancer: 'rezka2' }, extra)
   const two = { id: 7, original_title: 'Two', original_name: 'Two', seasons: [{ season_number: 1, episode_count: 12 }, { season_number: 2, episode_count: 13 }] };
   assert.strictEqual(watch.pinRow({ season: 2, episode: 3 }, rows('shiki:2', 10), two), 'e3');
   assert.strictEqual(watch.pinRow({ season: 1, episode: 3 }, rows('shiki:2', 10), two), null); // part 1 is another entry
+  // One Piece: TMDB numbers S2 62..77, the entry's own number is the absolute one (no earlier seasons added to it)
+  const op = { id: 37854, original_title: 'OP', original_name: 'OP', seasons: [{ season_number: 1, episode_count: 61 }, { season_number: 2, episode_count: 16 }] };
+  const keep = watch.alts;
+  watch.alts = { tmdb_37854: { y: [1180], ys: ['21'], a: [[1, 1, 1, 61], [62, 2, 62, 16]] } };
+  const opRows = rows('shiki:21', 70);
+  assert.strictEqual(watch.pinRow({ season: 2, episode: 64 }, opRows, op), 'e64');
+  watch.alts = keep;
   // a placed row still wins, and without the card nothing is guessed (as before)
   const placed = rows('shiki:2', 10);
   placed[4].element.watch_place = { season: 2, episode: 3 };

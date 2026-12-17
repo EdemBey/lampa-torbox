@@ -516,6 +516,12 @@
         if (start.episode > counts[start.season]) return null;
         return hi || at.season === start.season ? at : null;
       },
+      // arm maps this entry's MAL id to the card's whole TMDB show, not to one of its seasons (themoviedb-season null)
+      armWhole: function armWhole(q) {
+        var m = /^shiki:(\d+)$/.exec(q.src || '');
+        var a = m && q.tmdb > 0 ? this.armOf(m[1]) : null;
+        return !!(a && !a.e && a.d === +q.tmdb && !(a.s >= 1));
+      },
       // A Kodik part YummyAnime does not list: arm says which TMDB season it belongs to, and the parts of that
       // season are laid end to end. Proven when they fill the season (or, for the last, running one, do not exceed it).
       // null: arm not answered yet
@@ -741,6 +747,9 @@
         group: function (map, counts, anime, q, alt) {
           var one = q.seasons === 1 && (q.season === 1 || q.season < 0) && (q.max > counts[1] + (counts[2] || 0) || q.min === 1 && q.max > counts[1] && this.whole(q.max, counts));
           if (alt && alt.a && !q.split && (one || this.chain(q.span, q.seasons)) && (!q.src || alt.ys && q.src === 'shiki:' + alt.ys[0])) return this.absolute(alt.a, q.episode, counts);
+          // An entry arm maps to the whole TMDB show (no season: One Piece, Naruto) numbers absolutely, however few of its
+          // episodes a voice has or whether YummyAnime answered (a Kodik list also holds the specials as season 0)
+          if (alt && alt.a && !q.split && q.src && !q.part && q.seasons === 1 && q.season === 1 && this.armWhole(q)) return this.absolute(alt.a, q.episode, counts);
         },
         // a source numbering by its own releases is never guessed
         release: function (map, counts, anime, q) {
@@ -880,7 +889,8 @@
             delete self.armWait[mal];
             delete self.arms['m' + mal];
             self.arms['m' + mal] = entry;
-            if (entry.s >= 1) placed = true;
+            // a season, or the whole show (no season): both place rows
+            if (entry.s >= 1 || entry.d > 0 && !entry.e) placed = true;
             if (--left) return;
             var keys = Object.keys(self.arms);
             // shortcut: keeps the 500 newest answers
@@ -1253,7 +1263,8 @@
           min: Math.min.apply(null, nums),
           max: Math.max.apply(null, nums),
           split: this.isSplit(card),
-          seasons: seasons,
+          // a source may count its seasons otherwise than its list (Kodik's season 0 is the specials, not a season)
+          seasons: typeof info.seasons == 'number' ? info.seasons : seasons,
           // the source's [min, max] per season, for sources whose lists hold one season at a time
           span: typeof info.span == 'function' ? info.span() : info.span,
           tmdb: this.id(card).indexOf('tmdb_') === 0 ? card.id : 0
@@ -1263,6 +1274,8 @@
         // what the rules cannot prove another source may: fetched once, used when the list is placed again
         if (place === null && anime && (!q.src || /^shiki:/.test(q.src)) && items) this.alt(card);
         if (place === null && q.part && q.part.index < 0 && q.part.all && items) this.arm(card, q.part.all);
+        // a lone Kodik entry (not merged): arm may tell it is the whole show
+        else if (place === null && anime && items && !q.part && q.season === 1 && q.seasons === 1 && /^shiki:(\d+)$/.test(q.src)) this.arm(card, [{ shiki: q.src.slice(6) }]);
         // read by the match menu (phase 2c)
         element.watch_q = q;
         // one file without its list (TorBox) proves no run-on numbering: only its own numbers
@@ -1410,10 +1423,11 @@
       // it in YummyAnime's order, else by its own numbers (LampaX's WatchPlaceRow guess, the owner's call 2026-12-08)
       guess: function guess(pin, loose, card) {
         var abs = +pin.episode;
-        (card.seasons || []).forEach(function (s) {
+        var alt = this.altOf(card);
+        // TMDB's own number of a run-on season (One Piece S2 = 62..77) is already counted from the first season
+        if (!this.runOn(alt && alt.a, +pin.season, this.counts(card))) (card.seasons || []).forEach(function (s) {
           if (s.season_number > 0 && s.season_number < pin.season) abs += s.episode_count || 0;
         });
-        var alt = this.altOf(card);
         var own = null;
         for (var i = 0; i < loose.length; i++) {
           var el = loose[i].element;
@@ -16103,8 +16117,9 @@
             }
           }
         });
+        // Kodik's season "0" is the specials (One Piece's subtitles): after the real seasons, so the list opens on the show
         seasons.sort(function (a, b) {
-          return a.id - b.id;
+          return (a.id == 0) - (b.id == 0) || a.id - b.id;
         });
         kodik_merged = false;
         extract = {
@@ -16214,7 +16229,9 @@
                 episode: parseInt(episode_id),
                 shikimori: translation.shikimori_id || '',
                 kodik_voice: voice_name,
-                watch_info: kodik_merged ? { src: 'shiki:' + translation.shikimori_id, part: part } : translation.shikimori_id ? { src: 'shiki:' + translation.shikimori_id } : null,
+                watch_info: kodik_merged ? { src: 'shiki:' + translation.shikimori_id, part: part } : translation.shikimori_id ? { src: 'shiki:' + translation.shikimori_id, seasons: extract.seasons.filter(function (x) {
+                  return x.id != 0;
+                }).length || extract.seasons.length } : null,
                 link: link
               });
             }
@@ -22782,7 +22799,7 @@
     // @module variants-store
     episodeVariants.store = 'online_mod_variants_v2';
     // bump when the placement rules change: answers saved under older rules are not reused
-    episodeVariants.rules = 7;
+    episodeVariants.rules = 8;
     episodeVariants.all = function () {
       if (!episodeVariants.mem) {
         var old = Lampa.Storage.get('online_mod_variants', '{}');
