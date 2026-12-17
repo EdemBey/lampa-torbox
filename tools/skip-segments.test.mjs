@@ -12,7 +12,7 @@ function load(fixtures, card) {
       this.timeout = function () {};
       this.silent = function (url, ok, fail) {
         state.calls++;
-        const path = url.replace('https://api.yani.tv', '');
+        const path = url.replace('https://old.yummyani.me/api', '');
         if (fixtures === null) return;
         Promise.resolve().then(function () {
           if (path in fixtures) ok({ response: fixtures[path] });

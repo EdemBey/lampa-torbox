@@ -1,6 +1,6 @@
 // api.yani.tv for the browser: the site's WAF drops some networks (connect times out), and the helper
 // reaches it through its own exit (WARP). Only GET, only this one host, only the path under /yani/.
-export const YANI_API = 'https://api.yani.tv';
+export const YANI_API = 'https://old.yummyani.me/api'; // the same API as api.yani.tv under a domain its WAF is kinder about
 
 // '/yani/search' + '?q=x' -> 'https://api.yani.tv/search?q=x', or null for anything else.
 export function yaniTarget(pathname, search) {
