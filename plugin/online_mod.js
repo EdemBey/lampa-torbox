@@ -21265,6 +21265,8 @@
       this.append = function (item) {
         item.on('hover:focus', function (e) {
           last = e.target;
+          // a focus the screen did not put itself (mouse, touch, remote) ends the first-look focus
+          if (!landing) moved = true;
           scroll.update($(e.target), true);
         });
         scroll.append(item);
@@ -21758,8 +21760,8 @@
         online_mod_variants_hold: { ru: 'удерж. OK', en: 'hold OK' },
         online_mod_variants_hint_hold: { ru: 'действия и порядок', en: 'actions and order' },
         online_mod_variants_retry_all: { ru: 'Обновить все', en: 'Reload all' },
-        online_mod_variants_vsources: { ru: 'Балансеры', en: "Voice's sources" },
-        online_mod_variants_vactions: { ru: 'Действия балансера', en: "Source's actions" },
+        online_mod_variants_vsources: { ru: 'Балансеры', uk: 'Балансери', en: 'Sources of this voice' },
+        online_mod_variants_vactions: { ru: 'Действия балансера', uk: 'Дії балансера', en: "Source's actions" },
         online_mod_trakt_id: { ru: 'Trakt: Client ID', en: 'Trakt: Client ID' },
         online_mod_trakt_secret: { ru: 'Trakt: Client Secret', en: 'Trakt: Client Secret' },
         online_mod_trakt_in: { ru: 'Войти: код на экране, ввести на телефоне', en: 'Sign in: a code on screen, entered on the phone' },
@@ -23149,6 +23151,7 @@
       var vMineTop = false;
       // the remote has not moved yet: the focus goes to «Продолжить», else the first voice, as WhereScreen's does
       var moved = false;
+      var landing = false;
       var srcs = null;
       var cont = null;
       var stats = null;
@@ -23505,10 +23508,11 @@
       };
       // a voice's sources, each with the voice's name there and its quality
       var sourcesOf = function sourcesOf(e) {
+        moved = true;
         Lampa.Select.show({
           title: e.name,
           items: e.all.map(function (x) {
-            return { title: x.g.b.title + ' \u00B7 ' + (voiceLabel(x.r.voice) || x.g.b.title), subtitle: x.q || '', x: x };
+            return { title: [x.g.b.title, voiceLabel(x.r.voice)].filter(function (t, i, a) { return t && a.indexOf(t) === i; }).join(' \u00B7 '), subtitle: x.q || '', x: x };
           }),
           onBack: function onBack() {
             Lampa.Controller.toggle('content');
@@ -23521,6 +23525,7 @@
       };
       // hold on a voice (WhereScreen.voiceMenu): its sources, and the best source's actions
       var voiceMenu = function voiceMenu(e, best) {
+        moved = true; // the held voice stays the focus when the menu closes
         Lampa.Select.show({
           title: e.name,
           items: [{ title: L('online_mod_variants_vsources'), subtitle: e.all.length, k: 0 }, { title: L('online_mod_variants_vactions'), subtitle: best.g.b.title, k: 1 }],
@@ -23626,8 +23631,10 @@
           var all = focusable($('<div class="online-mod-variants__vall selector"></div>').text(L('online_mod_variants_more').replace('{n}', list.length - MAX)));
           all.on('hover:enter', function () {
             vAll = true;
+            moved = true;
             last = null;
             voiceList();
+            last = vlist.find('.online-mod-variants__vmain').eq(MAX)[0] || null;
             refresh();
           });
           vlist.append(all);
@@ -23635,11 +23642,13 @@
         // the watched voice is already the first row: the sticky «Продолжить» below would be the same button twice
         vMineTop = !!(list[0] && list[0].mine);
         if (cont) resume();
-        if (!moved) {
+        if (!moved && !phone) {
           var to = cont && cont.hasClass('selector') && !phone ? cont : vlist.find('.online-mod-variants__vmain').first();
           if (to.length && !to.hasClass('focus')) {
             last = to[0];
+            landing = true;
             refresh();
+            landing = false;
           }
         }
       };
