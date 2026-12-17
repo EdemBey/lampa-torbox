@@ -32,6 +32,8 @@ services:
       # WireGuard profile from `wgcf generate`, kept on the host and never committed.
       # The container runs as uid 1000, which must be able to read it.
       - ./wireproxy.conf:/opt/wireproxy.conf:ro
+      # Turbo's approval (cookies and the browser's user agent): the human check is asked again only when obrut says so, not on every restart.
+      - data:/data
     read_only: true
     tmpfs:
       - /tmp
@@ -75,3 +77,4 @@ services:
 
 volumes:
   torrserver:
+  data:

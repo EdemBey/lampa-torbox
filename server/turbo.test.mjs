@@ -176,3 +176,101 @@ try {
 } finally {
   globalThis.fetch = originalFetch;
 }
+
+// Approval kept across restarts: state file round trip, corrupt and missing files, expiry, other clients' agents, other origins' cookies.
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { parseSetCookie, useStateFile } from './turbo.mjs';
+const dir = mkdtempSync(join(tmpdir(), 'turbo-'));
+const file = join(dir, 'sub', 'turbo.json');
+const E = 'https://abc.obrut.show/embed/x1/kinopoisk/1';
+const get = async (path, headers = {}, method = 'GET', body) => {
+  const r = fakeRes();
+  const req = body ? Object.assign(Readable.from([Buffer.from(body)]), { method, headers }) : { method, headers };
+  await handleTurbo(req, r, new URL('http://h' + path), 'http://h');
+  return r;
+};
+const status = async () => JSON.parse((await get('/turbo/status')).body).approved;
+const player = () => new Response(html, { status: 200, headers: [['set-cookie', 'wd_approval=ok; Max-Age=3600; Path=/'], ['set-cookie', 'wd_x=1; Path=/']] });
+
+// Set-Cookie parsing: Max-Age beats Expires, a past date deletes
+const NOW = Date.UTC(2026, 0, 1);
+assert.equal(parseSetCookie('a=b; Max-Age=60; Expires=Wed, 01 Jan 2020 00:00:00 GMT', NOW).exp, NOW + 60000);
+assert.equal(parseSetCookie('a=b; Expires=Wed, 01 Jan 2020 00:00:00 GMT', NOW).gone, true);
+assert.equal(parseSetCookie('a=b; Path=/', NOW).exp, 0);
+assert.equal(parseSetCookie('a=b; Max-Age=0', NOW).gone, true);
+
+// missing and corrupt files are tolerated (the state stays as it was: reset it by an empty one first)
+writeFileSync(join(dir, 'empty.json'), '{"cookies":{}}');
+useStateFile(join(dir, 'empty.json'));
+useStateFile(join(dir, 'none.json'));
+writeFileSync(join(dir, 'bad.json'), '{not json');
+useStateFile(join(dir, 'bad.json'));
+writeFileSync(join(dir, 'bad.json'), '{"cookies":5}');
+useStateFile(join(dir, 'bad.json'));
+assert.equal(await status(), false);
+useStateFile(file);
+
+let seenUa, seenCookie, seenStatus = 200;
+globalThis.fetch = async (u, o) => { seenUa = o.headers['User-Agent']; seenCookie = o.headers.Cookie; return seenStatus === 200 ? player() : new Response('x', { status: seenStatus }); };
+try {
+  // the check passes in a browser (own UA, a foreign cookie of this machine next to obrut's)
+  const v = new URL('http://h/turbo/verify'); v.searchParams.set('url', E);
+  await handleTurbo({ headers: {} }, fakeRes(), v, 'http://h');
+  const r = await get('/embed/x1/kinopoisk/1', { 'user-agent': 'PhoneUA', cookie: 'wd_x=1; wd_approval=ok; lampa_session=SECRET' });
+  assert.equal(r.statusCode, 200);
+  const saved = JSON.parse(readFileSync(file, 'utf8'));
+  assert.equal(saved.ua, 'PhoneUA');
+  assert.equal(saved.approved, true);
+  assert.ok(saved.cookies.wd_approval[1] > Date.now() + 3000 * 1000, 'expiry kept');
+  assert.ok(!('lampa_session' in saved.cookies), 'foreign cookie not stored');
+  assert.equal(statSync(file).mode & 0o777, 0o600);
+  assert.ok(!existsSync(file + '.tmp'));
+  // another client's page request does not replace the pinned agent
+  await get('/include/x.js', { 'user-agent': 'TvUA' });
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).ua, 'PhoneUA');
+
+  // a "restart": the state is read back, and the playlist goes with the passing browser's agent and cookies
+  useStateFile('');
+  useStateFile(file);
+  assert.equal(await status(), true);
+  const pl = new URL('http://h/turbo/playlist'); pl.searchParams.set('url', E);
+  const pr = fakeRes();
+  await handleTurbo({ headers: {} }, pr, pl, 'http://h');
+  assert.equal(seenUa, 'PhoneUA');
+  assert.ok(/wd_approval=ok/.test(seenCookie) && !/lampa_session/.test(seenCookie));
+  assert.ok(JSON.parse(pr.body).file, 'playlist after the restart');
+
+  // obrut busy (503) or rate limiting (429): an error, the approval stays
+  for (seenStatus of [503, 429]) {
+    const er = fakeRes();
+    await handleTurbo({ headers: {} }, er, pl, 'http://h');
+    assert.equal(er.statusCode, 502);
+    assert.equal(await status(), true);
+  }
+  // a second window opened on /turbo/verify after the pass does not wipe it
+  await handleTurbo({ headers: {} }, fakeRes(), v, 'http://h');
+  assert.equal(await status(), true);
+  // obrut asks for the check (403): verify, and the dropped approval is saved as dropped
+  seenStatus = 403;
+  const vr = fakeRes();
+  await handleTurbo({ headers: {} }, vr, pl, 'http://h');
+  assert.equal(JSON.parse(vr.body).verify, true);
+  assert.ok(!('wd_approval' in JSON.parse(readFileSync(file, 'utf8')).cookies));
+  assert.equal(await status(), false);
+
+  // an approval cookie past its Max-Age: not approved, and not sent
+  const old = JSON.parse(readFileSync(file, 'utf8'));
+  old.approved = true; old.cookies.wd_approval = ['ok', Date.now() - 1000];
+  writeFileSync(file, JSON.stringify(old));
+  useStateFile(file);
+  assert.equal(await status(), false);
+  seenStatus = 200;
+  await handleTurbo({ headers: {} }, fakeRes(), pl, 'http://h');
+  assert.ok(!/wd_approval=ok/.test(seenCookie));
+  console.log('turbo approval persistence OK');
+} finally {
+  globalThis.fetch = originalFetch;
+  useStateFile('');
+}
