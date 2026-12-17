@@ -34,10 +34,10 @@ function storeOf(c) {
   if (s.split) out.online_mod_watch_split = { [id]: s.split };
   if (s.arm) {
     out.online_mod_watch_arm = {};
-    // [show, season] | "fail" | "none" (no TMDB mapping)
+    // [show, season, 'whole'?] (whole: arm gives no season) | "fail" | "none" (no TMDB mapping)
     Object.keys(s.arm).forEach((mal) => {
       const a = s.arm[mal];
-      out.online_mod_watch_arm['m' + mal] = a === 'fail' ? { t, e: 1, d: 0, s: 0 } : a === 'none' ? { t, e: 1, u: 1, d: 0, s: 0 } : { t, d: a[0], s: a[1] };
+      out.online_mod_watch_arm['m' + mal] = a === 'fail' ? { t, e: 1, d: 0, s: 0 } : a === 'none' ? { t, e: 1, u: 1, d: 0, s: 0 } : { t, d: a[0], s: a[1], w: a[2] === 'whole' ? 1 : 0 };
     });
   }
   return out;

@@ -70,7 +70,7 @@ const animeSkip = { isAnime: (card) => !!card.anime, get: () => {} };
 const skipOf = () => null;
 
 const watch = new Function('Lampa', 'animeSkip', 'skipOf', 'window', code + '\nreturn watch;')(Lampa, animeSkip, skipOf, {});
-const { qualityBadge, similarTitles, urlParam, seasonChoices } = new Function('Lampa', 'watch', slice(src, 'watch-misc') + '\nreturn { qualityBadge, similarTitles, urlParam, seasonChoices };')(Lampa, watch);
+const { qualityBadge, similarTitles, urlParam, seasonChoices, legacySeason } = new Function('Lampa', 'watch', slice(src, 'watch-misc') + '\nreturn { qualityBadge, similarTitles, urlParam, seasonChoices, legacySeason };')(Lampa, watch);
 
 // canon
 {
@@ -1617,4 +1617,13 @@ console.log('watch-map OK');
   // no OVA: seasons only
   assert.deepStrictEqual(seasonChoices({ seasons: [{ season_number: 1, episode_count: 5 }] }, 1, 1).map((c) => c.season), [1]);
   Lampa.Lang = ownLang;
+}
+
+// a Kodik season saved as an index (season 0 first then) keeps its season now that season 0 is last
+{
+  const now = [{ id: '1' }, { id: '0' }]; // One Piece: the show, then the specials
+  assert.strictEqual(legacySeason(now, 1), '1'); // saved "Season 1" was index 1
+  assert.strictEqual(legacySeason(now, 0), '0');
+  assert.strictEqual(legacySeason(now, 5), undefined);
+  assert.strictEqual(legacySeason([{ id: '1' }, { id: '2' }, { id: '0' }], 2), '2');
 }

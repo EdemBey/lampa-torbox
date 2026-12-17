@@ -520,7 +520,7 @@
       armWhole: function armWhole(q) {
         var m = /^shiki:(\d+)$/.exec(q.src || '');
         var a = m && q.tmdb > 0 ? this.armOf(m[1]) : null;
-        return !!(a && !a.e && a.d === +q.tmdb && !(a.s >= 1));
+        return !!(a && !a.e && a.d === +q.tmdb && a.w);
       },
       // A Kodik part YummyAnime does not list: arm says which TMDB season it belongs to, and the parts of that
       // season are laid end to end. Proven when they fill the season (or, for the last, running one, do not exceed it).
@@ -889,8 +889,8 @@
             delete self.armWait[mal];
             delete self.arms['m' + mal];
             self.arms['m' + mal] = entry;
-            // a season, or the whole show (no season): both place rows
-            if (entry.s >= 1 || entry.d > 0 && !entry.e) placed = true;
+            // a season, or the whole show (no season), of this card's show: both place rows
+            if ((entry.s >= 1 || entry.w) && entry.d === +card.id) placed = true;
             if (--left) return;
             var keys = Object.keys(self.arms);
             // shortcut: keeps the 500 newest answers
@@ -906,7 +906,8 @@
           net.silent('https://arm.haglund.dev/api/v2/ids?source=myanimelist&id=' + encodeURIComponent(mal), function (ids) {
             var d = ids && +ids.themoviedb || 0;
             // no TMDB mapping: asked again soon, but not a failure (u): armed() skips such a part
-            done(d ? { t: Date.now(), d: d, s: +ids['themoviedb-season'] || 0 } : { t: Date.now(), e: 1, u: 1, d: 0, s: 0 });
+            // w: no season at all (null) is the whole show; 0 is TMDB's specials (an OVA, a film), never a show's numbering
+            done(d ? { t: Date.now(), d: d, s: +ids['themoviedb-season'] || 0, w: ids['themoviedb-season'] === null ? 1 : 0 } : { t: Date.now(), e: 1, u: 1, d: 0, s: 0 });
           }, function () {
             done({ t: Date.now(), e: 1, d: 0, s: 0 });
           });
@@ -1930,6 +1931,13 @@
       var ovas = card && card.yani_ovas || [];
       if (ovas.length) out.push({ title: L('online_mod_ova'), subtitle: String(ovas.length), ova: true });
       return out;
+    }
+    // A Kodik season saved as an index of the list ordered by id (before season 0 went last): the season's id
+    function legacySeason(seasons, index) {
+      var old = seasons.slice().sort(function (a, b) {
+        return a.id - b.id;
+      })[index];
+      return old ? old.id : undefined;
     }
     // a source's list of similar titles settled by the user, per card and source (kept for the next search)
     var similarTitles = {
@@ -15740,6 +15748,7 @@
         };
         kodik_merged = true;
         choice.season = 0;
+        choice.season_id = undefined;
         choice.voice = 0;
         choice.voice_name = '';
         if (wanted) {
@@ -16031,6 +16040,8 @@
 
       this.extendChoice = function (saved) {
         Lampa.Arrays.extend(choice, saved, true);
+        // a save of before the season id was kept holds an index into the list as it was ordered then (season 0 first)
+        if (saved && saved.season_id === undefined) choice.legacy_season = +saved.season || 0;
       };
       /**
        * Сброс фильтра
@@ -16058,6 +16069,7 @@
 
       this.filter = function (type, a, b) {
         choice[a.stype] = b.index;
+        if (a.stype == 'season') choice.season_id = extract.seasons[b.index] && extract.seasons[b.index].id;
         if (a.stype == 'voice') choice.voice_name = filter_items.voice[b.index];
         component.reset();
         filter();
@@ -16133,6 +16145,11 @@
           return (a.id == 0) - (b.id == 0) || a.id - b.id;
         });
         kodik_merged = false;
+        // the saved index of the old order (ascending ids) names a season: kept by its id from now on
+        if (choice.legacy_season !== undefined) {
+          choice.season_id = legacySeason(seasons, choice.legacy_season);
+          delete choice.legacy_season;
+        }
         extract = {
           items: items,
           seasons: seasons
@@ -16152,6 +16169,13 @@
           voice_info: [],
           voice_note: []
         };
+        // the season the user picked, by id (the list's order is not theirs)
+        if (choice.season_id !== undefined && !kodik_merged) {
+          var picked = extract.seasons.map(function (x) {
+            return x.id;
+          }).indexOf(choice.season_id);
+          if (picked >= 0) choice.season = picked;
+        }
         if (!filter_items.season[choice.season]) choice.season = 0;
 
         if (extract.seasons.length) {
@@ -22811,7 +22835,7 @@
     // @module variants-store
     episodeVariants.store = 'online_mod_variants_v2';
     // bump when the placement rules change: answers saved under older rules are not reused
-    episodeVariants.rules = 8;
+    episodeVariants.rules = 9;
     episodeVariants.all = function () {
       if (!episodeVariants.mem) {
         var old = Lampa.Storage.get('online_mod_variants', '{}');
