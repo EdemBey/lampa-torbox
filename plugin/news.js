@@ -154,7 +154,9 @@
       if (mark.viewed || mark.thrown || mark.scheduled) return false;
       seen[c.id] = 1;
       return true;
-    }).slice(0, max).map(function (c) { return { card: c, viewed: viewed, played: played(viewed, 'tv_' + c.id) }; });
+    }).map(function (c, i) { return { card: c, viewed: viewed, played: played(viewed, 'tv_' + c.id), i: i }; })
+      .sort(function (a, b) { return (!!b.played - !!a.played) || a.i - b.i; }) // what was played first: opened-only cards don't push it past the cap
+      .slice(0, max);
   }
 
   function tmdb(path, ok, fail) {
