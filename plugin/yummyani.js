@@ -29,8 +29,7 @@
     yani_recs_ai: { ru: 'Рекомендации нейросети · YummyAnime', uk: 'Рекомендації нейромережі · YummyAnime', en: 'AI recommendations · YummyAnime' },
     yani_recs_users: { ru: 'Рекомендации зрителей · YummyAnime', uk: 'Рекомендації глядачів · YummyAnime', en: 'Viewer recommendations · YummyAnime' }
   };
-  // Answers that came after the page was built wait here for the page to be built again (see wrapFull).
-  var ready = {};
+  var lastFull = null; // the 'full' page built last: a late answer goes into it
   function tr(key) {
     return Lampa.Lang.translate(key);
   }
@@ -39,38 +38,52 @@
 
   function get(path, ok, err, fresh) {
     if (cache[path] && !fresh) return ok(cache[path]);
-    var done = function (json) {
+    yaniAsk(path, function (json) {
       if (!json || !json.response) return err && err();
       if (Object.keys(cache).length > 100) cache = {};
       if (!fresh) cache[path] = json.response;
       ok(json.response);
-    };
-    var fail = function () {
+    }, function () {
       if (err) err();
-    };
-    var ask = function (base, good, bad) {
-      new Lampa.Reguest().silent(base + path, good, bad, false, { headers: { Lang: 'ru' } }); // without it the API answers in the browser's language
-    };
-    var helper = helperServer();
-    // api.yani.tv's WAF drops some networks (connect hangs): the helper reaches it through its own exit.
-    // Our own Docker Lampa goes through it at once; elsewhere the API is asked first and the helper is the fallback.
-    if (!helper) return ask(API, done, fail);
-    if (helper === location.origin) return ask(helper + '/yani', done, fail);
-    var settled = false;
-    var viaHelper = function () {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      ask(helper + '/yani', done, fail);
-    };
-    var timer = setTimeout(viaHelper, 4000);
-    ask(API, function (json) {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      done(json);
-    }, viaHelper);
+    });
   }
+
+  var BLOCKED = 'yummyani_direct_blocked';
+
+  // The direct call failed and the helper answered: for an hour go helper-first (a blocked network would wait 4 s on every call).
+  function directBlocked() {
+    try {
+      return Date.now() - (+localStorage.getItem(BLOCKED) || 0) < 3600000;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // GET api.yani.tv/<path>, the raw JSON. api.yani.tv's WAF drops some networks (connect hangs): the helper reaches
+  // it through its own exit. Our own Docker Lampa goes through it at once; elsewhere the API is asked first
+  // (the request is aborted after 4 s, never both at once) and the helper is the fallback. Shared: online_mod uses it too.
+  function yaniAsk(path, good, bad) {
+    var helper = helperServer();
+    var net = new Lampa.Reguest();
+    var ask = function (base, ok, no) {
+      net.silent(base + path, ok, no, false, { headers: { Lang: 'ru' } }); // without it the API answers in the browser's language
+    };
+    if (!helper) return ask(API, good, bad);
+    if (helper === location.origin) return ask(helper + '/yani', good, bad);
+    if (directBlocked()) return ask(helper + '/yani', good, bad);
+    net.timeout(4000);
+    ask(API, good, function () {
+      net.clear();
+      net = new Lampa.Reguest();
+      ask(helper + '/yani', function (json) {
+        try {
+          localStorage.setItem(BLOCKED, String(Date.now()));
+        } catch (e) {}
+        good(json);
+      }, bad);
+    });
+  }
+  window.yani_ask = yaniAsk;
 
   // online_mod's «Адрес своего сервера» (the Alloha helper), with a scheme.
   function helperServer() {
@@ -488,12 +501,8 @@
         var called = false;
         var finish = function (res) {
           if (called) {
-            // The 3 s timer won (a cold yani lookup takes longer in a browser): the answer is cached now,
-            // so build the page again once and it takes the rows and the order from `ready`.
-            if (res && (res.order.length || res.ai.length || res.users.length) && params === Lampa.Activity.active() && !Lampa.Player.opened()) {
-              ready[pageKey] = res;
-              Lampa.Activity.replace();
-            }
+            // The 3 s timer won (a cold yani lookup is slower than that): put the answer into the live page.
+            if (res && (res.order.length || res.ai.length || res.users.length) && lastFull && lastFull.data === data && params === Lampa.Activity.active()) addLate(lastFull, data, res, pageKey);
             return;
           }
           called = true;
@@ -521,14 +530,47 @@
         setTimeout(finish, 3000);
         if (!data || !data.movie) return finish();
         var pageKey = (params.method || (data.movie.name ? 'tv' : 'movie')) + data.movie.id;
-        if (ready[pageKey]) {
-          var late = ready[pageKey];
-          delete ready[pageKey];
-          return finish(late);
-        }
         yaniData(data.movie, pageKey, params.yani_url, finish);
       }, onerror);
     };
+  }
+
+  // A yani answer after the page is built, as a live change (no rebuild: it would add a history entry, drop the
+  // focus and strand an open Select): the button into the row, the yani rows in place of TMDB's two.
+  function addLate(e, data, res, pageKey) {
+    try {
+      if (res.urls.length) {
+        data.movie.yani_order_urls = res.urls;
+        data.movie.yani_show_urls = res.show;
+        data.movie.yani_shikimori = res.shikimori;
+      }
+      if (res.order.length) {
+        data.yani_order = res.order;
+        data.yani_page = pageKey;
+        addOrderButton(e);
+        // Lampa binds hover/click only to what is .selector when the controller collects; the start buttons do it again on toggle.
+        if (Lampa.Controller.enabled().name === 'full_start') Lampa.Controller.toggle('full_start');
+      }
+      if (!res.ai.length && !res.users.length) return;
+      var link = e.link;
+      var rows = link.rows;
+      [data.recomend, data.simular].forEach(function (old) {
+        var i = old ? rows.map(function (r) { return r[1]; }).indexOf(old) : -1;
+        if (i < 0) return;
+        if (link.items[i]) link.items.splice(i, 1)[0].destroy();
+        rows.splice(i, 1);
+      });
+      var built = link.items.length >= rows.length; // all rows exist already: the new ones are made now, else Lampa makes them on scroll
+      if (res.ai.length) rows.push(['cards', row(tr('yani_recs_ai'), res.ai)]);
+      if (res.users.length) rows.push(['cards', row(tr('yani_recs_users'), res.users)]);
+      if (built) {
+        link.fragment = document.createDocumentFragment();
+        rows.slice(link.items.length).forEach(function (r) { link.emit('createAndAppend', r); });
+        link.scroll.append(link.fragment);
+      }
+    } catch (x) {
+      console.log('yummyani late', x && x.message);
+    }
   }
 
   function addOrderButton(e) {
@@ -809,6 +851,7 @@
     wrapFull('cub');
 
     Lampa.Listener.follow('full', function (e) {
+      if (e.type === 'complite') lastFull = e;
       if (e.type === 'complite' && e.body && e.data && e.data.yani_order) addOrderButton(e);
     });
   }
