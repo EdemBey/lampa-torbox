@@ -24555,6 +24555,43 @@
     // looked up ahead: the sources that answer every season and voice in one go; the others start on the episode's screen
     episodesScreen.prefetch = ['alloha', 'kodik', 'rezka2', 'turbo'];
 
+    // LampaX Episodes.zeroOf, for Lampa's own episodes screen (yummyani.js): does Kodik or Alloha have this anime season's
+    // episode 0 (an OVA kept there)? done(bool) at once for a known answer, else when both answered; one search per card+season.
+    var zeroSeen = { cache: {}, wait: {} };
+    window.online_mod_zero = function (card, season, done) {
+      var key = watch.id(card) + ':' + season;
+      if (zeroSeen.cache[key] !== undefined) return done(zeroSeen.cache[key]);
+      if (zeroSeen.wait[key]) return zeroSeen.wait[key].push(done);
+      var names = Balancers.filter(function (b) {
+        return !b.disabled && (b.name === 'kodik' || b.name === 'alloha');
+      }).map(function (b) {
+        return b.name;
+      });
+      if (!names.length || !animeSkip.isAnime(card)) return done(zeroSeen.cache[key] = false);
+      var waiting = zeroSeen.wait[key] = [done];
+      var left = names.length;
+      var hit = false;
+      var pin = { season: season, episode: 0 };
+      names.forEach(function (name) {
+        var tries = 0;
+        var answered = false;
+        (function ask() {
+          episodeVariants(card, name, pin, function (res, covered) {
+            if (answered) return;
+            if (!covered && tries++ < 1) return ask();
+            answered = true;
+            if (res && res.status === 'ok' && watch.pinVariants(pin, res.rows, card).length) hit = true;
+            if (--left) return;
+            zeroSeen.cache[key] = hit;
+            delete zeroSeen.wait[key];
+            waiting.forEach(function (w) {
+              w(hit);
+            });
+          });
+        })();
+      });
+    };
+
     function loadOnline(object, balancer, pin, pick) {
       if (online_loading) return;
       online_loading = true;
