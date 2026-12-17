@@ -12,6 +12,7 @@ import { bareLabel, borthFor, numberSame, episodeKey, mapPlaylist, pickQuality, 
 import { handleTurbo } from './turbo.mjs';
 import { handleRezka, isRezkaPath } from './rezka.mjs';
 import { handleTorbox } from './torbox.mjs';
+import { serveStatic } from './static.mjs';
 
 const PORT = Number(process.env.PORT || 8790);
 // Alloha drops a session a few minutes in when its requests do not come from a browser, and
@@ -668,6 +669,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) http.createServer(async 
   let url;
   try { url = new URL(req.url, 'http://x'); }
   catch { return send(res, 400, 'bad path'); }
+  // The bundled web Lampa (Docker image only); its files are not logged, a page load asks for dozens.
+  if (serveStatic(req, res, url.pathname)) return;
   const q = url.searchParams;
   // Behind cloudflared the public scheme is https, and a Location with http:// would be blocked as
   // mixed content. Both halves come from the client, so neither is trusted as is.

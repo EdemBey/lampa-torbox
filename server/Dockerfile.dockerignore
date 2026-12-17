@@ -1,0 +1,11 @@
+# Build context is the repo root: only what the Dockerfile copies, so .env, wireproxy.conf,
+# tests and APKs stay out of it.
+*
+!server/*.mjs
+server/*.test.mjs
+!server/entrypoint.sh
+!server/lampa-modification.js
+!tools/build-ultra.mjs
+!plugin/*.js
+!plugin/ultra.json
+plugin/rezka-bridge.user.js

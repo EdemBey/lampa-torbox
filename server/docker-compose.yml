@@ -1,8 +1,21 @@
+# Each container keeps at most 3 × 10 MB of logs; the helper logs every request.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
 services:
   alloha:
-    build: .
+    # Repo root as context: the image also builds ultra.js from plugin/.
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
     container_name: alloha
     restart: unless-stopped
+    # Lampa with the plugins at http://<this machine>:8790 on the local network.
+    ports:
+      - "8790:8790"
     # tini as PID 1: the entrypoint's watchdog signals it, and `docker stop` reaches node.
     init: true
     environment:
@@ -10,13 +23,29 @@ services:
       ALLOHA_TOKEN: ${ALLOHA_TOKEN:-}
     volumes:
       # WireGuard profile from `wgcf generate`, kept on the host and never committed.
+      # The container runs as uid 1000, which must be able to read it.
       - ./wireproxy.conf:/opt/wireproxy.conf:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    logging: *logging
 
-  # Random https URL in the logs: docker compose logs tunnel | grep trycloudflare
+  # Optional public https address for watching away from home:
+  #   docker compose --profile tunnel up -d
+  #   docker compose logs tunnel | grep trycloudflare
   tunnel:
-    image: cloudflare/cloudflared:2026.11.2
+    profiles: [tunnel]
+    # 2026.11.2, pinned by digest.
+    image: cloudflare/cloudflared:2026.11.2@sha256:55c7e3e8d89d5e8d20b75a82f3602cbf98e06db406e73e282073cfdc5a9a3af6
     container_name: alloha-tunnel
     restart: unless-stopped
     command: tunnel --no-autoupdate --url http://alloha:8790
     depends_on:
       - alloha
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    logging: *logging
