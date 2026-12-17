@@ -935,6 +935,171 @@ try {
     };
   })();
 
+  // @module picks
+  // LampaX's ▶ Play and Search sheet, as pure rules (Sources.best, TorBoxRows.isDisc, ParserQuery).
+  const Picks = {
+    // TorBoxRows.isDisc: a whole Blu-ray disc (the player can't open one), by its name and size
+    isDisc(text, bytes, filename) {
+      const has = (re, s) => new RegExp(re, 'i').test(String(s || ''));
+      if (has('\\.(mkv|mp4|avi|webm|mov)$', filename)) return false;
+      return has('blu-?ray[ ._-]?disc|full[ ._-]?blu-?ray|complete[ ._-]+(uhd[ ._-]+)?blu-?ray|\\bbdmv\\b|\\bbd(25|50|66|100)\\b|\\.iso\\b', text)
+        || (bytes >= 15e9 && has('\\bblu-?ray\\b', text) && has('\\b(avc|hevc|vc-?1|mpeg-?2)\\b', text) && !has('remux|x26[45]|\\bweb|rip\\b', text));
+    },
+    // ▶ Play's release: the biggest cached one in the wanted audio languages (none wanted: any), never a whole disc;
+    // the first of equal sizes (the list's own order). items: the list's rows {cached, size, raw_title, filename, audio_langs}
+    // maxBytes: a ceiling (0 none) that gives way when nothing is under it
+    // soft: the languages are a guess (the interface's), not the user's: a release tagged with one is preferred, then an untagged
+    // one, then any, so something cached always starts
+    best(items, wanted, maxBytes = 0, soft = false) {
+      const want = new Set((wanted || []).map((l) => String(l).toUpperCase()));
+      const langs = (t) => (t.audio_langs || []).map((l) => String(l).toUpperCase());
+      const ok = (items || []).filter((t) => t && t.cached && !Picks.isDisc(t.raw_title, t.size, t.filename));
+      const tiers = soft && want.size
+        ? [ok.filter((t) => langs(t).some((l) => want.has(l))), ok.filter((t) => !langs(t).length), ok]
+        : [want.size ? ok.filter((t) => langs(t).some((l) => want.has(l))) : ok];
+      const pick = (list) => list.reduce((best, t) => (!best || (Number(t.size) || 0) > (Number(best.size) || 0) ? t : best), null);
+      for (const tier of tiers) {
+        if (!tier.length) continue;
+        // maxBytes: a ceiling that gives way when nothing in the tier is under it
+        const under = maxBytes ? tier.filter((t) => !(Number(t.size) > maxBytes)) : tier;
+        return pick(under.length ? under : tier);
+      }
+      return null;
+    },
+    // No audio language set (native: all): the interface language's, ru -> RU, uk -> UK or RU, else EN
+    defaultLangs: (ui) => ({ ru: ['RU'], uk: ['UK', 'RU'] }[String(ui || '').toLowerCase()] || ['EN']),
+    // ParserQuery.offered: one row per text the parsers can be asked by, each the very text sent as Query=
+    offered(imdb, kp, name, original, year) {
+      const out = [];
+      const n = String(name || '').trim();
+      const o = String(original || '').trim();
+      const y = String(year || '').trim();
+      if (/^tt\d+$/.test(String(imdb || ''))) out.push({ kind: 'imdb', query: imdb });
+      if (kp > 0) out.push({ kind: 'kp', query: 'kp' + kp }); // MaxVol answers kp<id>, bare digits 0 (measured by LampaX)
+      if (n) out.push({ kind: 'title', query: `${n} ${y}`.trim() });
+      if (o && o.toLowerCase() !== n.toLowerCase()) out.push({ kind: 'original', query: `${o} ${y}`.trim() });
+      return out;
+    },
+    // ParserQuery.cis: a Russian/Ukrainian/CIS title: its origin countries, or with none its original language
+    cis(countries, lang) {
+      const CIS = ['RU', 'UA', 'BY', 'KZ', 'UZ', 'KG', 'TJ', 'AM', 'AZ', 'GE', 'MD'];
+      if (Array.isArray(countries) && countries.length) return countries.some((c) => CIS.includes(String(c).toUpperCase()));
+      return ['ru', 'uk', 'be', 'kk'].includes(String(lang || '').toLowerCase());
+    },
+    // ParserQuery.autoOrder: what Auto asks the parsers by, in order: kp<id> first for a CIS title with a known id
+    autoOrder(imdb, kp, cis) {
+      const out = [];
+      if (cis && kp > 0) out.push('kp');
+      if (/^tt\d+$/.test(String(imdb || ''))) out.push('imdb');
+      out.push('names');
+      return out;
+    },
+  };
+  // @end picks
+
+  // What the parsers are asked by on each card ('' or none: Auto), chosen in the Search sheet; kept until the page closes
+  const ASKED = new Map();
+  const askedKey = (movie) => `${movie && (movie.name || movie.first_air_date) ? 'tv' : 'movie'}${movie && movie.id}`;
+  const askedFor = (movie) => ASKED.get(askedKey(movie)) || '';
+
+  // A release's other episodes found, kept for the page's life: a repeat play asks only the episodes not found yet
+  const RELEASE_MEMORY = new Map(); // imdb|season|release → Map(episode → {episode, hash, fileIdx, name})
+  const RELEASE_LISTS_MS = 8000; // the other episodes' lists, together
+  const RELEASE_WINDOW = 10; // episodes either side of the playing one
+  const RELEASE_MISSES = new Set(); // imdb|season|release|episode with no such release
+
+  // The card's Kinopoisk id: its own field, else what online_mod's search found (window.online_mod_kp_of, when it shares it); 0 none
+  const kpOf = (movie) => {
+    const own = +(movie && (movie.kinopoisk_id || movie.kp_id));
+    if (own > 0) return own;
+    try {
+      return (typeof window.online_mod_kp_of === 'function' && +window.online_mod_kp_of(movie)) || 0;
+    } catch (e) {
+      return 0;
+    }
+  };
+
+  // @module nextaired
+  // LampaX LocalMine.Show.after (029fbef): the aired episode after (s, e), the next season's first after a season's last;
+  // null: not known to exist, or not aired yet. seasons: [{season, episodes}], last: the card's last_episode_to_air.
+  const NextAired = {
+    after(seasons, last, s, e) {
+      const lastS = Number(last && last.season_number) || 0;
+      const lastE = Number(last && last.episode_number) || 0;
+      const list = (seasons || []).map((x) => ({ n: Number(x.season) || 0, c: Number(x.episodes) || 0 }));
+      const cur = list.find((x) => x.n === s);
+      if (!cur || !cur.c) return null;
+      let next = [s, e + 1];
+      if (e >= cur.c) {
+        const later = list.filter((x) => x.n > s && x.c > 0).sort((a, b) => a.n - b.n)[0];
+        if (!later) return null;
+        next = [later.n, 1];
+      }
+      return next[0] < lastS || (next[0] === lastS && next[1] <= lastE) ? { season: next[0], episode: next[1] } : null;
+    },
+  };
+  // @end nextaired
+
+  // @module release
+  // A release that puts each episode out as its own torrent (LampaX TorBoxRows, bc49724 and 1617084): the names are all
+  // alike but for the number, "[Cytox] ... S03E09 1080p ... x265" then "S03E10"
+  const ReleaseRun = {
+    // A release's name without its episode: the number, and an episode's own title up to the resolution, dropped, the
+    // season kept, separators folded; '' when it names no episode.
+    of(title) {
+      const t = String(title || '').split('\n')[0]; // Torrentio's second line holds the seeders, size and tracker
+      const m = /\bS(\d{1,2})E\d{1,4}\b/i.exec(t);
+      if (!m) return '';
+      const rest = t.slice(m.index + m[0].length).replace(/^[\s\S]*?(?=\b\d{3,4}p\b)/i, '');
+      return (t.slice(0, m.index) + ' s' + parseInt(m[1], 10) + 'e ' + rest).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    },
+    // Among another episode's rows, the one of the same release as title; the most seeded of several; null when none.
+    // Not by tracker: one group's E07 is on one tracker, E08 on another.
+    same(rows, title) {
+      const want = ReleaseRun.of(title);
+      if (!want) return null;
+      let best = null;
+      (rows || []).forEach((e) => {
+        if (ReleaseRun.of(e.Title) === want && (!best || (Number(e.Seeders) || 0) > (Number(best.Seeders) || 0))) best = e;
+      });
+      return best;
+    },
+    // The season's last aired episode from `episode` on; next(e) is the aired episode after e as {season, episode} or null
+    lastAired(season, episode, next) {
+      let e = episode;
+      for (let guard = 0; guard < 1000; guard++) {
+        const n = next(e);
+        if (!n || n.season !== season) break;
+        e = n.episode;
+      }
+      return e;
+    },
+    before: (episode) => Array.from({ length: Math.max(0, episode - 1) }, (_, i) => episode - 1 - i), // nearest first
+    after: (episode, last) => Array.from({ length: Math.max(0, last - episode) }, (_, i) => episode + 1 + i),
+    // One side from the chosen episode out, while at(n) finds the release (null: none, or no answer in time); the chosen
+    // torrent's own hash ends a side too (a two-episode release listed under its second).
+    async side(order, at, chosenHash) {
+      const out = [];
+      for (const n of order) {
+        const k = await at(n);
+        if (!k || String(k.hash).toLowerCase() === String(chosenHash).toLowerCase()) break;
+        out.push(k);
+      }
+      return out;
+    },
+    // A side from the chosen one out while TorBox has each cached: the first it lacks ends the side (opening it would
+    // start a download in the account). has: a Set of lower-case hashes; null (it could not say): none.
+    cachedRun(side, has) {
+      const out = [];
+      for (const k of side) {
+        if (!has || !has.has(String(k.hash).toLowerCase())) break;
+        out.push(k);
+      }
+      return out;
+    },
+  };
+  // @end release
+
   // ───────────────────────────── Networking (own server / Android native / CORS proxy) ─────────────────────────────
   const Api = (() => {
     const TB_MAIN = 'https://api.torbox.app/v1/api';
@@ -1237,26 +1402,6 @@ try {
         .trim();
     }
 
-    // @module nextaired
-    // LampaX LocalMine.Show.after (029fbef): the aired episode after (s, e), the next season's first after a season's last;
-    // null: not known to exist, or not aired yet. seasons: [{season, episodes}], last: the card's last_episode_to_air.
-    const NextAired = {
-      after(seasons, last, s, e) {
-        const lastS = Number(last && last.season_number) || 0;
-        const lastE = Number(last && last.episode_number) || 0;
-        const list = (seasons || []).map((x) => ({ n: Number(x.season) || 0, c: Number(x.episodes) || 0 }));
-        const cur = list.find((x) => x.n === s);
-        if (!cur || !cur.c) return null;
-        let next = [s, e + 1];
-        if (e >= cur.c) {
-          const later = list.filter((x) => x.n > s && x.c > 0).sort((a, b) => a.n - b.n)[0];
-          if (!later) return null;
-          next = [later.n, 1];
-        }
-        return next[0] < lastS || (next[0] === lastS && next[1] <= lastE) ? { season: next[0], episode: next[1] } : null;
-      },
-    };
-    // @end nextaired
 
     // @module kitsu
     // An anime's torrents by Kitsu's id too (LampaX's TorBoxRows, 2026-12-07): Torrentio files many anime under Kitsu only
@@ -1525,28 +1670,44 @@ try {
 
     // Both indexers run in parallel; Torrentio wins on hash collisions because
     // it is the only one that can carry a ready-to-play TorBox link.
-    async function searchPublicTrackers(movie, signal) {
+    // opts.asked: the Search sheet's text, the parsers asked by it alone (even with them off) and Torrentio's part kept
+    // in opts.kept (LampaX TorBoxDirect.listed); without it Auto: a CIS title with a known Kinopoisk id asks kp<id> first
+    async function searchPublicTrackers(movie, signal, opts = {}) {
+      const asked = String(opts.asked || '').trim();
+      const noParsers = () => ({ entriesByHash: new Map(), diagnostics: [] });
+      const failed = (e) => ({ error: e, entriesByHash: new Map(), diagnostics: [] });
+      const byAuto = () =>
+        // the indexers don't know a new title's IMDb id yet (0 by id, 25 by name for one): by name then
+        searchParsers(movie, signal).catch(failed).then((r) => (r && r.entriesByHash && r.entriesByHash.size) || !/^tt\d+$/.test(String(movie.imdb_id || '')) ? r : searchParsers(movie, signal, true));
+      const askParsers = () => {
+        if (asked) return searchParsers(movie, signal, false, asked);
+        if (Store.get('torbox_parsers', 'off') !== 'on') return Promise.resolve(noParsers());
+        const kp = kpOf(movie);
+        if (Picks.autoOrder(movie.imdb_id, kp, Picks.cis(movie.origin_country, movie.original_language))[0] !== 'kp') return byAuto();
+        return searchParsers(movie, signal, false, 'kp' + kp).then((r) => (r && r.entriesByHash && r.entriesByHash.size ? r : byAuto()), byAuto);
+      };
+      const kept = opts.kept && opts.kept.tio;
       const [tio, comet, parsers] = await Promise.all([
-        searchTorrentio(movie, signal).catch((e) => {
-          LOG('Torrentio failed', e?.message || e);
-          if (e && e.type === 'api' && e.message) Lampa.Noty.show(e.message);
-          return new Map();
-        }),
-        searchComet(movie, signal).catch((e) => {
-          LOG('Comet failed', e?.message || e);
-          return new Map();
-        }),
-        (Store.get('torbox_parsers', 'off') === 'on'
-          // the indexers don't know a new title's IMDb id yet (0 by id, 25 by name for one): by name then
-          ? searchParsers(movie, signal).catch((e) => ({ error: e, entriesByHash: new Map(), diagnostics: [] })).then((r) => (r && r.entriesByHash && r.entriesByHash.size) || !/^tt\d+$/.test(String(movie.imdb_id || '')) ? r : searchParsers(movie, signal, true))
-          : Promise.resolve({ entriesByHash: new Map(), diagnostics: [] })).catch((e) => ({
-          error: e,
-          entriesByHash: new Map(),
-          diagnostics: []
-        }))
+        kept
+          ? Promise.resolve(kept)
+          : searchTorrentio(movie, signal).catch((e) => {
+              LOG('Torrentio failed', e?.message || e);
+              if (e && e.type === 'api' && e.message) Lampa.Noty.show(e.message);
+              return new Map();
+            }),
+        kept
+          ? Promise.resolve(new Map())
+          : searchComet(movie, signal).catch((e) => {
+              LOG('Comet failed', e?.message || e);
+              return new Map();
+            }),
+        askParsers().catch(failed)
       ]);
 
-      StreamsRows.merge(tio, comet); // LampaX TorBoxDirect.listed (b3a8735): tio = merge(tio, comet)
+      if (!kept) {
+        StreamsRows.merge(tio, comet); // LampaX TorBoxDirect.listed (b3a8735): tio = merge(tio, comet)
+        if (opts.kept) opts.kept.tio = tio; // a Search by another text asks the parsers alone
+      }
       let merged = new Map();
       (parsers.entriesByHash || new Map()).forEach((value, hash) => merged.set(hash, value));
       tio.forEach((value, hash) => {
@@ -1586,7 +1747,8 @@ try {
       };
     }
 
-    async function searchParsers(movie, signal, byName) {
+    // forced: the Search sheet's choice, sent as Query= as it is
+    async function searchParsers(movie, signal, byName, forced) {
       // Try parsers sequentially until we get valid results (Failover strategy).
       // TMDB TV cards carry the title in .name/.original_name and the date in
       // .first_air_date, not .title/.year — mirror generateSearchCombinations so
@@ -1600,7 +1762,9 @@ try {
       // not sent: a CSV Category makes the API answer with zero results, and
       // `title=<id>` does the same.
       const imdbId = String(movie.imdb_id || '').trim();
-      const qsCommon = !byName && /^tt\d+$/.test(imdbId)
+      const qsCommon = forced
+        ? { Query: forced }
+        : !byName && /^tt\d+$/.test(imdbId)
         ? { Query: imdbId }
         : { Query: `${searchTitle} ${searchYear}`.trim() };
 
@@ -1821,7 +1985,16 @@ try {
       return request(base, { method: 'GET', timeoutMs: CONST.TORBOX_API_TIMEOUT_MS }, signal);
     }
 
-    return { searchPublicTrackers, checkCached, addMagnet, myList, requestDl };
+    // One episode's Torrentio list with no key in the path (infoHash and fileIdx kept, no links): all a release's other
+    // episodes need (LampaX TorBoxDirect.torrentio(at, false)). Rows as searchTorrentio's.
+    async function listEpisode(imdb, season, episode, signal) {
+      const res = await fetch(`${TORRENTIO_BASE}/stream/series/${imdb}:${season}:${episode}.json`, { signal, cache: 'no-store' });
+      if (!res.ok) throw { type: 'network', status: res.status, message: `Torrentio HTTP ${res.status}` };
+      const json = await res.json();
+      return [...torrentioStreams(Array.isArray(json?.streams) ? json.streams : []).values()];
+    }
+
+    return { searchPublicTrackers, listEpisode, checkCached, addMagnet, myList, requestDl };
   })();
 
   // ───────────────────────────── Errors → Noty (actionable) ─────────────────────────────
@@ -3455,6 +3628,138 @@ try {
       endWatch = stop;
     };
 
+    // ── A release whose every episode is its own torrent (LampaX bc49724, 1617084): the earlier and next episodes as one
+    // playlist. The other episodes' keyless Torrentio lists are asked in one wave; each side runs out from this episode while
+    // the same release has it (and TorBox has it cached); a next episode's torrent is added only when it becomes current:
+    // its item's `url` is a function the player calls then (Lampa's playlist takes one), so the TorBox key and the files
+    // are asked for only the episodes watched. The built-in player only: an external one gets plain links.
+    const isVideoName = (name) =>
+      new RegExp(`\\.(${getVideoExtensions().map((e) => e.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})$`, 'i').test(name || '');
+
+    const resolveEpisode = async (k, season, signal) => {
+      let data;
+      const magnet = `magnet:?xt=urn:btih:${k.hash}`;
+      if (!Config.apiKey) {
+        data = await TorrServer.files({ hash: k.hash, magnet, raw_title: k.name }, signal);
+      } else {
+        const idKey = `torbox_id_for_hash_${k.hash}`;
+        let id = Store.get(idKey, '');
+        if (!id) {
+          const res = await Api.addMagnet(magnet, signal);
+          id = res?.data?.torrent_id || res?.data?.id;
+          if (!id) throw { type: 'api', message: translate('torbox_error_no_torrent_id') };
+          Store.set(idKey, String(id));
+        }
+        data = await track(id, signal);
+      }
+      const vids = (Array.isArray(data.files) ? data.files : []).filter((f) => isVideoName(f?.name));
+      const idx = Number(k.fileIdx);
+      const file = matchEpisodeFile(vids, season, k.episode) || (Number.isInteger(idx) && idx >= 0 && vids[idx]) || pickBestVideoFile(vids);
+      if (!file) throw { type: 'validation', message: translate('torbox_error_no_video_files') };
+      const link = await ensureLiveCdnUrl(await resolveFileDownloadLink(data, file));
+      return usesExternalPlayer() ? link : await Smart.link(link, String(file.name || '').split('/').pop());
+    };
+
+    // The playlist item of another episode: its config as a played file's (title, timeline), its link asked when it opens
+    const lazyEpisodeItem = (k, season) => {
+      const two = (n) => String(n).padStart(2, '0');
+      const item = _getPlayerConfig('', { name: `S${two(season)}E${two(k.episode)}` }, object.movie);
+      item.title = String(k.name || '').split('/').pop() || item.title;
+      item.season = season;
+      item.episode = k.episode;
+      item.callback = () => {
+        // a later "Continue" goes on in this episode's own torrent
+        saveLastEpisode({ season, episode: k.episode });
+        saveLastTorrentSnapshot({ hash: k.hash, magnet: `magnet:?xt=urn:btih:${k.hash}`, title: item.title, size: 0, cached: true, icon: '⚡' });
+      };
+      const ask = (call) => {
+        resolveEpisode(k, season, new AbortController().signal)
+          .then((url) => {
+            item.url = url;
+            call();
+          })
+          .catch((e) => {
+            item.url = ask; // asked again when it is pressed again
+            ErrorHandler.show(e?.type || 'error', e);
+            try { Lampa.Player.close(); } catch (x) { /* already closed */ }
+          });
+      };
+      item.url = ask;
+      return item;
+    };
+
+    // The release's playlist around the episode being played: [earlier..., this one, later...]; null: not a one-episode release,
+    // nothing found, or too late. current: the playing item (its url the player was given).
+    const releasePlaylist = async (torrentData, file, current) => {
+      const m = object.movie || {};
+      const imdb = String(m.imdb_id || '');
+      const title = String(torrentData.__title || '');
+      const season = Number(state.picked?.season || current.season) || 0;
+      const episode = Number(state.picked?.episode || current.episode) || 0;
+      if (!/^tt\d+$/.test(imdb) || !season || !episode || !ReleaseRun.of(title) || !(Config.apiKey || TorrServer.base())) return null;
+      const seasons = (m.seasons || []).map((x) => ({ season: x.season_number, episodes: x.episode_count }));
+      const total = (seasons.find((x) => x.season === season) || {}).episodes || episode;
+      const last = m.last_episode_to_air
+        ? ReleaseRun.lastAired(season, episode, (e) => NextAired.after(seasons, m.last_episode_to_air, season, e))
+        : total;
+      const key = `${imdb}|${season}|${ReleaseRun.of(title)}`;
+      if (!RELEASE_MEMORY.has(key)) RELEASE_MEMORY.set(key, new Map());
+      const kept = RELEASE_MEMORY.get(key);
+      const hash = String(torrentData.hash || '').toLowerCase();
+      kept.set(episode, { episode, hash, fileIdx: torrentData.__fileIdx, name: file?.name || '' });
+
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), RELEASE_LISTS_MS);
+      try {
+        // ±RELEASE_WINDOW episodes; each side asks one list at a time (two at once), the next ones first; an episode with
+        // no such release is remembered for the session
+        const back = ReleaseRun.before(episode).slice(0, RELEASE_WINDOW);
+        const ahead = ReleaseRun.after(episode, last).slice(0, RELEASE_WINDOW);
+        const at = async (n) => {
+          if (kept.has(n)) return kept.get(n);
+          const miss = `${key}|${n}`;
+          if (RELEASE_MISSES.has(miss)) return null;
+          let rows = null;
+          try {
+            rows = await Api.listEpisode(imdb, season, n, ctl.signal);
+          } catch (x) {
+            return null; // not remembered: it may only be late
+          }
+          const e = ReleaseRun.same(rows, title);
+          if (!e) {
+            RELEASE_MISSES.add(miss);
+            return null;
+          }
+          const k = { episode: n, hash: e.InfoHash, fileIdx: e._fileIdx, name: e._filename };
+          kept.set(n, k);
+          return k;
+        };
+        const [before, after] = await Promise.all([ReleaseRun.side(back, at, hash), ReleaseRun.side(ahead, at, hash)]);
+        clearTimeout(timer); // the deadline is for the lists: what was found is kept and checked with the request's own timeout
+        let has = null;
+        if (!Config.apiKey) {
+          has = new Set([...before, ...after].map((k) => k.hash)); // TorrServer takes any
+        } else if (before.length + after.length) {
+          // one check for all: an uncached episode ends its side (opening it would start a download in the account)
+          const map = await Api.checkCached([...before, ...after].map((k) => k.hash));
+          has = new Set(Object.entries(map || {}).filter(([, flag]) => isCachedFlagTrue(flag)).map(([h]) => h.toLowerCase()));
+        }
+        const cb = ReleaseRun.cachedRun(before, has);
+        const ca = ReleaseRun.cachedRun(after, has);
+        LOG('Release playlist', { before: before.length, after: after.length, cached: cb.length + ca.length });
+        if (!cb.length && !ca.length) return null;
+        return {
+          list: [...cb.slice().reverse().map((k) => lazyEpisodeItem(k, season)), current, ...ca.map((k) => lazyEpisodeItem(k, season))],
+          last: !ca.length,
+        };
+      } catch (e) {
+        LOG('Release playlist failed', e?.message || e);
+        return null;
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
     const play = async (torrentData, file, callbacks = {}) => {
       const { onSuccess, onFail, onFinally, onStart } = callbacks || {};
       let playbackStarted = false;
@@ -3526,6 +3831,20 @@ try {
               Lampa.Loading.stop();
             } catch (e) {}
           }
+        }
+
+        // An episode that is a torrent of its own: its release's other episodes go with it as a playlist (inner player)
+        if (isSeriesContent() && !external && mode !== 'off' && (torrentData?.files || []).filter((f) => isVideoName(f?.name)).length <= 1) {
+          // not waited for: the episode starts at once, the playlist is set when the neighbours are found
+          releasePlaylist(torrentData, file, { ...playbackConfig }).then((around) => {
+            if (!around || !playbackStarted) return;
+            if (typeof Lampa.Player.opened === 'function' && !Lampa.Player.opened()) return;
+            // the same playback: another video may have been started while the neighbours were looked for
+            const now = typeof Lampa.Player.playdata === 'function' ? Lampa.Player.playdata() : null;
+            if (now && now.url !== playbackConfig.url) return;
+            Lampa.Player.playlist(around.list);
+            playlistLast.value = around.last;
+          }).catch((e) => LOG('Release playlist not set', e?.message || e));
         }
 
         const startResult = Lampa.Player.play(playbackConfig);
@@ -3895,6 +4214,7 @@ try {
         // Torrentio already knows which file inside the pack is the episode.
         data.__preferredFile = item.filename || '';
         data.__fileIdx = item.file_idx != null ? item.file_idx : null;
+        data.__title = item.raw_title || item.title || '';
         Lampa.Loading.stop();
         finalizeTracker();
         selectFile(data);
@@ -4549,6 +4869,31 @@ try {
       openEpisodePicker((pick) => search(false, null, pick), season);
     };
 
+    // LampaX ▶ Play with Play picks on «Best cached» (FilmPage.pickSource): the card's button opened this screen to start the
+    // biggest cached release in the preferred audio languages at once; none: the list stays, with a line saying why
+    const playBestOnce = () => {
+      if (!object.autoplay) return;
+      object.autoplay = false;
+      const explicit = getPreferredAudioLangs();
+      let ui = '';
+      try { ui = Lampa.Storage.field('language'); } catch (e) {}
+      // set by the user: as native (any size); not set: the interface language's, and no 40 GiB+ remux on a TV
+      const best = explicit.length ? Picks.best(state.all_torrents, explicit) : Picks.best(state.all_torrents, Picks.defaultLangs(ui), 43e9, true);
+      if (best) {
+        LOG('Play picks: best cached', best.hash, best.size);
+        onTorrentClick(best);
+      } else {
+        Lampa.Noty.show(translateWithParams('torbox_play_none', { langs: (explicit.length ? explicit : Picks.defaultLangs(ui)).join(', ') }));
+      }
+    };
+
+    // Torrentio's and Comet's part of the list asked last for this card and episode: a Search by another text asks only the parsers
+    const keptTios = new Map();
+    const keptTio = (key) => {
+      if (!keptTios.has(key)) keptTios.set(key, {});
+      return keptTios.get(key);
+    };
+
     const search = (force = false, customTitle = null, episodePick = null) => {
       state.view = 'torrents';
       cancelActiveTorrentFlow();
@@ -4595,12 +4940,16 @@ try {
       }
       if (episodeChanged) state.last_hash = null;
 
-      const cacheKey = generateKeyForMovie(customTitle, pick);
+      // the Search sheet's choice for this card (a typed title of the filter's magnifier is its own search)
+      const asked = customTitle ? '' : askedFor(object.movie);
+      const searchKey = generateKeyForMovie(customTitle, pick);
+      const cacheKey = asked ? `${searchKey}|pq|${asked}` : searchKey;
       const cached = !force && Cache.get(cacheKey);
       if (cached) {
         state.all_torrents = cached;
         LOG('Loaded from RAM cache:', state.all_torrents.length);
         build();
+        playBestOnce();
         this.activity.loader(false);
         return;
       }
@@ -4619,7 +4968,7 @@ try {
           : translate('torbox_search_fetching')
       );
 
-      Api.searchPublicTrackers(movieForSearch, signal)
+      Api.searchPublicTrackers(movieForSearch, signal, { asked, kept: keptTio(searchKey) })
         .then((parserPayload) => {
           if (signal.aborted) return;
           const mapByHash = parserPayload?.entriesByHash;
@@ -4650,6 +4999,7 @@ try {
           Cache.set(cacheKey, list);
           state.all_torrents = list;
           build();
+          playBestOnce();
         })
         .catch((err) => {
           if (!signal.aborted) {
@@ -4776,14 +5126,65 @@ try {
         filter.render().find('.filter--sort').before(balancerBtn);
       }
 
-      // LampaX's order: Filter, Sort, Search, then the plugin's own (cached only, all sources)
+      // LampaX 910f22d, 0902aac: «Поиск»: what the parsers are asked by, and «Открытые парсеры»
+      const searchBtn = $(
+        `<div class="simple-button simple-button--filter selector torbox-search" role="button"><span>${Utils.escapeHtml(translate('torbox_search_button'))}</span></div>`
+      );
+      searchBtn.on('hover:enter', () => openSearchSheet());
+      filter.render().find('.filter--sort').after(searchBtn);
+
+      // LampaX's order: Filter, Sort, Search, then the plugin's own (the parsers' search, cached only, all sources)
       const bar = filter.render();
       const sortBtn = bar.find('.filter--sort');
-      sortBtn.parent().append(bar.find('.filter--filter'), sortBtn, bar.find('.filter--search'), bar.find('.torbox-cached-toggle'), bar.find('.torbox-balancer'));
+      sortBtn.parent().append(bar.find('.filter--filter'), sortBtn, bar.find('.filter--search'), bar.find('.torbox-search'), bar.find('.torbox-cached-toggle'), bar.find('.torbox-balancer'));
       bar.find('.filter--search').attr('data-label', Lampa.Lang.translate('search'));
 
       empty(translate('torbox_loading_initial'));
       search();
+    };
+
+    // The Search sheet: «Открытые парсеры», Auto (IMDb, then the names; a CIS title with a Kinopoisk id asks kp<id> first) and a
+    // row per text the card has, each the very text sent; a choice asks the parsers by it alone, even with them off, and keeps
+    // Torrentio's part of the list (LampaX SourcesScreen.searchSheet).
+    const openSearchSheet = () => {
+      const movie = object.movie || {};
+      const now = askedFor(movie);
+      const kp = kpOf(movie);
+      const year = String(movie.release_date || movie.first_air_date || movie.year || '').slice(0, 4);
+      const offered = Picks.offered(movie.imdb_id, kp, movie.title || movie.name, movie.original_title || movie.original_name, year);
+      const parsersOn = Store.get('torbox_parsers', 'off') === 'on';
+      const kpFirst = Picks.autoOrder(movie.imdb_id, kp, Picks.cis(movie.origin_country, movie.original_language))[0] === 'kp';
+      const label = { imdb: 'IMDb', kp: translate('torbox_search_kp'), title: translate('torbox_search_title'), original: translate('torbox_search_title') };
+      const custom = !!now && !offered.some((o) => o.query === now);
+      const items = [
+        { title: translate('torbox_search_open_parsers'), subtitle: translate('torbox_search_parsers_desc'), selected: parsersOn, parsers: true },
+        { title: translate('torbox_search_auto'), subtitle: translate(kpFirst ? 'torbox_search_default_kp' : 'torbox_search_default'), selected: !now, query: '' },
+        ...offered.map((o) => ({ title: `${label[o.kind]}: ${o.query}`, selected: o.query === now, query: o.query })),
+        { title: translate('torbox_search_own'), subtitle: custom ? now : '', selected: custom, custom: true },
+      ];
+      const ask = (query) => {
+        if (query) ASKED.set(askedKey(movie), query);
+        else ASKED.delete(askedKey(movie));
+        search(true);
+        Lampa.Controller.toggle('content');
+      };
+      Lampa.Select.show({
+        title: translate('torbox_search_title_sheet'),
+        items,
+        onBack: () => Lampa.Controller.toggle('content'),
+        onSelect: (a) => {
+          if (a.parsers) {
+            Store.set('torbox_parsers', parsersOn ? 'off' : 'on');
+            return ask(now);
+          }
+          if (!a.custom) return ask(a.query);
+          Lampa.Controller.toggle('content');
+          Lampa.Input.edit({ free: true, title: translate('torbox_search_own'), nosave: true, value: now }, (v) => {
+            const q = String(v || '').trim();
+            q ? ask(q) : Lampa.Controller.toggle('content');
+          });
+        },
+      });
     };
 
     this.start = function () {
@@ -4884,14 +5285,20 @@ try {
   (function integrate() {
     let fullListener = null;
 
-    const launchTorBox = (movieData = {}) => {
+    const launchTorBox = (movieData = {}, autoplay = false) => {
       const title = movieData.title || movieData.name || '';
       Lampa.Activity.push({
         component: 'torbox_main',
         title: `${Lampa.Lang.translate('title_torbox')} - ${title}`,
         movie: movieData,
+        autoplay,
       });
     };
+
+    // Settings → Play picks: «Best cached»: a film's button starts the release picked for it (needs the user's TorBox key: with none
+    // the TorrServer flow lists the releases as it did, and a series' episode is asked for first)
+    const playPicks = (movie) =>
+      Store.get('torbox_play_picks', 'best') === 'best' && !!Config.apiKey && !(movie && (movie.name || movie.first_air_date || movie.number_of_seasons || movie.media_type === 'tv'));
 
     const manifest = {
       type: 'video',
@@ -5178,6 +5585,35 @@ try {
         uk: 'Немає результатів. Змініть фільтри або уточніть запит.',
       },
       torbox_filter_all: { ru: 'Все', en: 'All', uk: 'Усі' },
+      torbox_play: { ru: '▶ Играть', en: '▶ Play', uk: '▶ Грати' },
+      torbox_play_any: { ru: 'любой язык', en: 'any language', uk: 'будь-яка мова' },
+      torbox_play_none: {
+        ru: 'Нет в кеше ({langs}): откройте список торрентов',
+        en: 'Nothing cached in {langs}: pick from the list',
+        uk: 'Немає в кеші ({langs}): оберіть зі списку'
+      },
+      torbox_settings_picks_name: { ru: 'Что запускать', en: 'Play picks', uk: 'Що запускати' },
+      torbox_settings_picks_desc: {
+        ru: 'Лучший кешированный: кнопка фильма запускает самую большую раздачу, которую TorBox держит в кеше, на ваших языках аудио (нужен ключ TorBox). Спрашивать каждый раз: список торрентов.',
+        en: "Best cached: a film's button starts the biggest release TorBox has cached in your audio languages (needs a TorBox key). Ask each time: the torrent list.",
+        uk: 'Найкращий кешований: кнопка фільму запускає найбільшу роздачу з кешу TorBox вашими мовами аудіо (потрібен ключ TorBox). Питати щоразу: список торентів.'
+      },
+      torbox_settings_picks_best: { ru: 'Лучший кешированный', en: 'Best cached', uk: 'Найкращий кешований' },
+      torbox_settings_picks_ask: { ru: 'Спрашивать каждый раз', en: 'Ask each time', uk: 'Питати щоразу' },
+      torbox_search_button: { ru: 'Поиск', en: 'Search', uk: 'Пошук' },
+      torbox_search_title_sheet: { ru: 'Искать в парсерах по', en: 'Search the parsers by', uk: 'Шукати в парсерах за' },
+      torbox_search_open_parsers: { ru: 'Открытые парсеры (MaxVol, Jacred)', en: 'Open parsers (MaxVol, Jacred)', uk: 'Відкриті парсери (MaxVol, Jacred)' },
+      torbox_search_auto: { ru: 'Авто', en: 'Auto', uk: 'Авто' },
+      torbox_search_default: { ru: 'по умолчанию', en: 'default', uk: 'за замовчуванням' },
+      torbox_search_default_kp: { ru: 'по умолчанию: сначала Кинопоиск', en: 'default: Kinopoisk first', uk: 'за замовчуванням: спочатку Кінопошук' },
+      torbox_search_kp: { ru: 'Кинопоиск', en: 'Kinopoisk', uk: 'Кінопошук' },
+      torbox_search_title: { ru: 'Название', en: 'Title', uk: 'Назва' },
+      torbox_search_own: { ru: 'Свой запрос', en: 'Custom query', uk: 'Власний запит' },
+      torbox_search_parsers_desc: {
+        ru: 'Больше раздач с датами и озвучками, иногда другие фильмы с тем же названием',
+        en: 'More releases with dates and voices, sometimes other titles of the same name',
+        uk: 'Більше роздач з датами й озвучками, іноді інші фільми з тією ж назвою'
+      },
       torbox_filter_refine: { ru: 'Уточнить поиск', en: 'Refine search', uk: 'Уточнити пошук' },
       torbox_filter_quality: { ru: 'Качество', en: 'Quality', uk: 'Якість' },
       torbox_filter_video_type: { ru: 'Тип видео', en: 'Video type', uk: 'Тип відео' },
@@ -5525,6 +5961,17 @@ try {
           set: (v) => Store.set('torbox_comet', v === 'off' ? 'off' : 'on'),
         },
         {
+          // LampaX Settings «Play picks» (3d34c76): a film's button starts the biggest cached release at once
+          key: 'torbox_play_picks',
+          name: translate('torbox_settings_picks_name'),
+          desc: translate('torbox_settings_picks_desc'),
+          type: 'select',
+          values: { best: translate('torbox_settings_picks_best'), ask: translate('torbox_settings_picks_ask') },
+          default: 'best',
+          get: () => Store.get('torbox_play_picks', 'best'),
+          set: (v) => Store.set('torbox_play_picks', v === 'ask' ? 'ask' : 'best'),
+        },
+        {
           key: 'torbox_api_key',
           name: translate('torbox_settings_api_name'),
           desc: translate('torbox_settings_api_desc'),
@@ -5594,10 +6041,11 @@ try {
         const root = e.object?.activity?.render?.();
         if (!root?.length || root.find('.view--torbox').length) return;
 
+        const picks = playPicks(e.data.movie);
         const btn = $(
-          `<div class="full-start__button selector view--torbox" data-subtitle="TorBox">${ICON}<span>Смотреть торрент</span></div>`
+          `<div class="full-start__button selector view--torbox" data-subtitle="TorBox">${ICON}<span>${picks ? translate('torbox_play') : 'Смотреть торрент'}</span></div>`
         );
-        btn.on('hover:enter', () => launchTorBox(e.data.movie || {}));
+        btn.on('hover:enter', () => launchTorBox(e.data.movie || {}, playPicks(e.data.movie)));
 
         // Visible row, right after online_mod's button (or first if it isn't there yet).
         const row = root.find('.full-start-new__buttons, .full-start__buttons').first();
