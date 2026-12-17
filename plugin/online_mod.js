@@ -1997,7 +1997,7 @@
      * the YummyAnime timings of its own upload ({segments}). Alloha: the helper's /skips url ({url}), only; replaces TheIntroDB. Regular TV series: TheIntroDB/IntroDB urls ({url}).
      */
     var animeSkip = {
-      api: 'https://old.yummyani.me/api',
+      api: 'https://api.yani.tv', // the browser's direct path (its CORS lets the Lang header through); yummyani.js' yani_ask handles the rest
       cache: {},
       pending: {},
       get: function get(path, ok, fail) {
