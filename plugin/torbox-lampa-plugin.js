@@ -948,19 +948,23 @@ try {
     // ▶ Play's release: the biggest cached one in the wanted audio languages (none wanted: any), never a whole disc;
     // the first of equal sizes (the list's own order). items: the list's rows {cached, size, raw_title, filename, audio_langs}
     // maxBytes: a ceiling (0 none) that gives way when nothing is under it
-    best(items, wanted, maxBytes = 0) {
+    // soft: the languages are a guess (the interface's), not the user's: a release tagged with one is preferred, then an untagged
+    // one, then any, so something cached always starts
+    best(items, wanted, maxBytes = 0, soft = false) {
       const want = new Set((wanted || []).map((l) => String(l).toUpperCase()));
-      let best = null;
-      (items || []).forEach((t) => {
-        if (!t || !t.cached || Picks.isDisc(t.raw_title, t.size, t.filename)) return;
-        if (want.size && !(t.audio_langs || []).some((l) => want.has(String(l).toUpperCase()))) return;
-        if (!best || (Number(t.size) || 0) > (Number(best.size) || 0)) best = t;
-      });
-      if (maxBytes && best && best.size > maxBytes) {
-        const under = Picks.best((items || []).filter((t) => !(Number(t.size) > maxBytes)), wanted);
-        if (under) return under;
+      const langs = (t) => (t.audio_langs || []).map((l) => String(l).toUpperCase());
+      const ok = (items || []).filter((t) => t && t.cached && !Picks.isDisc(t.raw_title, t.size, t.filename));
+      const tiers = soft && want.size
+        ? [ok.filter((t) => langs(t).some((l) => want.has(l))), ok.filter((t) => !langs(t).length), ok]
+        : [want.size ? ok.filter((t) => langs(t).some((l) => want.has(l))) : ok];
+      const pick = (list) => list.reduce((best, t) => (!best || (Number(t.size) || 0) > (Number(best.size) || 0) ? t : best), null);
+      for (const tier of tiers) {
+        if (!tier.length) continue;
+        // maxBytes: a ceiling that gives way when nothing in the tier is under it
+        const under = maxBytes ? tier.filter((t) => !(Number(t.size) > maxBytes)) : tier;
+        return pick(under.length ? under : tier);
       }
-      return best;
+      return null;
     },
     // No audio language set (native: all): the interface language's, ru -> RU, uk -> UK or RU, else EN
     defaultLangs: (ui) => ({ ru: ['RU'], uk: ['UK', 'RU'] }[String(ui || '').toLowerCase()] || ['EN']),
@@ -3731,12 +3735,13 @@ try {
           return k;
         };
         const [before, after] = await Promise.all([ReleaseRun.side(back, at, hash), ReleaseRun.side(ahead, at, hash)]);
+        clearTimeout(timer); // the deadline is for the lists: what was found is kept and checked with the request's own timeout
         let has = null;
         if (!Config.apiKey) {
           has = new Set([...before, ...after].map((k) => k.hash)); // TorrServer takes any
         } else if (before.length + after.length) {
           // one check for all: an uncached episode ends its side (opening it would start a download in the account)
-          const map = await Api.checkCached([...before, ...after].map((k) => k.hash), ctl.signal);
+          const map = await Api.checkCached([...before, ...after].map((k) => k.hash));
           has = new Set(Object.entries(map || {}).filter(([, flag]) => isCachedFlagTrue(flag)).map(([h]) => h.toLowerCase()));
         }
         const cb = ReleaseRun.cachedRun(before, has);
@@ -3834,6 +3839,9 @@ try {
           releasePlaylist(torrentData, file, { ...playbackConfig }).then((around) => {
             if (!around || !playbackStarted) return;
             if (typeof Lampa.Player.opened === 'function' && !Lampa.Player.opened()) return;
+            // the same playback: another video may have been started while the neighbours were looked for
+            const now = typeof Lampa.Player.playdata === 'function' ? Lampa.Player.playdata() : null;
+            if (now && now.url !== playbackConfig.url) return;
             Lampa.Player.playlist(around.list);
             playlistLast.value = around.last;
           }).catch((e) => LOG('Release playlist not set', e?.message || e));
@@ -4870,7 +4878,7 @@ try {
       let ui = '';
       try { ui = Lampa.Storage.field('language'); } catch (e) {}
       // set by the user: as native (any size); not set: the interface language's, and no 40 GiB+ remux on a TV
-      const best = explicit.length ? Picks.best(state.all_torrents, explicit) : Picks.best(state.all_torrents, Picks.defaultLangs(ui), 43e9);
+      const best = explicit.length ? Picks.best(state.all_torrents, explicit) : Picks.best(state.all_torrents, Picks.defaultLangs(ui), 43e9, true);
       if (best) {
         LOG('Play picks: best cached', best.hash, best.size);
         onTorrentClick(best);

@@ -21,6 +21,12 @@ assert.strictEqual(Picks.best(items, []).size, 30e9, 'no language wanted: any');
 assert.strictEqual(Picks.best(items, ['ru']).size, 20e9, 'codes in any case');
 assert.strictEqual(Picks.best(items, ['DE']), null, 'nothing in the language');
 assert.strictEqual(Picks.best([], []), null);
+// a guessed language (soft): tagged match, then untagged, then any; never nothing while something is cached
+const plain = [row({ size: 5e9, audio_langs: [], raw_title: 'Movie.2160p.WEB-DL.DDP5.1-FLUX' }), row({ size: 9e9, audio_langs: ['RU'] })];
+assert.strictEqual(Picks.best(plain, ['EN'], 0, true).size, 5e9, 'untagged beats a tagged other language');
+assert.strictEqual(Picks.best(plain, ['RU'], 0, true).size, 9e9, 'tagged match first');
+assert.strictEqual(Picks.best([plain[1]], ['EN'], 0, true).size, 9e9, 'then any');
+assert.strictEqual(Picks.best(plain, ['EN']), null, 'a set list stays strict');
 assert.strictEqual(Picks.best(items, ['RU'], 40e9).size, 20e9, 'under the ceiling when there is something under it');
 assert.strictEqual(Picks.best([row({ size: 80e9 })], ['RU'], 40e9).size, 80e9, 'the ceiling gives way when nothing is under it');
 assert.deepStrictEqual([Picks.defaultLangs('ru'), Picks.defaultLangs('uk'), Picks.defaultLangs('en'), Picks.defaultLangs('')], [['RU'], ['UK', 'RU'], ['EN'], ['EN']]);
