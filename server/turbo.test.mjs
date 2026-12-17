@@ -227,6 +227,12 @@ try {
   assert.ok(!('lampa_session' in saved.cookies), 'foreign cookie not stored');
   assert.equal(statSync(file).mode & 0o777, 0o600);
   assert.ok(!existsSync(file + '.tmp'));
+  // a stray POST (no check open: the one above passed) storing a cookie of its own is refused even when obrut answers 404
+  seenStatus = 404;
+  await get('/embed/junk/kinopoisk/9', { 'user-agent': 'EvilUA', cookie: 'wd_approval=forged' }, 'POST');
+  seenStatus = 200;
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).ua, 'PhoneUA', 'a stray 404 POST pins nothing');
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).cookies.wd_approval[0], 'ok', 'a stray 404 POST stores nothing');
   // another client's page request does not replace the pinned agent
   await get('/include/x.js', { 'user-agent': 'TvUA' });
   assert.equal(JSON.parse(readFileSync(file, 'utf8')).ua, 'PhoneUA');
