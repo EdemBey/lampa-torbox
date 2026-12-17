@@ -16,3 +16,19 @@ assert.deepStrictEqual(sameShow(order, 'tv46260'), ['s1', 's2']);
 assert.deepStrictEqual(around(sameShow(order, 'tv46260'), 's2'), ['s1', 's2']);
 assert.deepStrictEqual(around(sameShow(order, 'tv46260'), 'f'), ['f']); // a film stands alone
 assert.deepStrictEqual(sameShow(order, 'movie9'), ['f']); // on the film's page only the film itself
+
+// ovaList / shortTitle against LampaX YaniOrderTest (ovas, shortTitle): the OVA entry of the season list
+const ovaCode = cut('  // LampaX YaniOrder.ovas', '  // Tells where such an entry');
+const { ovaList, shortTitle } = new Function(code + ovaCode + 'return { ovaList, shortTitle };')();
+const mk = (url, type, tmdb, title) => ({ yani_url: url, yani_type: type, yani_kind: type.toUpperCase(), yani_year: 2012, tmdb, title: title || url });
+const ovaOrder = [
+  mk('s1', 'tv', { method: 'tv', id: 46260 }),
+  mk('ova', 'ova', 0, 'Mushoku Tensei: Eris'),          // no TMDB card: inside the show
+  mk('special', 'special', { method: 'tv', id: 46260 }), // TMDB keeps it in the show
+  mk('movie', 'movie', 0),                                // a film is left out
+  mk('other-ova', 'ova', { method: 'tv', id: 1 }),         // another show's OVA is left out
+  mk('s2', 'tv', { method: 'tv', id: 46260 })             // a season is left out
+];
+assert.deepStrictEqual(ovaList(ovaOrder, 'tv46260', 'Mushoku Tensei').map((o) => o.url + ':' + o.title), ['ova:Eris', 'special:special']);
+assert.strictEqual(shortTitle('Mushoku Tensei', 'Mushoku Tensei'), 'Mushoku Tensei'); // nothing remains: kept
+assert.strictEqual(shortTitle('Mushoku Tenseix', 'Mushoku Tensei'), 'Mushoku Tenseix'); // not a word boundary

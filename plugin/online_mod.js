@@ -516,6 +516,12 @@
         if (start.episode > counts[start.season]) return null;
         return hi || at.season === start.season ? at : null;
       },
+      // arm maps this entry's MAL id to the card's whole TMDB show, not to one of its seasons (themoviedb-season null)
+      armWhole: function armWhole(q) {
+        var m = /^shiki:(\d+)$/.exec(q.src || '');
+        var a = m && q.tmdb > 0 ? this.armOf(m[1]) : null;
+        return !!(a && !a.e && a.d === +q.tmdb && a.w);
+      },
       // A Kodik part YummyAnime does not list: arm says which TMDB season it belongs to, and the parts of that
       // season are laid end to end. Proven when they fill the season (or, for the last, running one, do not exceed it).
       // null: arm not answered yet
@@ -741,6 +747,9 @@
         group: function (map, counts, anime, q, alt) {
           var one = q.seasons === 1 && (q.season === 1 || q.season < 0) && (q.max > counts[1] + (counts[2] || 0) || q.min === 1 && q.max > counts[1] && this.whole(q.max, counts));
           if (alt && alt.a && !q.split && (one || this.chain(q.span, q.seasons)) && (!q.src || alt.ys && q.src === 'shiki:' + alt.ys[0])) return this.absolute(alt.a, q.episode, counts);
+          // An entry arm maps to the whole TMDB show (no season: One Piece, Naruto) numbers absolutely, however few of its
+          // episodes a voice has or whether YummyAnime answered (a Kodik list also holds the specials as season 0)
+          if (alt && alt.a && !q.split && q.src && !q.part && q.seasons === 1 && q.season === 1 && this.armWhole(q)) return this.absolute(alt.a, q.episode, counts);
         },
         // a source numbering by its own releases is never guessed
         release: function (map, counts, anime, q) {
@@ -880,7 +889,8 @@
             delete self.armWait[mal];
             delete self.arms['m' + mal];
             self.arms['m' + mal] = entry;
-            if (entry.s >= 1) placed = true;
+            // a season, or the whole show (no season), of this card's show: both place rows
+            if ((entry.s >= 1 || entry.w) && entry.d === +card.id) placed = true;
             if (--left) return;
             var keys = Object.keys(self.arms);
             // shortcut: keeps the 500 newest answers
@@ -896,7 +906,8 @@
           net.silent('https://arm.haglund.dev/api/v2/ids?source=myanimelist&id=' + encodeURIComponent(mal), function (ids) {
             var d = ids && +ids.themoviedb || 0;
             // no TMDB mapping: asked again soon, but not a failure (u): armed() skips such a part
-            done(d ? { t: Date.now(), d: d, s: +ids['themoviedb-season'] || 0 } : { t: Date.now(), e: 1, u: 1, d: 0, s: 0 });
+            // w: no season at all (null) is the whole show; 0 is TMDB's specials (an OVA, a film), never a show's numbering
+            done(d ? { t: Date.now(), d: d, s: +ids['themoviedb-season'] || 0, w: ids['themoviedb-season'] === null ? 1 : 0 } : { t: Date.now(), e: 1, u: 1, d: 0, s: 0 });
           }, function () {
             done({ t: Date.now(), e: 1, d: 0, s: 0 });
           });
@@ -1253,7 +1264,8 @@
           min: Math.min.apply(null, nums),
           max: Math.max.apply(null, nums),
           split: this.isSplit(card),
-          seasons: seasons,
+          // a source may count its seasons otherwise than its list (Kodik's season 0 is the specials, not a season)
+          seasons: typeof info.seasons == 'number' ? info.seasons : seasons,
           // the source's [min, max] per season, for sources whose lists hold one season at a time
           span: typeof info.span == 'function' ? info.span() : info.span,
           tmdb: this.id(card).indexOf('tmdb_') === 0 ? card.id : 0
@@ -1263,6 +1275,8 @@
         // what the rules cannot prove another source may: fetched once, used when the list is placed again
         if (place === null && anime && (!q.src || /^shiki:/.test(q.src)) && items) this.alt(card);
         if (place === null && q.part && q.part.index < 0 && q.part.all && items) this.arm(card, q.part.all);
+        // a lone Kodik entry (not merged): arm may tell it is the whole show
+        else if (place === null && anime && items && !q.part && q.season === 1 && q.seasons === 1 && /^shiki:(\d+)$/.test(q.src)) this.arm(card, [{ shiki: q.src.slice(6) }]);
         // read by the match menu (phase 2c)
         element.watch_q = q;
         // one file without its list (TorBox) proves no run-on numbering: only its own numbers
@@ -1410,10 +1424,11 @@
       // it in YummyAnime's order, else by its own numbers (LampaX's WatchPlaceRow guess, the owner's call 2026-12-08)
       guess: function guess(pin, loose, card) {
         var abs = +pin.episode;
-        (card.seasons || []).forEach(function (s) {
+        var alt = this.altOf(card);
+        // TMDB's own number of a run-on season (One Piece S2 = 62..77) is already counted from the first season
+        if (!this.runOn(alt && alt.a, +pin.season, this.counts(card))) (card.seasons || []).forEach(function (s) {
           if (s.season_number > 0 && s.season_number < pin.season) abs += s.episode_count || 0;
         });
-        var alt = this.altOf(card);
         var own = null;
         for (var i = 0; i < loose.length; i++) {
           var el = loose[i].element;
@@ -1905,6 +1920,24 @@
       });
       if (cap) best = Math.min(best, cap);
       return !best ? '' : best >= 2160 ? '4K' : best >= 1080 ? 'FHD' : best >= 720 ? 'HD' : 'SD';
+    }
+    // The «Season» select of «По сериям», as the TV app's Seasons sheet lists it (LampaX Episodes.seasonsSheet): the seasons
+    // from the first, then «OVA», the card's OVA/ONA/special parts (yani_ovas, YummyAnime's
+    // viewing order) that TMDB keeps inside the show or has no card for
+    function seasonChoices(card, total, current) {
+      var L = Lampa.Lang.translate;
+      var out = [];
+      for (var i = 1; i <= total; i++) out.push({ title: L('torrent_serial_season') + ' ' + i, season: i, selected: current === i });
+      var ovas = card && card.yani_ovas || [];
+      if (ovas.length) out.push({ title: L('online_mod_ova'), subtitle: String(ovas.length), ova: true });
+      return out;
+    }
+    // A Kodik season saved as an index of the list ordered by id (before season 0 went last): the season's id
+    function legacySeason(seasons, index) {
+      var old = seasons.slice().sort(function (a, b) {
+        return a.id - b.id;
+      })[index];
+      return old ? old.id : undefined;
     }
     // a source's list of similar titles settled by the user, per card and source (kept for the next search)
     var similarTitles = {
@@ -15715,6 +15748,7 @@
         };
         kodik_merged = true;
         choice.season = 0;
+        choice.season_id = undefined;
         choice.voice = 0;
         choice.voice_name = '';
         if (wanted) {
@@ -16006,6 +16040,8 @@
 
       this.extendChoice = function (saved) {
         Lampa.Arrays.extend(choice, saved, true);
+        // a save of before the season id was kept holds an index into the list as it was ordered then (season 0 first)
+        if (saved && saved.season_id === undefined) choice.legacy_season = +saved.season || 0;
       };
       /**
        * Сброс фильтра
@@ -16033,6 +16069,7 @@
 
       this.filter = function (type, a, b) {
         choice[a.stype] = b.index;
+        if (a.stype == 'season') choice.season_id = extract.seasons[b.index] && extract.seasons[b.index].id;
         if (a.stype == 'voice') choice.voice_name = filter_items.voice[b.index];
         component.reset();
         filter();
@@ -16103,10 +16140,16 @@
             }
           }
         });
+        // Kodik's season "0" is the specials (One Piece's subtitles): after the real seasons, so the list opens on the show
         seasons.sort(function (a, b) {
-          return a.id - b.id;
+          return (a.id == 0) - (b.id == 0) || a.id - b.id;
         });
         kodik_merged = false;
+        // the saved index of the old order (ascending ids) names a season: kept by its id from now on
+        if (choice.legacy_season !== undefined) {
+          choice.season_id = legacySeason(seasons, choice.legacy_season);
+          delete choice.legacy_season;
+        }
         extract = {
           items: items,
           seasons: seasons
@@ -16126,6 +16169,13 @@
           voice_info: [],
           voice_note: []
         };
+        // the season the user picked, by id (the list's order is not theirs)
+        if (choice.season_id !== undefined && !kodik_merged) {
+          var picked = extract.seasons.map(function (x) {
+            return x.id;
+          }).indexOf(choice.season_id);
+          if (picked >= 0) choice.season = picked;
+        }
         if (!filter_items.season[choice.season]) choice.season = 0;
 
         if (extract.seasons.length) {
@@ -16214,7 +16264,9 @@
                 episode: parseInt(episode_id),
                 shikimori: translation.shikimori_id || '',
                 kodik_voice: voice_name,
-                watch_info: kodik_merged ? { src: 'shiki:' + translation.shikimori_id, part: part } : translation.shikimori_id ? { src: 'shiki:' + translation.shikimori_id } : null,
+                watch_info: kodik_merged ? { src: 'shiki:' + translation.shikimori_id, part: part } : translation.shikimori_id ? { src: 'shiki:' + translation.shikimori_id, seasons: extract.seasons.filter(function (x) {
+                  return x.id != 0;
+                }).length || extract.seasons.length } : null,
                 link: link
               });
             }
@@ -21704,6 +21756,7 @@
         online_mod_skip_recap: { ru: 'Пропустить пересказ', en: 'Skip recap' },
         online_mod_episodes_short: { ru: ' эп.', en: ' ep.' },
         online_mod_season: { ru: 'Сезон', en: 'Season' },
+        online_mod_ova: { ru: 'OVA', en: 'OVA', uk: 'OVA' },
         online_mod_episode: { ru: 'Серия', en: 'Episode' },
         online_mod_watch_ask: { ru: 'какая это серия в Lampa?', en: 'which episode is it in Lampa?' },
         online_mod_watch_by: { ru: 'По данным', en: 'According to' },
@@ -22782,7 +22835,7 @@
     // @module variants-store
     episodeVariants.store = 'online_mod_variants_v2';
     // bump when the placement rules change: answers saved under older rules are not reused
-    episodeVariants.rules = 7;
+    episodeVariants.rules = 9;
     episodeVariants.all = function () {
       if (!episodeVariants.mem) {
         var old = Lampa.Storage.get('online_mod_variants', '{}');
@@ -24139,20 +24192,30 @@
       });
       var chooseSeason = function chooseSeason() {
         var total = object.seasons_count || Lampa.Utils.countSeasons(card);
-        var select = [];
-        for (var i = total; i > 0; i--) {
-          select.push({
-            title: Lampa.Lang.translate('torrent_serial_season') + ' ' + i,
-            season: i,
-            selected: object.season == i
-          });
-        }
+        var select = seasonChoices(card, total, +object.season);
         Lampa.Select.show({
           title: Lampa.Lang.translate('torrent_serial_season'),
           items: select,
           onSelect: function onSelect(a) {
+            if (a.ova) return chooseOva();
             Lampa.Controller.toggle('content');
             Lampa.Activity.replace({ season: a.season });
+          },
+          onBack: function onBack() {
+            Lampa.Controller.toggle('content');
+          }
+        });
+      };
+      // «OVA»: the card's OVA/ONA/special parts; a pick opens that part on Kodik (the TV app's Where to watch for an OVA)
+      var chooseOva = function chooseOva() {
+        Lampa.Select.show({
+          title: Lampa.Lang.translate('online_mod_ova'),
+          items: card.yani_ovas.map(function (o, i) {
+            return { title: (i + 1) + '. ' + o.title, subtitle: [o.kind, o.year || ''].filter(Boolean).join(', '), ova: o };
+          }),
+          onSelect: function onSelect(a) {
+            Lampa.Controller.toggle('content');
+            if (window.YummyAnime && window.YummyAnime.openPart) window.YummyAnime.openPart(card, a.ova.url, a.ova.title);
           },
           onBack: function onBack() {
             Lampa.Controller.toggle('content');
