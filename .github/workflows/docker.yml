@@ -1,0 +1,56 @@
+# Builds the server image (Lampa + plugins + helper, server/Dockerfile) for amd64 and arm64 and publishes it as
+# ghcr.io/edembey/lampax-web, so `docker compose pull` (start.sh) needs no local build.
+name: Docker image
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+    paths: ['server/**', 'plugin/**', 'tools/build-ultra.mjs', '.github/workflows/docker.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: for f in tools/*.test.mjs server/*.test.mjs; do node "$f" || exit 1; done
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/edembey/lampax-web
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=semver,pattern={{version}}
+            type=sha,format=short
+          labels: |
+            org.opencontainers.image.title=lampax-web
+            org.opencontainers.image.description=Web Lampa with the lampa-torbox plugins, its helper server, TorrServer access and a smart stream. Contains Lampa (GPL-2.0), source: https://github.com/yumata/lampa
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: server/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

@@ -3,7 +3,8 @@
 # The render group's GID differs per host, so the container's user (uid 1000) joins it by number.
 services:
   alloha:
-    # the image with Debian's ffmpeg and the VA drivers
+    # the image with Debian's ffmpeg and the VA drivers: built here, under its own name so the published one stays as it is
+    image: lampax-web:gpu
     build:
       target: gpu
     devices:

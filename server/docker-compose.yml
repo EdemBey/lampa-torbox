@@ -7,6 +7,8 @@ x-logging: &logging
 
 services:
   alloha:
+    # Published for amd64 and arm64 by .github/workflows/docker.yml; start.sh pulls it, `--build` builds it here instead.
+    image: ghcr.io/edembey/lampax-web:latest
     # Repo root as context: the image also builds ultra.js from plugin/.
     build:
       context: ..

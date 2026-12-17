@@ -1,15 +1,18 @@
 #!/bin/sh
-# `docker compose up -d` with the GPU passed through when the host has one; without a GPU it is the plain CPU setup.
+# Starts the server: the published image (ghcr.io/edembey/lampax-web) when it can be pulled, a local build otherwise;
+# with an Intel/AMD GPU (/dev/dri) the GPU image is built here and the GPU passed through.
 set -e
 cd "$(dirname "$0")"
-files="-f docker-compose.yml"
 if [ -e /dev/dri/renderD128 ]; then
   RENDER_GID=$(stat -c %g /dev/dri/renderD128)
   export RENDER_GID
-  files="$files -f docker-compose.gpu.yml"
   echo "start.sh: GPU /dev/dri/renderD128 found (group $RENDER_GID), video is encoded on it"
-else
-  echo "start.sh: no /dev/dri, video is encoded on the CPU"
+  # shellcheck disable=SC2086
+  exec docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build "$@"
 fi
-# shellcheck disable=SC2086
-exec docker compose $files up -d --build "$@"
+echo "start.sh: no /dev/dri, video is encoded on the CPU"
+if docker compose pull alloha; then
+  exec docker compose up -d "$@"
+fi
+echo "start.sh: the published image could not be pulled, building it here"
+exec docker compose up -d --build "$@"
