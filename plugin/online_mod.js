@@ -1927,9 +1927,9 @@
     function seasonChoices(card, total, current) {
       var L = Lampa.Lang.translate;
       var out = [];
-      for (var i = 1; i <= total; i++) out.push({ title: L('torrent_serial_season') + ' ' + i, season: i, selected: current === i });
+      for (var i = 1; i <= total; i++) out.push({ title: L('torrent_serial_season') + ' ' + i, season: i, selected: +current === i });
       var ovas = card && card.yani_ovas || [];
-      if (ovas.length) out.push({ title: L('online_mod_ova'), subtitle: String(ovas.length), ova: true });
+      if (ovas.length) out.push({ title: L('online_mod_ova'), subtitle: String(ovas.length), ova: true, selected: current === 'ova' });
       return out;
     }
     // A Kodik season saved as an index of the list ordered by id (before season 0 went last): the season's id
@@ -24443,7 +24443,7 @@
       });
       var chooseSeason = function chooseSeason() {
         var total = object.seasons_count || Lampa.Utils.countSeasons(card);
-        var select = seasonChoices(card, total, +object.season);
+        var select = seasonChoices(card, total, object.season);
         Lampa.Select.show({
           title: Lampa.Lang.translate('torrent_serial_season'),
           items: select,
@@ -24482,7 +24482,7 @@
               var line = new (Maker.get('Season'))(item);
               line.use({
                 onCreate: function onCreate() {
-                  this.html = $('<div class="season-info selector"><div class="season-info__title">' + Lampa.Lang.translate('online_mod_all_sources') + '</div></div>')[0];
+                  this.html = $('<div class="season-info selector online-mod-allsrc"><div class="season-info__title">' + Lampa.Lang.translate('online_mod_all_sources') + '</div></div>')[0];
                   $(this.html).on('hover:enter', function () {
                     online_loading = false;
                     loadOnline(card);
@@ -24535,7 +24535,7 @@
                 if (!hit) return;
                 if (sync) eps = [window.YummyAnime.zeroEpisode(season, card)].concat(eps);else {
                   var now = Lampa.Activity.active();
-                  if (now && now.component === 'online_mod_episodes' && now.card === card && now.season === season && $('.season-info.focus').length) Lampa.Activity.replace({ season: season });
+                  if (now && now.component === 'online_mod_episodes' && now.card === card && now.season === season && $('.season-info.focus:not(.online-mod-allsrc)').length) Lampa.Activity.replace({ season: season });
                 }
               });
               sync = false;

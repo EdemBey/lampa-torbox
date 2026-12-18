@@ -856,12 +856,19 @@
 
   // An OVA/special of the card's viewing order: online_mod's «Где смотреть» for it (the TV app's WhereScreen for an OVA);
   // without online_mod's screen, or without an id to ask with, straight on Kodik as before.
+  var partBusy = '';
   window.YummyAnime.openPart = function (movie, url, title) {
+    if (partBusy === url) return; // OK pressed again while its record is asked
+    partBusy = url;
+    var from = Lampa.Activity.active();
     get('/anime/' + url + '?need_videos=false', function (a) {
+      partBusy = '';
+      if (Lampa.Activity.active() !== from) return; // Back pressed meanwhile: nothing opens over another screen
       var card = partCard(a, movie, url);
       if (!card || !Lampa.Component.get('online_mod_variants')) return openKodik({ yani_url: url, title: title }, movie);
       Lampa.Activity.push({ url: '', title: card.title, component: 'online_mod_variants', card: card, name: '', page: 1 });
     }, function () {
+      partBusy = '';
       Lampa.Noty.show('YummyAnime: не удалось получить данные');
     });
   };
@@ -1008,7 +1015,7 @@
             if (sync) v[season] = withZero(d, zeroEpisode(season, card));
             else {
               var now = onEpisodes(card);
-              if (now && (now.season || Lampa.Utils.countSeasons(card)) === season && $('.season-info.focus').length) Lampa.Activity.replace({ season: season });
+              if (now && (now.season || Lampa.Utils.countSeasons(card)) === season && $('.season-info.focus:not(.online-mod-allsrc)').length) Lampa.Activity.replace({ season: season });
             }
           });
           sync = false;
@@ -1019,7 +1026,7 @@
 
     // Left/Right on the season header: the season before and after (OVA sits after the last season)
     document.addEventListener('keydown', function (e) {
-      if (e.keyCode !== 37 && e.keyCode !== 39 || !$('.season-info.focus').length) return;
+      if (e.keyCode !== 37 && e.keyCode !== 39 || !$('.season-info.focus:not(.online-mod-allsrc)').length) return;
       var act = Lampa.Activity.active();
       if (!act || (act.component !== 'episodes' && act.component !== 'online_mod_episodes') || !act.card) return;
       var total = act.seasons_count || Lampa.Utils.countSeasons(act.card);
