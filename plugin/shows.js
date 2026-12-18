@@ -164,6 +164,29 @@
       };
     }
 
+    // LampaX's Anime section (Categories.anime, Categories.java:108-112): CUB's rows only — none of Lampa's extra rows
+    // (ContentRows: «Недавние выходы эпизодов» of any series…) and «Топ» as ordinary posters, not CUB's wide cards
+    if (Lampa.ContentRows && Lampa.ContentRows.call && !Lampa.ContentRows.lx_anime) {
+      Lampa.ContentRows.lx_anime = true;
+      var rowsCall = Lampa.ContentRows.call;
+      Lampa.ContentRows.call = function (screen, params, calls) {
+        if (screen !== 'category' || !params || params.url !== 'anime' || !Array.isArray(calls)) return rowsCall.apply(this, arguments);
+        calls.forEach(function (fn, i) {
+          if (typeof fn !== 'function') return;
+          calls[i] = function (call) {
+            var rest = Array.prototype.slice.call(arguments, 1);
+            return fn.apply(this, [function (json) {
+              if (json && Array.isArray(json.results)) {
+                json.results.forEach(function (c) { if (c && c.params && c.params.style && c.params.style.name === 'wide') delete c.params.style; });
+                if (json.params && json.params.items && json.params.items.view === 3) delete json.params.items.view;
+              }
+              return call.apply(this, arguments);
+            }].concat(rest));
+          };
+        });
+      };
+    }
+
     var api = Lampa.TMDB.api;
     Lampa.TMDB.api = function (u) {
       try {
