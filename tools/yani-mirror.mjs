@@ -167,7 +167,9 @@ export function makeApi({ base = 'https://old.yummyani.me/api', rps = 1, fetchIm
 
 // ---- the run ----
 
-export async function run({ api, out, now = Date.now() / 1000, deadline = Infinity, pages = Infinity, recsTop = 4000, urls = [], log = () => {}, clock = Date.now }) {
+// shard {k, n}: only the titles with anime_id % n === k get their record and recommendations fetched (n runs side by side,
+// each into its own --out, joined by merge()); the listing and the section lists are fetched by every shard.
+export async function run({ api, out, now = Date.now() / 1000, deadline = Infinity, pages = Infinity, recsTop = 4000, urls = [], log = () => {}, clock = Date.now, shard = null }) {
   const { have, recs, state } = load(out);
   const stat = { listed: 0, full: 0, recs: 0, left: 0, complete: false, stopped: '' };
   const listed = new Map();
@@ -227,6 +229,7 @@ export async function run({ api, out, now = Date.now() / 1000, deadline = Infini
     const queued = new Set();
     for (const id of planFull(listed, new Map([...have].map(([k, v]) => [k, { rec: v.rec, h: state.h[k] }])), now, 25, forced)) { queue.push(['full', id]); if (wantRecs.delete(id)) queue.push(['recs', id]); }
     for (const id of wantRecs) queue.push(['recs', id]);
+    if (shard) for (let i = queue.length - 1; i >= 0; i--) if (queue[i][1] % shard.n !== shard.k) queue.splice(i, 1);
     stat.left = queue.length;
     for (const [kind, id] of queue) {
       if (clock() / 1000 > deadline) { stat.stopped = 'time budget'; break; }
@@ -266,6 +269,25 @@ export async function run({ api, out, now = Date.now() / 1000, deadline = Infini
   return stat;
 }
 
+// The shards' --out folders joined into one: the newest record of a title wins, every file written again.
+export function merge(out, dirs, now = Date.now() / 1000) {
+  const have = new Map(), recs = new Map(), state = { v: 1, h: {}, views: {} };
+  for (const d of dirs) {
+    const s = load(d);
+    for (const [id, v] of s.have) if (!have.has(id) || (have.get(id).rec._t || 0) < (v.rec._t || 0)) { have.set(id, v); state.h[id] = s.state.h[id]; }
+    for (const [id, v] of s.recs) if (!recs.has(id) || (recs.get(id)._t || 0) < (v._t || 0)) recs.set(id, v);
+    Object.assign(state.views, s.state.views);
+    if (s.state.edits && !(state.edits >= s.state.edits)) state.edits = s.state.edits;
+  }
+  const list = {}; // the section lists: every shard fetched the same, the first one's are taken
+  for (const f of jsonFiles(join(dirs[0], 'l'))) list[relative(dirs[0], f)] = readJson(f);
+  if (existsSync(join(dirs[0], 'feed.json'))) list['feed.json'] = readJson(join(dirs[0], 'feed.json'));
+  const all = { has: () => true, clear() {} };
+  const stat = { listed: have.size, left: 0, complete: true };
+  save(out, have, recs, state, new Map(), list, now, stat, all, all);
+  return stat;
+}
+
 function save(out, have, recs, state, listed, list, now, stat, dirtyRec, dirtyRecs) {
   const records = [...have.values()].map((v) => v.rec);
   const touched = (packs, dirty, dir) => {
@@ -294,11 +316,13 @@ function save(out, have, recs, state, listed, list, now, stat, dirtyRec, dirtyRe
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const arg = (n, d) => { const i = process.argv.indexOf('--' + n); return i < 0 ? d : process.argv[i + 1]; };
   const out = arg('out');
+  if (arg('merge')) { console.log(JSON.stringify(merge(out, arg('merge').split(',')))); process.exit(0); }
+  const sh = /^(\d+)\/(\d+)$/.exec(arg('shard', '') || '');
   if (!out) { console.error('usage: node tools/yani-mirror.mjs --out DIR [--max-minutes 300] [--pages N] [--recs-top 4000] [--rps 1]'); process.exit(2); }
   const log = (m) => console.error(new Date().toISOString().slice(11, 19), m);
   const api = makeApi({ base: arg('base', 'https://old.yummyani.me/api'), rps: +arg('rps', 1), log });
   const deadline = Date.now() / 1000 + 60 * +arg('max-minutes', 300);
-  const stat = await run({ api, out, deadline, urls: arg('urls', '').split(',').filter(Boolean), pages: +arg('pages', Infinity), recsTop: +arg('recs-top', 4000), log });
+  const stat = await run({ api, out, deadline, urls: arg('urls', '').split(',').filter(Boolean), pages: +arg('pages', Infinity), recsTop: +arg('recs-top', 4000), log, shard: sh ? { k: +sh[1], n: +sh[2] } : null });
   console.log(JSON.stringify(stat));
   // a run that fetched nothing because the API refused it fails the job; running out of time is normal
   process.exit(stat.stopped && stat.stopped !== 'time budget' && !stat.listed ? 3 : 0);

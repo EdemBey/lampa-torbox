@@ -3,7 +3,7 @@ import assert from 'node:assert';
 import { mkdtempSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { P, SECTIONS, slimItem, slimRecord, listHash, planFull, planRecs, indexFiles, searchFiles, recordPacks, run, makeApi } from './yani-mirror.mjs';
+import { P, SECTIONS, slimItem, slimRecord, listHash, planFull, planRecs, indexFiles, searchFiles, recordPacks, run, makeApi, merge } from './yani-mirror.mjs';
 
 // ---- plugin side: which file answers which call ----
 const plan = P.mirrorPlan;
@@ -118,6 +118,27 @@ assert.strictEqual(r3.full, 0);
 const r4 = await run({ api: fake(249), out, now: 5300 + 86400, recsTop: 2 });
 assert.strictEqual(JSON.parse(readFileSync(join(out, 'manifest.json'), 'utf8')).records, 249);
 assert(r4.complete);
+
+// ---- three shards side by side, then joined: the same mirror as one run ----
+const shardDirs = [0, 1, 2].map(() => mkdtempSync(join(tmpdir(), 'yani-sh-')));
+let shardFull = 0;
+for (let k = 0; k < 3; k++) {
+  calls.length = 0;
+  const r = await run({ api: fake(250), out: shardDirs[k], now: 7000, recsTop: 2, shard: { k, n: 3 } });
+  const ids = calls.filter((c) => c.includes('need_videos')).length;
+  assert(ids > 70 && ids < 95, 'a shard fetches about a third: ' + ids);
+  shardFull += r.full;
+}
+assert.strictEqual(shardFull, 250);
+const joined = mkdtempSync(join(tmpdir(), 'yani-join-'));
+merge(joined, shardDirs, 7100);
+const mj = JSON.parse(readFileSync(join(joined, 'manifest.json'), 'utf8'));
+assert.deepStrictEqual([mj.records, mj.complete, mj.recs], [250, true, 2]);
+for (const f of ['feed.json', 'random.json', P.listFile(SECTIONS[1].q), P.indexFile('kp', 10), P.recsFile(1)]) assert(existsSync(join(joined, f)), 'joined ' + f);
+// the joined folder carries on as a plain run: nothing left to fetch
+calls.length = 0;
+await run({ api: fake(250), out: joined, now: 7200, recsTop: 2 });
+assert.strictEqual(calls.filter((c) => c.includes('need_videos')).length, 0);
 
 // ---- the API client: 1 req/s, backs off on 5xx, a ban stops it at once ----
 const sleeps = [];
