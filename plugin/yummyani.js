@@ -901,6 +901,11 @@
     return to === null ? 'pass' : 'go';
   }
   // @end ova-select
+  // online_mod's «По сериям» shows the OVAs as a season the same way
+  window.YummyAnime.ovaSeason = function (card, count) {
+    return ovaSeason(card.yani_ovas || [], function (o) { window.YummyAnime.openPart(card, o.url, o.title); }, count);
+  };
+  window.YummyAnime.zeroEpisode = zeroEpisode;
 
   // The episodes screen as the TV app's Episodes.java: «OVA» after the last season (a season-like list), Left/Right on the
   // season header between seasons and OVA, an anime season's «00» row when Kodik or Alloha have its episode 0.
@@ -973,7 +978,7 @@
     document.addEventListener('keydown', function (e) {
       if (e.keyCode !== 37 && e.keyCode !== 39 || !$('.season-info.focus').length) return;
       var act = Lampa.Activity.active();
-      if (!act || act.component !== 'episodes' || !act.card) return;
+      if (!act || (act.component !== 'episodes' && act.component !== 'online_mod_episodes') || !act.card) return;
       var total = act.seasons_count || Lampa.Utils.countSeasons(act.card);
       var to = seasonNeighbour(act.season || Lampa.Utils.countSeasons(act.card), e.keyCode === 39 ? 1 : -1, total, ovas(act).length > 0);
       var what = seasonKey(to, e.repeat, Date.now() - lastKey < 600);
