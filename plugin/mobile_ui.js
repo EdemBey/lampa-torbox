@@ -350,6 +350,64 @@
     return $('<div class="navigation-bar__item" data-action="' + action + '"><div class="navigation-bar__icon">' + icon
       + '</div><div class="navigation-bar__label"></div></div>').find('.navigation-bar__label').text(label).end().on('click', onTap);
   }
+  // ---- Shots: Settings → Interface «Shots» (on by default, any language) ----
+  var SHOTS = 'lx_shots';
+  function shotsOn() {
+    return Lampa.Storage.get(SHOTS, true) !== false;
+  }
+  function shotsItem() {
+    var it = $('.menu .menu__item[data-action="shots"]').first();
+    return it.length ? it : menuByTitle('Shots'); // Shots adds its item by Menu.addButton, without data-action
+  }
+  // The tab is there exactly while the Shots menu item is (no dead tab when Shots didn't start or is turned off); the Shots
+  // item asks «Смотреть ленту» or tags, the tab goes straight to the feed (Netflix's Clips)
+  function shotsTab(body) {
+    var have = body.find('[data-action="lxm_shots"]');
+    var it = shotsOn() ? shotsItem() : $();
+    if (!it.length) return have.remove();
+    if (have.length) return;
+    var shots = tab('lxm_shots', ICON_SHOTS, 'Shots', function () {
+      var item = shotsItem();
+      if (!item.length) return;
+      fire(item[0]);
+      var tries = 0;
+      var pick = setInterval(function () {
+        var feed = $('.selectbox-item').filter(function () { return /ленту|feed/i.test($(this).text()); }).first();
+        if (feed.length || ++tries > 20) {
+          clearInterval(pick);
+          if (feed.length) fire(feed[0]);
+        }
+      }, 100);
+    });
+    var main = body.find('[data-action="main"]');
+    if (main.length) shots.insertAfter(main);
+    else body.append(shots);
+  }
+  // CUB's Shots starts only in a ru/uk/be interface (its plugin checks Lang.selected): with the setting on in another
+  // language it is loaded again with that check answered yes; off, its menu item and main-screen row go
+  function shotsSetup() {
+    if (!shotsOn()) {
+      var hide = function () { shotsItem().remove(); };
+      hide();
+      new MutationObserver(hide).observe(document.body, { childList: true, subtree: true });
+      try { if (Lampa.ContentRows && Lampa.ContentRows.remove) Lampa.ContentRows.remove('shots_main'); } catch (e) {}
+      return;
+    }
+    if (window.plugin_shots_ready || Lampa.Lang.selected(['ru', 'uk', 'be']) || window.lampa_settings && window.lampa_settings.iptv) return;
+    var domain = Lampa.Manifest && Lampa.Manifest.cub_domain || 'cub.best';
+    var selected = Lampa.Lang.selected;
+    Lampa.Lang.selected = function (langs) {
+      return Array.isArray(langs) && langs.indexOf('ru') >= 0 && !window.plugin_shots_ready ? true : selected.apply(this, arguments);
+    };
+    var done = function () { Lampa.Lang.selected = selected; };
+    var sc = document.createElement('script');
+    sc.src = (Lampa.Utils && Lampa.Utils.protocol ? Lampa.Utils.protocol() : 'https://') + domain + '/plugin/shots';
+    sc.onload = done;
+    sc.onerror = done;
+    setTimeout(done, 15000); // never left changed
+    document.head.appendChild(sc);
+  }
+
   function bar() {
     var body = $('.navigation-bar__body');
     if (!body.length) return;
@@ -362,31 +420,12 @@
       document.body.classList.remove('lxm-bar', 'lxm-noback');
       return;
     }
+    shotsTab(body);
     if (ours.length) return;
     if (!body[0].lxm) {
       body[0].lxm = true;
       new MutationObserver(bar).observe(body[0], { childList: true }); // the bar's own items only
     }
-    // The Shots item asks «Смотреть ленту» or tags; the tab goes straight to the feed (Netflix's Clips). CUB's Shots starts
-    // only in a ru/uk/be interface (its plugin's own check): in another language there is no tab rather than a dead one
-    var shotsLang = Lampa.Lang.selected && Lampa.Lang.selected(['ru', 'uk', 'be']);
-    var shots = !shotsLang ? null : tab('lxm_shots', ICON_SHOTS, 'Shots', function () {
-      var it = $('.menu .menu__item[data-action="shots"]').first();
-      if (!it.length) it = menuByTitle('Shots'); // Shots adds its item by Menu.addButton, without data-action
-      if (!it.length) return Lampa.Noty.show(ru() ? 'Shots недоступны' : 'Shots unavailable');
-      fire(it[0]);
-      var tries = 0;
-      var pick = setInterval(function () {
-        var feed = $('.selectbox-item').filter(function () { return /ленту|feed/i.test($(this).text()); }).first();
-        if (feed.length || ++tries > 20) {
-          clearInterval(pick);
-          if (feed.length) fire(feed[0]);
-        }
-      }, 100);
-    });
-    var main = body.find('[data-action="main"]');
-    if (shots && main.length) shots.insertAfter(main);
-    else if (shots) body.append(shots);
     // Lampa's own bar, with its search and settings: the head need not repeat them
     if (body.find('[data-action="search"]').length && body.find('[data-action="settings"]').length) document.body.classList.add('lxm-bar');
     if (document.body.classList.contains('platform--android') && Lampa.Maker && Lampa.Router && Lampa.Timeline.filename) { // История is built of Lampa 3's parts
@@ -555,6 +594,15 @@
     });
     Lampa.Favorite.listener.follow('add', logPlay); // a title's first play
     Lampa.Favorite.listener.follow('added', logPlay); // and each later one
+    Lampa.SettingsApi.addParam({
+      component: 'interface',
+      param: { name: SHOTS, type: 'trigger', default: true },
+      field: { name: 'Shots', description: ru() ? 'Короткие видео CUB: пункт меню, ряд на главной и вкладка на телефоне, при любом языке интерфейса' : 'CUB short videos: the menu item, the main-screen row and the phone tab, in any interface language' },
+      onChange: function () { try { location.reload(); } catch (e) {} }
+    });
+    shotsSetup();
+    // the Shots item comes when its plugin starts (app ready): the tab follows it
+    var looks = 0, look = setInterval(function () { var b = $('.navigation-bar__body'); if (b.length) shotsTab(b); if (++looks >= 15) clearInterval(look); }, 2000);
     Lampa.SettingsApi.addParam({
       component: 'interface',
       param: { name: KEY, type: 'trigger', default: true },
