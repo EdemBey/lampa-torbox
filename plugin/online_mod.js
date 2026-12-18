@@ -3137,7 +3137,9 @@
       for (var i = 0; i < keys.length; i++) if (+c[keys[i]] > 0) return +c[keys[i]];
       return 0;
     }
-    function kpDecide(all, imdb, originals, title, year) {
+    // type 'tv'/'movie' (beyond LampaX, the owner's call 2026-12-18: «Одесса» 2026 among four films of that name): the KP
+    // type narrows first, and an exact name among several partial ones
+    function kpDecide(all, imdb, originals, title, year, type) {
       var cards = (all || []).filter(function (c) { return c && typeof c === 'object'; });
       if (!cards.length) return 0;
       var sure = false, byImdb = false;
@@ -3145,11 +3147,21 @@
         var t = cards.filter(function (c) { return kpFirst(c, ['imdb_id', 'imdbId']) === imdb; });
         if (t.length) { cards = t; sure = byImdb = true; }
       }
+      if (!byImdb && type) {
+        var tv = /^(TV_SERIES|MINI_SERIES|TV_SHOW)$/;
+        var t1 = cards.filter(function (c) { return c.type ? tv.test(c.type) === (type === 'tv') : true; });
+        if (t1.length) cards = t1;
+      }
       [originals, title ? [title] : []].forEach(function (ws) {
         if (!ws.length) return;
         var t2 = cards.filter(function (c) { return kpAnyOf(c, ws, false); });
         if (t2.length) { cards = t2; sure = true; }
       });
+      if (cards.length > 1) {
+        var names = originals.concat(title ? [title] : []);
+        var t4 = cards.filter(function (c) { return kpAnyOf(c, names, true); });
+        if (t4.length) cards = t4;
+      }
       if (cards.length > 1 && year) {
         var t3 = cards.filter(function (c) { return kpYear(c) === year; });
         if (!t3.length) t3 = cards.filter(function (c) { return kpYear(c) && Math.abs(kpYear(c) - year) <= 1; });
@@ -3181,7 +3193,7 @@
       var imdb = movie.imdb_id || '';
       var net = new Lampa.Reguest();
       var finish = function (items) {
-        var id = kpDecide(items, imdb, original ? [original] : [], title, year);
+        var id = kpDecide(items, imdb, original ? [original] : [], title, year, movie.name || movie.first_air_date ? 'tv' : 'movie');
         if (id > 0) KP_OF[key] = id;
         done(id);
       };

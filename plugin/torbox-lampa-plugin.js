@@ -2539,7 +2539,7 @@ try {
       // Lampa's built-in filter bar uses `.filter--search/.filter--sort/.filter--filter` buttons.
       // Some builds may use different class naming, so we keep a fallback.
       let items = container.find(
-        '.torbox-cached-toggle.selector, .torbox-balancer.selector, .filter--search.selector, .filter--sort.selector, .filter--filter.selector'
+        '.torbox-cached-toggle.selector, .torbox-balancer.selector, .torbox-search.selector, .filter--search.selector, .filter--sort.selector, .filter--filter.selector'
       );
 
       if (!items || !items.length) {
@@ -2581,6 +2581,7 @@ try {
         element.hasClass('torbox-cached-toggle') ||
         element.hasClass('filter__item') ||
         element.hasClass('filter--search') ||
+        element.hasClass('torbox-search') ||
         element.hasClass('filter--sort') ||
         element.hasClass('filter--filter') ||
         element.hasClass('filter--back') ||

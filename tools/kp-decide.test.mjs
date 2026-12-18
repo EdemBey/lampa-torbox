@@ -19,4 +19,14 @@ assert.strictEqual(kpDecide([{ filmId: 4, nameRu: 'Дюна', year: '1984' }], '
 // ё and punctuation don't matter
 assert.strictEqual(kpDecide([{ filmId: 7, nameRu: 'Ёлки!', year: '2010' }], '', [], 'Елки', 2010), 7);
 assert.strictEqual(kpDecide([], 'tt1', [], 'X', 2020), 0);
+// «Одесса» (2026 series, KP year null) among films of the same name and partial matches: the type and the exact name decide
+const odessa = [
+  { filmId: 4853493, nameRu: 'Одесса', type: 'TV_SERIES', year: 'null' },
+  { filmId: 1176435, nameRu: 'Одесса', type: 'FILM', year: '2019' },
+  { filmId: 645466, nameRu: 'Одесса-мама', type: 'TV_SERIES', year: '2012' },
+  { filmId: 1100366, nameRu: 'Ментовские войны. Одесса', type: 'TV_SERIES', year: '2017' },
+  { filmId: 820882, nameRu: 'Одесса', nameEn: 'Odessa', type: 'FILM', year: '2015' },
+];
+assert.strictEqual(kpDecide(odessa, '', ['Одесса'], 'Одесса', 2026, 'tv'), 4853493);
+assert.strictEqual(kpDecide(odessa, '', ['Одесса'], 'Одесса', 2026, 'movie'), 0); // three films named so, none of 2025-2027
 console.log('kp-decide ok');
