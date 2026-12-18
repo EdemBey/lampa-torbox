@@ -1927,9 +1927,9 @@
     function seasonChoices(card, total, current) {
       var L = Lampa.Lang.translate;
       var out = [];
-      for (var i = 1; i <= total; i++) out.push({ title: L('torrent_serial_season') + ' ' + i, season: i, selected: current === i });
+      for (var i = 1; i <= total; i++) out.push({ title: L('torrent_serial_season') + ' ' + i, season: i, selected: +current === i });
       var ovas = card && card.yani_ovas || [];
-      if (ovas.length) out.push({ title: L('online_mod_ova'), subtitle: String(ovas.length), ova: true });
+      if (ovas.length) out.push({ title: L('online_mod_ova'), subtitle: String(ovas.length), ova: true, selected: current === 'ova' });
       return out;
     }
     // A Kodik season saved as an index of the list ordered by id (before season 0 went last): the season's id
@@ -24443,13 +24443,14 @@
       });
       var chooseSeason = function chooseSeason() {
         var total = object.seasons_count || Lampa.Utils.countSeasons(card);
-        var select = seasonChoices(card, total, +object.season);
+        var select = seasonChoices(card, total, object.season);
         Lampa.Select.show({
           title: Lampa.Lang.translate('torrent_serial_season'),
           items: select,
           onSelect: function onSelect(a) {
-            if (a.ova) return chooseOva();
             Lampa.Controller.toggle('content');
+            // «OVA»: a season-like list of the card's OVAs (yummyani.js), as the TV app shows it; the old pick list without it
+            if (a.ova) return window.YummyAnime && window.YummyAnime.ovaSeason ? Lampa.Activity.replace({ season: 'ova' }) : chooseOva();
             Lampa.Activity.replace({ season: a.season });
           },
           onBack: function onBack() {
@@ -24481,7 +24482,7 @@
               var line = new (Maker.get('Season'))(item);
               line.use({
                 onCreate: function onCreate() {
-                  this.html = $('<div class="season-info selector"><div class="season-info__title">' + Lampa.Lang.translate('online_mod_all_sources') + '</div></div>')[0];
+                  this.html = $('<div class="season-info selector online-mod-allsrc"><div class="season-info__title">' + Lampa.Lang.translate('online_mod_all_sources') + '</div></div>')[0];
                   $(this.html).on('hover:enter', function () {
                     online_loading = false;
                     loadOnline(card);
@@ -24498,11 +24499,17 @@
           var self = this;
           if (!object.season) object.season = watch.startSeason(card);
           var season = object.season;
-          Lampa.Api.seasons(card, [season], function (v) {
+          var ova = season === 'ova' && window.YummyAnime && window.YummyAnime.ovaSeason;
+          var ask = ova ? function (c, s, done) {
+            var v = {};
+            v.ova = window.YummyAnime.ovaSeason(card, object.seasons_count || Lampa.Utils.countSeasons(card));
+            done(v);
+          } : Lampa.Api.seasons;
+          ask(card, [season], function (v) {
             var data = v[season];
             if (!data || !data.episodes || !data.episodes.length) return self.build({ results: [allSources()] });
             var real = Lampa.Utils.countSeasons(card);
-            if (real > 1) {
+            if (ova) object.seasons_count = data.seasons_count;else if (real > 1) {
               object.seasons_count = real;
               if (data.episodes_original) data.episodes = data.episodes_original;
             } else object.seasons_count = data.seasons_count || real;
@@ -24517,9 +24524,25 @@
                 }
               }
             });
+            // LampaX Episodes.zeroOf: the «00» row above episode 1 when Kodik or Alloha have this anime season's episode 0;
+            // a copy of the list (Lampa's cached TMDB answer is never written to); a late answer redraws while still here
+            var eps = data.episodes;
+            if (!ova && season > 0 && window.online_mod_zero && window.YummyAnime && window.YummyAnime.zeroEpisode && !eps.some(function (e) {
+              return e.episode_number === 0;
+            })) {
+              var sync = true;
+              window.online_mod_zero(card, season, function (hit) {
+                if (!hit) return;
+                if (sync) eps = [window.YummyAnime.zeroEpisode(season, card)].concat(eps);else {
+                  var now = Lampa.Activity.active();
+                  if (now && now.component === 'online_mod_episodes' && now.card === card && now.season === season && $('.season-info.focus:not(.online-mod-allsrc)').length) Lampa.Activity.replace({ season: season });
+                }
+              });
+              sync = false;
+            }
             // under the season header, so the screen still opens on the season
             var results = [data, allSources()];
-            data.episodes.forEach(function (episode) {
+            eps.forEach(function (episode) {
               // the series' title for the timeline key, as Lampa does
               episode.original_name = card.original_name;
               episode.params = {

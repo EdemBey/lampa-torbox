@@ -819,8 +819,60 @@
   window.YummyAnime = window.YummyAnime || {};
   window.YummyAnime.shikimoriIds = shikimoriIds;
   // one OVA/special of the card's viewing order, opened on Kodik (the «OVA» entry of «По сериям»' season list)
+  // @module ova-part
+  // LampaX YaniFilm.ova: the OVA as a film of its own for «Где смотреть», from the part's yani record `a` (response of
+  // /anime/<url>): its Shikimori id (Kodik, limited to this part, its neighbours from the viewing order `base`), its Kinopoisk
+  // id (Alloha), title, original title, year, description. Its id is the part's own (source yani), so its watch marks are
+  // not the show's. Null: nothing to ask a source with.
+  function partCard(a, base, url) {
+    var ids = a && a.remote_ids || {};
+    var shiki = +ids.shikimori_id || 0;
+    var kp = +ids.kp_id || 0;
+    if (!a || !(shiki || kp)) return null;
+    var parts = (base && (base.yani_show_urls || base.yani_order_urls) || []);
+    parts = parts.indexOf(url) >= 0 ? parts : [url];
+    var poster = a.poster && (a.poster.big || a.poster.medium || a.poster.fullsize) || '';
+    var other = a.other_titles && a.other_titles[0] || '';
+    return {
+      id: a.anime_id,
+      source: 'yani',
+      yani_url: url,
+      title: a.title || '',
+      original_title: other || a.title || '',
+      release_date: a.year ? String(a.year) : '',
+      overview: a.description || '',
+      img: poster.indexOf('//') === 0 ? 'https:' + poster : poster,
+      kinopoisk_id: kp || undefined,
+      kp_id: kp || undefined,
+      genres: [{ id: 16, name: 'Animation' }],
+      original_language: 'ja',
+      yani_only_shikimori: shiki || undefined,
+      yani_part_index: parts.indexOf(url),
+      yani_show_urls: parts,
+      // the part's own MAL id (Shikimori's is the same): the TorBox plugin asks a film's torrents by the Kitsu id made from it,
+      // as the TV app does for an OVA; not the show's
+      yani_shikimori: +ids.myanimelist_id || shiki ? [String(+ids.myanimelist_id || shiki)] : []
+    };
+  }
+  // @end ova-part
+
+  // An OVA/special of the card's viewing order: online_mod's «Где смотреть» for it (the TV app's WhereScreen for an OVA);
+  // without online_mod's screen, or without an id to ask with, straight on Kodik as before.
+  var partBusy = '';
   window.YummyAnime.openPart = function (movie, url, title) {
-    openKodik({ yani_url: url, title: title }, movie);
+    if (partBusy === url) return; // OK pressed again while its record is asked
+    partBusy = url;
+    var from = Lampa.Activity.active();
+    get('/anime/' + url + '?need_videos=false', function (a) {
+      partBusy = '';
+      if (Lampa.Activity.active() !== from) return; // Back pressed meanwhile: nothing opens over another screen
+      var card = partCard(a, movie, url);
+      if (!card || !Lampa.Component.get('online_mod_variants')) return openKodik({ yani_url: url, title: title }, movie);
+      Lampa.Activity.push({ url: '', title: card.title, component: 'online_mod_variants', card: card, name: '', page: 1 });
+    }, function () {
+      partBusy = '';
+      Lampa.Noty.show('YummyAnime: не удалось получить данные');
+    });
   };
 
   // @module ova-select
@@ -901,6 +953,11 @@
     return to === null ? 'pass' : 'go';
   }
   // @end ova-select
+  // online_mod's «По сериям» shows the OVAs as a season the same way
+  window.YummyAnime.ovaSeason = function (card, count) {
+    return ovaSeason(card.yani_ovas || [], function (o) { window.YummyAnime.openPart(card, o.url, o.title); }, count);
+  };
+  window.YummyAnime.zeroEpisode = zeroEpisode;
 
   // The episodes screen as the TV app's Episodes.java: «OVA» after the last season (a season-like list), Left/Right on the
   // season header between seasons and OVA, an anime season's «00» row when Kodik or Alloha have its episode 0.
@@ -960,7 +1017,7 @@
             if (sync) v[season] = withZero(d, zeroEpisode(season, card));
             else {
               var now = onEpisodes(card);
-              if (now && (now.season || Lampa.Utils.countSeasons(card)) === season && $('.season-info.focus').length) Lampa.Activity.replace({ season: season });
+              if (now && (now.season || Lampa.Utils.countSeasons(card)) === season && $('.season-info.focus:not(.online-mod-allsrc)').length) Lampa.Activity.replace({ season: season });
             }
           });
           sync = false;
@@ -971,9 +1028,9 @@
 
     // Left/Right on the season header: the season before and after (OVA sits after the last season)
     document.addEventListener('keydown', function (e) {
-      if (e.keyCode !== 37 && e.keyCode !== 39 || !$('.season-info.focus').length) return;
+      if (e.keyCode !== 37 && e.keyCode !== 39 || !$('.season-info.focus:not(.online-mod-allsrc)').length) return;
       var act = Lampa.Activity.active();
-      if (!act || act.component !== 'episodes' || !act.card) return;
+      if (!act || (act.component !== 'episodes' && act.component !== 'online_mod_episodes') || !act.card) return;
       var total = act.seasons_count || Lampa.Utils.countSeasons(act.card);
       var to = seasonNeighbour(act.season || Lampa.Utils.countSeasons(act.card), e.keyCode === 39 ? 1 : -1, total, ovas(act).length > 0);
       var what = seasonKey(to, e.repeat, Date.now() - lastKey < 600);

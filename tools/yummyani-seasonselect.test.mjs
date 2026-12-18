@@ -83,4 +83,27 @@ assert.deepStrictEqual(zeroVerdict(null, 2), { hit: false, proven: false });
 assert.deepStrictEqual(zeroVerdict({ status: 'ok', rows: [place(1, 12)], cut: true }, 2, true), { hit: false, proven: false });
 assert.deepStrictEqual(zeroVerdict({ status: 'ok', rows: [place(1, 12)] }, 2, false), { hit: false, proven: false });
 assert.deepStrictEqual(zeroVerdict({ status: 'ok', rows: [place(2, 0)], cut: true }, 2, true), { hit: true, proven: false });
+
+// partCard: an OVA as a film of its own for «Где смотреть» (LampaX YaniFilm.ova)
+const { partCard } = new Function(slice(read('yummyani.js'), 'ova-part') + 'return { partCard };')();
+const rec = { anime_id: 777, title: 'Эрис', other_titles: ['Eris', 'x'], year: 2022, description: 'd', poster: { big: '//p/b.jpg' }, remote_ids: { shikimori_id: 49, kp_id: 1312 } };
+const base = { id: 94664, yani_show_urls: ['s1', 'ova', 's2'], yani_shikimori: ['1'] };
+const pc = partCard(rec, base, 'ova');
+assert.strictEqual(pc.id, 777); // its own id: marks apart from the show's (tmdb_94664)
+assert.strictEqual(pc.source, 'yani');
+assert.strictEqual(pc.kinopoisk_id, 1312);
+assert.strictEqual(pc.yani_only_shikimori, 49);
+assert.strictEqual(pc.yani_part_index, 1);
+assert.deepStrictEqual(pc.yani_show_urls, ['s1', 'ova', 's2']);
+assert.strictEqual(pc.original_title, 'Eris');
+assert.deepStrictEqual(pc.yani_shikimori, ['49']); // the part's own, not the show's ['1']
+assert.deepStrictEqual(partCard({ anime_id: 2, title: 't', remote_ids: { shikimori_id: 49, myanimelist_id: 50 } }, base, 'ova').yani_shikimori, ['50']);
+assert.deepStrictEqual(partCard({ anime_id: 1, title: 't', remote_ids: { kp_id: 5 } }, base, 'ova').yani_shikimori, []);
+assert.strictEqual(pc.release_date, '2022');
+assert.strictEqual(pc.img, 'https://p/b.jpg');
+assert(!pc.name && !pc.original_name && !pc.number_of_seasons); // a film
+assert.deepStrictEqual(partCard(rec, {}, 'ova').yani_show_urls, ['ova']); // not in the order: alone
+assert.strictEqual(partCard({ title: 'x', remote_ids: {} }, base, 'ova'), null); // nothing to ask a source with
+assert.strictEqual(partCard(null, base, 'ova'), null);
+assert.strictEqual(partCard({ anime_id: 1, title: 't', remote_ids: { kp_id: 5 } }, base, 'ova').yani_only_shikimori, undefined); // Alloha only
 console.log('ok');
