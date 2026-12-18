@@ -3102,6 +3102,102 @@
       if (movie && movie.id && kp > 0) KP_OF[(movie.name ? 'tv' : 'movie') + movie.id] = kp;
     }
 
+    // @module kp-decide
+    // LampaX KpRatings.decide: the Kinopoisk card a TMDB title is, from the KP API's answer (films?imdbId= items, or
+    // search-by-keyword films). Only a sure match: the IMDb id, else one card named as the title (originals first) in its
+    // year (±1). 0: none or not sure.
+    function kpNorm(s) {
+      return String(s || '').toLowerCase().replace(/[\-‐-―⸺⸻﹘﹣－]+/g, '-').replace(/ё/g, 'е')
+        .replace(/[\s ﻿.,:;’'`!?]+/g, ' ').replace(/^ +| +$/g, '');
+    }
+    function kpFirst(c, keys) {
+      for (var i = 0; i < keys.length; i++) if (c[keys[i]] != null && c[keys[i]] !== '') return String(c[keys[i]]);
+      return null;
+    }
+    var KP_NAMES = [['orig_title', 'nameOriginal'], ['en_title', 'nameEn'], ['title', 'ru_title', 'nameRu']];
+    function kpAny(c, want, equal) {
+      var w = kpNorm(want);
+      for (var i = 0; i < KP_NAMES.length; i++) {
+        var v = kpFirst(c, KP_NAMES[i]);
+        if (v != null && (equal ? kpNorm(v) === w : kpNorm(v).indexOf(w) >= 0)) return true;
+      }
+      return false;
+    }
+    function kpAnyOf(c, wants, equal) {
+      for (var i = 0; i < wants.length; i++) if (wants[i] && kpAny(c, wants[i], equal)) return true;
+      return false;
+    }
+    function kpYear(c) {
+      var d = c.start_date && c.start_date !== '1969-12-31' ? c.start_date : c.year && c.year !== '1969-12-31' ? c.year : '';
+      var m = /(\d{4})/.exec(String(d));
+      return m ? +m[1] : 0;
+    }
+    function kpIdOf(c) {
+      var keys = ['kp_id', 'kinopoisk_id', 'kinopoiskId', 'filmId'];
+      for (var i = 0; i < keys.length; i++) if (+c[keys[i]] > 0) return +c[keys[i]];
+      return 0;
+    }
+    function kpDecide(all, imdb, originals, title, year) {
+      var cards = (all || []).filter(function (c) { return c && typeof c === 'object'; });
+      if (!cards.length) return 0;
+      var sure = false, byImdb = false;
+      if (imdb) {
+        var t = cards.filter(function (c) { return kpFirst(c, ['imdb_id', 'imdbId']) === imdb; });
+        if (t.length) { cards = t; sure = byImdb = true; }
+      }
+      [originals, title ? [title] : []].forEach(function (ws) {
+        if (!ws.length) return;
+        var t2 = cards.filter(function (c) { return kpAnyOf(c, ws, false); });
+        if (t2.length) { cards = t2; sure = true; }
+      });
+      if (cards.length > 1 && year) {
+        var t3 = cards.filter(function (c) { return kpYear(c) === year; });
+        if (!t3.length) t3 = cards.filter(function (c) { return kpYear(c) && Math.abs(kpYear(c) - year) <= 1; });
+        if (t3.length) cards = t3;
+      }
+      if (cards.length === 1 && sure && !byImdb) {
+        var c = cards[0];
+        if (year && kpYear(c)) sure = Math.abs(kpYear(c) - year) <= 1;
+        if (sure) sure = kpAnyOf(c, originals, true) || !!title && kpAny(c, title, true);
+      }
+      return cards.length === 1 && sure ? kpIdOf(cards[0]) : 0;
+    }
+    // @end kp-decide
+
+    // The card's Kinopoisk id for TorBox's Search sheet (LampaX KpId.resolve → ExtraScores.findKpId): the card's own, one the
+    // balancers' search found, else asked by IMDb id, then by title; done(id or 0). One question per card this session.
+    var KP_ASKED = {};
+    window.online_mod_kp_of = function (movie) {
+      return movie && movie.id ? KP_OF[(movie.name ? 'tv' : 'movie') + movie.id] || +movie.kinopoisk_id || +movie.kp_id || 0 : 0;
+    };
+    window.online_mod_kp_resolve = function (movie, done) {
+      var have = window.online_mod_kp_of(movie);
+      var key = movie && movie.id ? (movie.name ? 'tv' : 'movie') + movie.id : '';
+      if (have || !key || KP_ASKED[key]) return done(have);
+      KP_ASKED[key] = true;
+      var title = movie.title || movie.name || '';
+      var original = movie.original_title || movie.original_name || '';
+      var year = +String(movie.release_date || movie.first_air_date || '').slice(0, 4) || 0;
+      var imdb = movie.imdb_id || '';
+      var net = new Lampa.Reguest();
+      var finish = function (items) {
+        var id = kpDecide(items, imdb, original ? [original] : [], title, year);
+        if (id > 0) KP_OF[key] = id;
+        done(id);
+      };
+      var byTitle = function () {
+        if (!title) return done(0);
+        get('api/v2.1/films/search-by-keyword?keyword=' + encodeURIComponent(kpNorm(title)), function (json) {
+          finish(json && json.films || []);
+        }, function () { done(0); }, net);
+      };
+      if (!imdb) return byTitle();
+      get('api/v2.2/films?imdbId=' + encodeURIComponent(imdb), function (json) {
+        var items = json && json.items || [];
+        if (items.length) finish(items);else byTitle();
+      }, byTitle, net);
+    };
+
     function helperToken() {
       var t = ((Lampa.Storage.get('online_mod_alloha_token', '') || '') + '').replace(/^\s+|\s+$/g, '');
       return t ? '&token=' + encodeURIComponent(t) : '';

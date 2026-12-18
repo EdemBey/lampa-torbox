@@ -5149,14 +5149,24 @@ try {
       const searchBtn = $(
         `<div class="simple-button simple-button--filter selector torbox-search" role="button"><span>${Utils.escapeHtml(translate('torbox_search_button'))}</span></div>`
       );
-      searchBtn.on('hover:enter', () => openSearchSheet());
+      // LampaX SourcesScreen.openSearch: the card's Kinopoisk id is looked up once (KpId.resolve) before the sheet shows,
+      // so its «Кинопоиск» row is there; found or not, the sheet opens
+      searchBtn.on('hover:enter', () => {
+        const movie = object.movie || {};
+        if (kpOf(movie) || typeof window.online_mod_kp_resolve !== 'function') return openSearchSheet();
+        let shown = false;
+        const show = () => { if (!shown) { shown = true; openSearchSheet(); } };
+        setTimeout(show, 5000); // a slow Kinopoisk API never holds the sheet back for long
+        window.online_mod_kp_resolve(movie, show);
+      });
       filter.render().find('.filter--sort').after(searchBtn);
 
       // LampaX's order: Filter, Sort, Search, then the plugin's own (the parsers' search, cached only, all sources)
       const bar = filter.render();
       const sortBtn = bar.find('.filter--sort');
-      sortBtn.parent().append(bar.find('.filter--filter'), sortBtn, bar.find('.filter--search'), bar.find('.torbox-search'), bar.find('.torbox-cached-toggle'), bar.find('.torbox-balancer'));
-      bar.find('.filter--search').attr('data-label', Lampa.Lang.translate('search'));
+      // one «Поиск» as LampaX (SourcesScreen: Filter, Sort, Search): its sheet's «Свой запрос…» is what Lampa's own search box did
+      bar.find('.filter--search').remove();
+      sortBtn.parent().append(bar.find('.filter--filter'), sortBtn, bar.find('.torbox-search'), bar.find('.torbox-cached-toggle'), bar.find('.torbox-balancer'));
 
       empty(translate('torbox_loading_initial'));
       search();
