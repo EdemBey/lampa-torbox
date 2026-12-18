@@ -25497,11 +25497,18 @@
 
     function startPlugin() {
       if (Utils.isDebug3()) return;
-      // LampaX has no region content block: Lampa hides a title as «LGBT content» when geo.cub names RU/BY (or the setting is
-      // on) and the title is in window.lampa_settings.lgbt (a list Lampa loads later) or has such keywords; both checks need
-      // that list, so it stays empty
+      // LampaX has no region content block: Lampa hides a title as «LGBT content» when geo.cub names RU/BY or its setting
+      // «Блокировать ЛГБТ контент» is on, and both checks need window.lampa_settings.lgbt (a list Lampa loads later): it is
+      // handed out only while that setting is on, so the setting alone decides, off by default
       try {
-        if (window.lampa_settings) Object.defineProperty(window.lampa_settings, 'lgbt', { configurable: true, get: function () { return null; }, set: function () {} });
+        if (window.lampa_settings) {
+          var lgbtList = window.lampa_settings.lgbt;
+          Object.defineProperty(window.lampa_settings, 'lgbt', {
+            configurable: true,
+            get: function () { return Lampa.Storage.field('lgbt_content_block') === true ? lgbtList : null; },
+            set: function (v) { lgbtList = v; }
+          });
+        }
       } catch (e) {}
       logApp();
       initStorage();
