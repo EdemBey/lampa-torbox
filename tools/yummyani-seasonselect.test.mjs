@@ -96,6 +96,9 @@ assert.strictEqual(pc.yani_only_shikimori, 49);
 assert.strictEqual(pc.yani_part_index, 1);
 assert.deepStrictEqual(pc.yani_show_urls, ['s1', 'ova', 's2']);
 assert.strictEqual(pc.original_title, 'Eris');
+assert.deepStrictEqual(pc.yani_shikimori, ['49']); // the part's own, not the show's ['1']
+assert.deepStrictEqual(partCard({ anime_id: 2, title: 't', remote_ids: { shikimori_id: 49, myanimelist_id: 50 } }, base, 'ova').yani_shikimori, ['50']);
+assert.deepStrictEqual(partCard({ anime_id: 1, title: 't', remote_ids: { kp_id: 5 } }, base, 'ova').yani_shikimori, []);
 assert.strictEqual(pc.release_date, '2022');
 assert.strictEqual(pc.img, 'https://p/b.jpg');
 assert(!pc.name && !pc.original_name && !pc.number_of_seasons); // a film

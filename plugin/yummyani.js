@@ -849,7 +849,9 @@
       yani_only_shikimori: shiki || undefined,
       yani_part_index: parts.indexOf(url),
       yani_show_urls: parts,
-      yani_shikimori: base && base.yani_shikimori
+      // the part's own MAL id (Shikimori's is the same): the TorBox plugin asks a film's torrents by the Kitsu id made from it,
+      // as the TV app does for an OVA; not the show's
+      yani_shikimori: +ids.myanimelist_id || shiki ? [String(+ids.myanimelist_id || shiki)] : []
     };
   }
   // @end ova-part
