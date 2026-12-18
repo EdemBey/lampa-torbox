@@ -367,8 +367,10 @@
       body[0].lxm = true;
       new MutationObserver(bar).observe(body[0], { childList: true }); // the bar's own items only
     }
-    // The Shots item asks «Смотреть ленту» or tags; the tab goes straight to the feed (Netflix's Clips)
-    var shots = tab('lxm_shots', ICON_SHOTS, 'Shots', function () {
+    // The Shots item asks «Смотреть ленту» or tags; the tab goes straight to the feed (Netflix's Clips). CUB's Shots starts
+    // only in a ru/uk/be interface (its plugin's own check): in another language there is no tab rather than a dead one
+    var shotsLang = Lampa.Lang.selected && Lampa.Lang.selected(['ru', 'uk', 'be']);
+    var shots = !shotsLang ? null : tab('lxm_shots', ICON_SHOTS, 'Shots', function () {
       var it = $('.menu .menu__item[data-action="shots"]').first();
       if (!it.length) it = menuByTitle('Shots'); // Shots adds its item by Menu.addButton, without data-action
       if (!it.length) return Lampa.Noty.show(ru() ? 'Shots недоступны' : 'Shots unavailable');
@@ -383,8 +385,8 @@
       }, 100);
     });
     var main = body.find('[data-action="main"]');
-    if (main.length) shots.insertAfter(main);
-    else body.append(shots);
+    if (shots && main.length) shots.insertAfter(main);
+    else if (shots) body.append(shots);
     // Lampa's own bar, with its search and settings: the head need not repeat them
     if (body.find('[data-action="search"]').length && body.find('[data-action="settings"]').length) document.body.classList.add('lxm-bar');
     if (document.body.classList.contains('platform--android') && Lampa.Maker && Lampa.Router && Lampa.Timeline.filename) { // История is built of Lampa 3's parts
