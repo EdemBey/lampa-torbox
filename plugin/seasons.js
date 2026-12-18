@@ -400,14 +400,8 @@
             badge.remove();
         });
 
-        // Створення тимчасової мітки завантаження (по дефолту - для незавершених сезонів)
-        var badge = createBadge('...', false, true);
-        
-        // Додавання мітки до DOM
-        view.appendChild(badge);
-        
-        // ВИКЛИК 1: Перше вирівнювання одразу після додавання в DOM
-        adjustBadgePosition(cardEl, badge);
+        // SeasonBadges.java:51-82: no temporary «...» badge; the badge is made once the TMDB answer is known
+        var badge = null;
 
         // === СПОСТЕРЕЖЕННЯ ЗА МІТКОЮ ЯКОСТІ В ЦІЙ КАРТЦІ ===
         // Підключаємо спостерігач для відстеження змін міток якості
@@ -444,8 +438,8 @@
                     }
                     
                     // Оновлюємо мітку з правильним класом та вмістом
-                    badge.className = isComplete ? 'card--season-complete' : 'card--season-progress';
-                    badge.innerHTML = `<div>${content}</div>`;
+                    badge = createBadge(content, isComplete);
+                    view.appendChild(badge);
                     
                     // ВИКЛИК 2: Вирівнювання після оновлення вмісту мітки
                     adjustBadgePosition(cardEl, badge);
@@ -463,14 +457,13 @@
                     cardEl.setAttribute('data-season-processed', isComplete ? 'complete' : 'in-progress');
                 } else {
                     // Якщо не вдалося отримати інформацію про сезон - видаляємо мітку
-                    badge.remove();
                     cardEl.setAttribute('data-season-processed', 'error');
                 }
             })
             .catch(function(error) {
                 // Обробка помилок завантаження даних
                 console.log('SeasonBadgePlugin помилка:', error.message);
-                badge.remove();
+                if (badge) badge.remove();
                 cardEl.setAttribute('data-season-processed', 'error');
             });
     }

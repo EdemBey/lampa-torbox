@@ -290,7 +290,7 @@
       Lampa.Activity.push({ url: '', component: 'full', id: c.id, method: 'tv', card: c, source: c.source || 'tmdb' });
     }
     function open(here, cards, d, comp) {
-      if (here.length === 1 && cards[here[0].id]) return openCard(cards[here[0].id]);
+      // Schedule.java:119-129: OK on a day always opens the day sheet, even with one episode
       Lampa.Select.show({
         title: new Date(d * DAY).toLocaleDateString(Lampa.Storage.get('language', 'ru'), { day: 'numeric', month: 'long', timeZone: 'UTC' }),
         items: here.filter(function (x) { return cards[x.id]; }).map(function (x) {
@@ -316,7 +316,8 @@
       Lampa.Controller.add('content', {
         toggle: function () {
           Lampa.Controller.collectionSet(scroll.render());
-          Lampa.Controller.collectionFocus(last || box.find('.lxs__cell--today.selector')[0] || box.find('.selector').filter(function () { return !$(this).hasClass('lxs__cell--past'); })[0] || false, scroll.render());
+          Lampa.Controller.collectionFocus(last || box.find('.lxs__cell--today.selector')[0] || box.find('.selector').filter(function () { return !$(this).hasClass('lxs__cell--past'); })[0] || box.find('.lxs__cell--past.selector').last()[0] || false, // Schedule.java:110-116: today or the next day with episodes, else the last one past
+           scroll.render());
         },
         left: function () { if (Navigator.canmove('left')) Navigator.move('left'); else Lampa.Controller.toggle('menu'); },
         right: function () { Navigator.move('right'); },

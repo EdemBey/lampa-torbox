@@ -624,7 +624,7 @@
   function bbEnabled() {
     var v = true;
     try { v = String(Lampa.Storage.get('lampa_theme_billboard', 'true')) !== 'false' && !Lampa.Platform.screen('mobile'); } catch (e) {}
-    return isOn() && v && !!document.documentElement.closest && !(perCk() > PER_BB_MAX);
+    return isOn() && v && !!document.documentElement.closest;
   }
 
   // the card em asked for in Settings → «Карточек в ряду» (0: Auto; a phone has its own grid)
@@ -681,8 +681,7 @@
   }
   // cards to have in a row: the window width over the card width (13.8 card-em, measured), rounded up (the one peeking in at the edge is already counted)
   // Settings → «Карточек в ряду» (LampaX 7fd1b75: Auto or 5..10): the card em (a factor of the body font size) that puts n cards across
-  // the window, after the row's own indent of 1.5 fs; 0: Auto. Larger than PER_BB_MAX it no longer leaves room for the billboard.
-  var PER_BB_MAX = 0.72;
+  // the window, after the row's own indent of 1.5 fs; 0: Auto. Big cards keep the billboard (Billboard.java:116-126): only its chip and meta go.
   function perEm(W, fs, n) { return n >= 5 && n <= 10 && W > 0 && fs > 0 ? Math.round((W - 1.5 * fs) / (13.8 * n) / fs * 100) / 100 : 0; }
   function bbCount(W, em) { return em > 0 && W > 0 ? Math.min(20, Math.ceil(W / (13.8 * em))) : 0; }
   // @end theme-bbsize
@@ -734,6 +733,8 @@
       '@media (orientation:portrait){.lampa-bb{width:auto;max-width:none;right:1em}}' +
       '.lampa-bb__in{padding-bottom:.4em;-webkit-transition:opacity .22s ease,-webkit-transform .22s ease;transition:opacity .22s ease,transform .22s ease}' +
       '.lampa-bb--out .lampa-bb__in{opacity:0;-webkit-transform:translateY(10px);transform:translateY(10px)}' +
+      // Billboard.java:116-126: with big cards the billboard stays, only the chip and meta go (bare: rows top - head - 42 < 120), and the overview when even the title is tight
+      (rows - head - 42 < 120 ? '.lampa-bb__chip,.lampa-bb__meta{display:none}' + (rows + z.lift - head < 130 ? '.lampa-bb__text{display:none}' : '') : '') +
       '.lampa-bb__chip{display:inline-block;font-size:.72em;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#fff;background:rgba(255,255,255,.16);border-radius:.4em;padding:.35em .8em;margin-bottom:.9em}' +
       '.lampa-bb__title{font-size:2.2em;font-weight:800;line-height:1.08;color:#fff;text-shadow:0 2px 16px rgba(0,0,0,.55);margin-bottom:.28em;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}' +
       '.lampa-bb__meta{font-size:.95em;color:rgba(255,255,255,.62);margin-bottom:.35em;font-weight:500}' +
@@ -807,15 +808,6 @@
     return out.join('');
   }
 
-  // shown only when TMDB has no overview either
-  function bbFallback(d) {
-    var p = [];
-    if (d.number_of_seasons) p.push('S' + d.number_of_seasons + (d.number_of_episodes ? ' · ' + d.number_of_episodes + ' ep.' : ''));
-    else if (d.runtime) p.push(d.runtime + ' min');
-    if (d.status) p.push(d.status);
-    return p.join(' · ');
-  }
-
   // TMDB/Lampa texts can arrive HTML-escaped; they go in via textContent, so decode the common entities (&amp; last, no double decoding)
   function bbText(s) {
     return String(s == null ? '' : s).replace(/&nbsp;/g, '\u00a0').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&amp;/g, '&');
@@ -839,7 +831,7 @@
     bbQ('.lampa-bb__meta', bb.root).textContent = bbText(bbMeta(d));
     // innerHTML is safe here: bbRatings builds the markup only from constants and toFixed() numbers
     bbQ('.lampa-bb__rate', bb.root).innerHTML = bbRatings(d, tv);
-    bbQ('.lampa-bb__text', bb.root).textContent = bbText(d.overview || bbFallback(d));
+    bbQ('.lampa-bb__text', bb.root).textContent = bbText(d.overview || ''); // Billboard.java:310-311: no overview, no text (nothing is made up)
   }
 
   // fixBackdrops cached the details after the billboard drew the card

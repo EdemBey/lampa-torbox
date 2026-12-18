@@ -110,6 +110,54 @@
     });
   }
 
+  // @module card-rows
+  // FilmPage.java:536-552: Recommendations drop what was marked «Watched it»/«Not interested» or played to 90 % (native also drops
+  // CUB grades, which Lampa's page has no list of); Similar drops the card itself and what Recommendations already show.
+  function filterRows(data, seen) {
+    if (!data || !data.movie) return;
+    var rec = data.recomend && data.recomend.results;
+    var had = {};
+    if (rec) {
+      data.recomend.results = rec.filter(function (c) { return c.source === 'yani' || !seen(c); });
+      rec.forEach(function (c) { had[c.id] = true; });
+    }
+    var sim = data.simular && data.simular.results;
+    if (sim) data.simular.results = sim.filter(function (c) { return c.source === 'yani' || c.id !== data.movie.id && !had[c.id]; });
+  }
+
+  // FilmPage.java:283,334-338: a series with no episode out yet says so under the buttons.
+  function noEpisodes(card, countSeasons) {
+    return !!card && !!(card.name || card.original_name || card.number_of_seasons) && countSeasons(card) === 0;
+  }
+  // @end card-rows
+
+  function seenCard(c) {
+    var f = Lampa.Favorite && Lampa.Favorite.check ? Lampa.Favorite.check(c) : {};
+    if (f.viewed || f.thrown) return true;
+    var v = !c.name && c.original_title && Lampa.Timeline && Lampa.Timeline.view ? Lampa.Timeline.view(Lampa.Utils.hash(c.original_title)) : null;
+    return !!(v && v.percent >= 90);
+  }
+
+  ['tmdb', 'cub'].forEach(function (name) {
+    var src = Lampa.Api && Lampa.Api.sources && Lampa.Api.sources[name];
+    if (!src || !src.full) return;
+    var orig = src.full;
+    src.full = function (params, oncomplete, onerror) {
+      return orig.call(src, params, function (data) {
+        try { filterRows(data, seenCard); } catch (x) { console.log('card rows', x && x.message); }
+        oncomplete(data);
+      }, onerror);
+    };
+  });
+
+  Lampa.Listener.follow('full', function (e) {
+    if (e.type !== 'complite' || !e.body || !e.data || e.body.find('.lx-no-episodes').length) return;
+    var row = e.body.find('.full-start-new__buttons, .full-start__buttons').first();
+    if (!row.length || !noEpisodes(e.data.movie, Lampa.Utils.countSeasons)) return;
+    var ru = ['ru', 'uk'].indexOf(Lampa.Storage.get('language', 'ru')) >= 0;
+    row.after($('<div class="lx-no-episodes" style="padding:.6em .8em;opacity:.7">' + (ru ? 'Серий пока нет.' : 'No episodes out yet.') + '</div>'));
+  });
+
   var add = Lampa.Controller.add;
   Lampa.Controller.add = function (name, ctrl) {
     if (name == 'full_start' && ctrl && ctrl.link && ctrl.link.html) {

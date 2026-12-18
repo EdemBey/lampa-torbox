@@ -14,12 +14,29 @@
   var busy = false;
   var waiting = {};
 
+  // Shikimori.flag/isAnime (:22-35): Japanese animation = original_language ja and genre 16; null = the card does not say.
   function isAnime(d) {
-    if (!d) return false;
-    // A yani card without mal is still anime, so it gets the same name search as TMDB anime; the dice card is not a title.
-    if ((d.source === 'yani' && !d.yani_random) || (d.yani_shikimori && d.yani_shikimori.length)) return true;
+    if (!d || d.yani_random) return false;
     var ids = d.genre_ids || (d.genres || []).map(function (g) { return g.id; });
+    if (!(d.genre_ids || d.genres) || !d.original_language) return null;
     return d.original_language === 'ja' && ids.indexOf(16) !== -1;
+  }
+
+  // ExtraScores.want (:397-438): a card of unknown anime-ness costs one TMDB details read (yani cards: their TMDB match).
+  var kinds = {};
+  var info = new Lampa.Reguest();
+  function withAnime(d, cb) {
+    var f = isAnime(d);
+    if (f !== null) return cb(f);
+    var t = d.source === 'yani' ? d.tmdb : !d.source || d.source === 'tmdb' || d.source === 'cub' ? { id: d.id, method: d.name ? 'tv' : 'movie' } : null;
+    if (!t || !t.id) return cb(false);
+    var k = t.method + t.id;
+    if (k in kinds) return cb(kinds[k]);
+    info.silent(Lampa.TMDB.api(t.method + '/' + t.id + '?language=en&api_key=' + Lampa.TMDB.key()), function (r) {
+      cb(kinds[k] = isAnime(r) === true);
+    }, function () {
+      cb(false);
+    });
   }
 
   function next() {
@@ -52,6 +69,12 @@
     return d.yani_shikimori && d.yani_shikimori[0] || d.mal;
   }
 
+  // KpRatings.normalize: lower case, ё = е, the dash kinds one, punctuation to a space
+  function norm(t) {
+    return String(t || '').toLowerCase().replace(/[\-\u2010-\u2015\u2E3A\u2E3B\uFE58\uFE63\uFF0D]+/g, '-').replace(/ё/g, 'е')
+      .replace(/[\s\u00a0.,:;’'`!?]+/g, ' ').trim();
+  }
+
   // done(score, ok): ok=false means a network error, so the miss is not cached.
   function lookup(d, done, urgent) {
     var sid = sidOf(d);
@@ -68,9 +91,15 @@
       if (i >= names.length) return done(0, true);
       request(API + '?limit=10&kind=' + (d.name ? '!movie' : 'movie') + '&search=' + encodeURIComponent(names[i]), function (list) {
         if (!list) return done(0, false);
+        // Shikimori.pick (:51-73): the name (or Russian name) holds the searched one or is held by it, and the year is within one
+        var w = norm(names[i]);
+        var alike = function (h) {
+          h = norm(h);
+          return !!h && !!w && (h.indexOf(w) >= 0 || w.indexOf(h) >= 0);
+        };
         var hit = list.filter(function (a) {
           var y = parseInt((a.aired_on || '').slice(0, 4)) || 0;
-          return !year || !y || Math.abs(y - year) <= 1;
+          return (alike(a.name) || alike(a.russian)) && (!year || !y || Math.abs(y - year) <= 1);
         })[0];
         if (hit) done(parseFloat(hit.score) || 0, true);
         else tryName(i + 1);
@@ -149,8 +178,11 @@
   document.addEventListener('visible', function (e) {
     var card = e.target;
     if (!card || !card.classList || !card.classList.contains('card')) return;
-    if (mode() === 'tmdb' || !isAnime(card.card_data) || card.querySelector('.card__shiki')) return;
-    get(card.card_data, function (score) {
+    if (mode() === 'tmdb' || !card.card_data || card.querySelector('.card__shiki')) return;
+    withAnime(card.card_data, function (anime) {
+      if (anime) get(card.card_data, show);
+    });
+    function show(score) {
       var view = card.querySelector('.card__view');
       if (!score || !view || card.querySelector('.card__shiki')) return;
       var badge = document.createElement('div');
@@ -161,19 +193,22 @@
       badge.appendChild(document.createTextNode(score.toFixed(1)));
       card.classList.add(mode() === 'both' ? 'card--shiki-both' : 'card--shiki');
       view.appendChild(badge);
-    });
+    }
   }, true);
 
   Lampa.Listener.follow('full', function (e) {
-    if (e.type !== 'complite' || mode() === 'tmdb' || !isAnime(e.data && e.data.movie)) return;
+    if (e.type !== 'complite' || mode() === 'tmdb' || !e.data || !e.data.movie) return;
     var render = e.object.activity.render();
-    get(e.data.movie, function (score) {
+    withAnime(e.data.movie, function (anime) {
+      if (anime) get(e.data.movie, show, true);
+    });
+    function show(score) {
       if (!score || $('.rate--shiki', render).length) return;
       var el = $('<div class="full-start__rate rate--shiki"><div></div><div>SHIKI</div></div>');
       el.find('> div').eq(0).text(score.toFixed(1));
       $('.rate--kp', render).last().after(el);
       // TMDB goes only when Shikimori took its place, so a card never ends up with no score.
       if (mode() === 'shiki') $('.rate--tmdb', render).addClass('hide');
-    }, true);
+    }
   });
 })();

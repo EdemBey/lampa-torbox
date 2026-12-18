@@ -25,13 +25,15 @@ function load(fixtures) {
     }
   };
   const Lampa = {
+    Reguest: function () { return { silent: function (url, ok, fail) { called.push(url); Promise.resolve().then(function () { if (fixtures[url]) ok(fixtures[url]); else fail(); }); } }; },
+    TMDB: { api: function (p) { return 'tmdb/' + p; }, key: function () { return 'K'; } },
     Storage: {
       cache: function (name, limit, def) { return store[name] || def; },
       set: function (name, v) { store[name] = v; }
     }
   };
   const code = src.slice(from, to);
-  const api = new Function('Lampa', 'setTimeout', 'API', 'TTL', 'GAP', 'network', 'queue', 'busy', 'waiting', code + '\nreturn { isAnime: isAnime, get: get };')(
+  const api = new Function('Lampa', 'setTimeout', 'API', 'TTL', 'GAP', 'network', 'queue', 'busy', 'waiting', code + '\nreturn { isAnime: isAnime, get: get, withAnime: withAnime };')(
     Lampa, setTimeout, API, TTL, GAP, network, [], false, {}
   );
   return { api, store, called };
@@ -43,16 +45,39 @@ function load(fixtures) {
   assert.strictEqual(api.isAnime({ original_language: 'ja', genre_ids: [16] }), true);
   assert.strictEqual(api.isAnime({ original_language: 'ja', genre_ids: [18] }), false);
   assert.strictEqual(api.isAnime({ original_language: 'en', genres: [{ id: 16 }] }), false);
-  assert.strictEqual(api.isAnime({ yani_shikimori: [5] }), true);
-  assert.strictEqual(api.isAnime({ source: 'yani' }), true);
+  assert.strictEqual(api.isAnime({ yani_shikimori: [5] }), null); // unknown: native reads TMDB details (Shikimori.java:22-35)
+  assert.strictEqual(api.isAnime({ source: 'yani' }), null);
+  assert.strictEqual(api.isAnime({ original_language: 'ja' }), null);
   assert.strictEqual(api.isAnime({ source: 'yani', yani_random: true, id: 'random' }), false);
   assert.strictEqual(api.isAnime(undefined), false);
+}
+
+// a2) unknown card: one TMDB details read decides
+{
+  const fixtures = { 'tmdb/tv/7?language=en&api_key=K': { original_language: 'ko', genres: [{ id: 16 }] }, 'tmdb/tv/8?language=en&api_key=K': { original_language: 'ja', genres: [{ id: 16 }] } };
+  const { api } = load(fixtures);
+  const ask = (d) => new Promise((r) => api.withAnime(d, r));
+  assert.strictEqual(await ask({ source: 'yani', tmdb: { method: 'tv', id: 7 } }), false);
+  assert.strictEqual(await ask({ source: 'yani', tmdb: { method: 'tv', id: 8 } }), true);
+  assert.strictEqual(await ask({ source: 'yani' }), false); // no TMDB match
+  assert.strictEqual(await ask({ id: 8, name: 'x' }), true);
+}
+
+// a3) a same-year unrelated hit is not taken; the name must hold or be held (also the Russian one)
+{
+  const fixtures = {};
+  fixtures[API + '?limit=10&kind=!movie&search=Naruto'] = [{ name: 'Bleach', aired_on: '2002-10-03', score: '7' }, { name: 'x', russian: 'Naruto: Shippuden', aired_on: '2003-01-01', score: '8.5' }];
+  const { api } = load(fixtures);
+  const s = await new Promise((r) => api.get({ id: 21, name: 'Наруто', original_name: 'Naruto', first_air_date: '2002-10-03' }, r));
+  assert.strictEqual(s, 8.5); // the Russian name holds the searched one
+  const { api: api2 } = load({ [API + '?limit=10&kind=!movie&search=Naruto']: [{ name: 'Bleach', aired_on: '2002-10-03', score: '7' }] });
+  assert.strictEqual(await new Promise((r) => api2.get({ id: 22, original_name: 'Naruto', first_air_date: '2002-10-03' }, r)), 0);
 }
 
 // b) year filter
 {
   const fixtures = {};
-  fixtures[API + '?limit=10&kind=!movie&search=Naruto'] = [{ aired_on: '2007-02-15', score: '8.3' }, { aired_on: '2002-10-03', score: '8.0' }];
+  fixtures[API + '?limit=10&kind=!movie&search=Naruto'] = [{ name: 'Naruto', aired_on: '2007-02-15', score: '8.3' }, { name: 'Naruto', aired_on: '2002-10-03', score: '8.0' }];
   const { api } = load(fixtures);
   const card = { id: 1, name: 'Naruto', original_name: 'Naruto', first_air_date: '2002-10-03' };
   const score = await new Promise(function (resolve) { api.get(card, resolve); });
@@ -63,7 +88,7 @@ function load(fixtures) {
 {
   const fixtures = {};
   fixtures[API + '?limit=10&kind=!movie&search=X'] = [];
-  fixtures[API + '?limit=10&kind=!movie&search=Y'] = [{ aired_on: '2020-04-01', score: '7.5' }];
+  fixtures[API + '?limit=10&kind=!movie&search=Y'] = [{ name: 'Y', aired_on: '2020-04-01', score: '7.5' }];
   const { api, called } = load(fixtures);
   const card = { id: 2, original_name: 'X', name: 'Y', first_air_date: '2020-01-01' };
   const score = await new Promise(function (resolve) { api.get(card, resolve); });
@@ -96,7 +121,7 @@ function load(fixtures) {
 // e) cache + dedupe
 {
   const fixtures = {};
-  fixtures[API + '?limit=10&kind=!movie&search=Naruto'] = [{ aired_on: '2002-10-03', score: '8.0' }];
+  fixtures[API + '?limit=10&kind=!movie&search=Naruto'] = [{ name: 'Naruto', aired_on: '2002-10-03', score: '8.0' }];
   const { api, called } = load(fixtures);
   const card = { id: 5, name: 'Naruto', original_name: 'Naruto', first_air_date: '2002-10-03' };
   const p1 = new Promise(function (resolve) { api.get(card, resolve); });
@@ -123,7 +148,7 @@ function load(fixtures) {
 // g) id beats cached search
 {
   const fixtures = {};
-  fixtures[API + '?limit=10&kind=movie&search=N'] = [{ aired_on: '2020-01-01', score: '5.0' }];
+  fixtures[API + '?limit=10&kind=movie&search=N'] = [{ name: 'N', aired_on: '2020-01-01', score: '5.0' }];
   fixtures[API + '/11'] = { score: '8.8' };
   const { api, called } = load(fixtures);
   const card1 = { id: 7, original_name: 'N', first_air_date: '2020-01-01' };
@@ -142,8 +167,8 @@ function load(fixtures) {
 // h) movie vs tv
 {
   const fixtures = {};
-  fixtures[API + '?limit=10&kind=movie&search=M'] = [{ aired_on: '2010-01-01', score: '6.0' }];
-  fixtures[API + '?limit=10&kind=!movie&search=M'] = [{ aired_on: '2010-01-01', score: '7.0' }];
+  fixtures[API + '?limit=10&kind=movie&search=M'] = [{ name: 'M', aired_on: '2010-01-01', score: '6.0' }];
+  fixtures[API + '?limit=10&kind=!movie&search=M'] = [{ name: 'M', aired_on: '2010-01-01', score: '7.0' }];
   const { api } = load(fixtures);
   const m = await new Promise(function (resolve) { api.get({ id: 8, title: 'M', original_title: 'M', release_date: '2010-01-01' }, resolve); });
   const t = await new Promise(function (resolve) { api.get({ id: 8, name: 'M', original_name: 'M', first_air_date: '2010-01-01' }, resolve); });
@@ -164,13 +189,15 @@ function load(fixtures) {
     }
   };
   const Lampa = {
+    Reguest: function () { return { silent: function (url, ok, fail) { called.push(url); Promise.resolve().then(function () { if (fixtures[url]) ok(fixtures[url]); else fail(); }); } }; },
+    TMDB: { api: function (p) { return 'tmdb/' + p; }, key: function () { return 'K'; } },
     Storage: {
       cache: function (name, limit, def) { return store[name] || def; },
       set: function (name, v) { store[name] = v; }
     }
   };
   const code = src.slice(from, to);
-  const api = new Function('Lampa', 'setTimeout', 'API', 'TTL', 'GAP', 'network', 'queue', 'busy', 'waiting', code + '\nreturn { isAnime: isAnime, get: get };')(
+  const api = new Function('Lampa', 'setTimeout', 'API', 'TTL', 'GAP', 'network', 'queue', 'busy', 'waiting', code + '\nreturn { isAnime: isAnime, get: get, withAnime: withAnime };')(
     Lampa, setTimeout, API, TTL, GAP, network, [], false, {}
   );
   const a = { id: 1, name: 'A', first_air_date: '2020-01-01' };
@@ -205,7 +232,7 @@ function load(fixtures) {
 // j) id lookup does not join a queued name search
 {
   const fixtures = {};
-  fixtures[API + "?limit=10&kind=!movie&search=Q"] = [{ aired_on: '2020-01-01', score: '5.0' }];
+  fixtures[API + "?limit=10&kind=!movie&search=Q"] = [{ name: 'Q', aired_on: '2020-01-01', score: '5.0' }];
   fixtures[API + '/21'] = { score: '9.0' };
   const { api, called } = load(fixtures);
   const card1 = { id: 12, name: 'Q', original_name: 'Q', first_air_date: '2020-01-01' };
