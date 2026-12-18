@@ -40,7 +40,220 @@
 
   var cache = {};
 
+  // The static mirror of api.yani.tv (tools/yani-mirror.mjs, refreshed daily by .github/workflows/yani-mirror.yml): asked first,
+  // the live API answers whatever the mirror lacks, so a miss, a stale record or a dead mirror costs nothing but a request.
+  var MIRROR = 'https://edembey.github.io/yani-mirror/'; // EdemBey/yani-mirror's Pages (its yani-data branch), rebuilt daily
+  var MIRROR_TTL = 3600000; // ms a fetched mirror file stays in memory
+
+  // MIRROR-PURE-BEGIN (tools/yani-mirror.mjs runs this block too: the crawler and the plugin must shard alike)
+  var MIRROR_MAX_AGE = 14 * 86400; // seconds: a mirror whose manifest is older than this is not trusted at all
+  var MIRROR_RECORD_AGE = 40 * 86400; // a finished title's record (the crawler renews them every 25 days)
+  var MIRROR_ONGOING_AGE = 36 * 3600; // an airing title's episode count must be fresher than this (daily crawl + slack)
+  var MIRROR_SHARDS = 512;
+  var MIRROR_ID_SHARDS = 256;
+  var MIRROR_IDX_SHARDS = 100;
+
+  function fnv(s) {
+    var h = 0x811c9dc5;
+    for (var i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = (h + ((h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24))) >>> 0;
+    }
+    return h;
+  }
+
+  function pad(n, w) {
+    var s = String(n);
+    while (s.length < w) s = '0' + s;
+    return s;
+  }
+
+  // Title key for the search index: what the plugin's own `norm` keeps.
+  function normTitle(t) {
+    return String(t || '').toLowerCase().replace(/ё/g, 'е').replace(/[^a-zа-я0-9぀-ヿ一-鿿]+/g, '');
+  }
+
+  function hex4(s) {
+    var out = '';
+    for (var i = 0; i < s.length; i++) out += pad(s.charCodeAt(i).toString(16), 4);
+    return out;
+  }
+
+  // 'a/017.json' holds the full records of the urls whose hash falls there: {url: record}
+  function recordFile(url) {
+    return 'a/' + pad(fnv(url) % MIRROR_SHARDS, 3) + '.json';
+  }
+
+  function recsFile(id) {
+    return 'r/' + pad(id % MIRROR_ID_SHARDS, 3) + '.json';
+  }
+
+  // 'i/kp/42.json': {kinopoisk id: anime_url}
+  function indexFile(kind, id) {
+    return 'i/' + kind + '/' + pad(id % MIRROR_IDX_SHARDS, 2) + '.json';
+  }
+
+  // The first three characters of a normalised title pick the search shard: [[url, year, type, title, normalised title], ...]
+  function searchFile(norm) {
+    return norm.length < 3 ? '' : 's/' + hex4(norm.slice(0, 3)) + '.json';
+  }
+
+  function listFile(query) {
+    return 'l/' + query.replace(/[^a-z0-9_]+/gi, '-') + '.json';
+  }
+
+  // Which mirror file answers a request to api.yani.tv: {file, kind, key, ...} or null (live only).
+  function mirrorPlan(path) {
+    var m = /^(\/[a-z]+(?:\/[^?]+)?)(?:\?(.*))?$/.exec(path);
+    if (!m) return null;
+    var parts = m[1].split('/').slice(1);
+    var args = {};
+    var rest = [];
+    (m[2] ? m[2].split('&') : []).forEach(function (kv) {
+      var i = kv.indexOf('=');
+      var k = i < 0 ? kv : kv.slice(0, i);
+      var v = i < 0 ? '' : kv.slice(i + 1);
+      args[k] = v;
+      if (k !== 'limit' && k !== 'offset') rest.push(kv);
+    });
+    var id;
+    if (parts[0] === 'feed' && parts.length === 1) return { kind: 'feed', file: 'feed.json' };
+    if (parts[0] === 'search' && parts.length === 1 && args.q) {
+      var q = normTitle(decodeURIComponent(args.q.replace(/\+/g, ' ')));
+      return q.length < 3 ? null : { kind: 'search', file: searchFile(q), key: q, limit: +args.limit || 10 };
+    }
+    if (parts[0] !== 'anime') return null;
+    if (parts.length === 2 && args.need_videos === 'false' && !/^\d+$/.test(parts[1])) {
+      return { kind: 'record', file: recordFile(parts[1]), key: parts[1] };
+    }
+    if (parts.length === 3 && parts[2] === 'recommendations' && /^\d+$/.test(parts[1]) && args.from_ai) {
+      return { kind: 'recs', file: recsFile(+parts[1]), key: parts[1], ai: args.from_ai === 'true' };
+    }
+    if (parts.length !== 1) return null;
+    var ids = { kp_ids: 'kp', shikimori_ids: 'sh', mal_ids: 'mal' };
+    for (var name in ids) {
+      if (args[name] === undefined) continue;
+      if (rest.length !== 1 || !/^\d+$/.test(args[name]) || !+args[name]) return null; // an id list or a filter mix: live only
+      id = +args[name];
+      return { kind: 'index', file: indexFile(ids[name], id), key: String(id) };
+    }
+    if (args.sort === 'random' && rest.length === 1) return { kind: 'random', file: 'random.json', limit: +args.limit || 1 };
+    if (!rest.length || args.q !== undefined) return null;
+    return { kind: 'list', file: listFile(rest.join('&')), limit: +args.limit || 20, offset: +args.offset || 0 };
+  }
+
+  // A mirror record answers only while it is young enough: an airing title's episode count changes daily.
+  function mirrorFresh(rec, now) {
+    var age = now - (rec && rec._t || 0);
+    var live = rec && rec.anime_status && rec.anime_status.alias !== 'released';
+    return !!rec && age < (live ? MIRROR_ONGOING_AGE : MIRROR_RECORD_AGE);
+  }
+
+  // The query of «Аниме сезона»: the season yani's own home feed shows.
+  function seasonQuery(top) {
+    var year = 2000 + top.year;
+    return 'season=' + top.season + '&from_year=' + year + '&to_year=' + year + '&sort=views&sort_forward=false';
+  }
+  // MIRROR-PURE-END
+
+  var mfiles = {}; // file -> {t, data}; data === false: the mirror has no such file
+  var mpending = {};
+  var mmanifest;
+
+  function mirrorFetch(file, done) {
+    var e = mfiles[file];
+    if (e && Date.now() - e.t < MIRROR_TTL) return done(e.data);
+    if (mpending[file]) return mpending[file].push(done);
+    mpending[file] = [done];
+    var net = new Lampa.Reguest();
+    net.timeout(8000);
+    var settle = function (data) {
+      var waiting = mpending[file];
+      delete mpending[file];
+      if (Object.keys(mfiles).length > 60) mfiles = {};
+      mfiles[file] = { t: Date.now(), data: data || false };
+      waiting.forEach(function (cb) { cb(data || false); });
+    };
+    net.silent(MIRROR + file, settle, function () { settle(false); });
+  }
+
+  // manifest.json says when the mirror was built; kept in localStorage so a cold start doesn't wait for it.
+  function mirrorReady(done) {
+    if (mmanifest !== undefined) return done(mmanifest);
+    var stored;
+    try {
+      stored = JSON.parse(localStorage.getItem('yummyani_mirror') || 'null');
+    } catch (e) {}
+    var use = function (m) {
+      mmanifest = m && m.generatedAt && Date.now() / 1000 - m.generatedAt < MIRROR_MAX_AGE ? m : false;
+      done(mmanifest);
+    };
+    if (stored && Date.now() - stored.t < MIRROR_TTL) return use(stored.m);
+    mirrorFetch('manifest.json', function (m) {
+      try {
+        localStorage.setItem('yummyani_mirror', JSON.stringify({ t: Date.now(), m: m || null }));
+      } catch (e) {}
+      use(m);
+    });
+  }
+
+  function pick(list, limit) {
+    var out = [];
+    var pool = list.slice();
+    while (out.length < limit && pool.length) out.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+    return out;
+  }
+
+  // Answers the API call from the mirror: hit(response) or miss(). Never an error: the live API is the fallback.
+  function mirrorGet(path, hit, miss) {
+    var plan = mirrorPlan(path);
+    if (!plan || !MIRROR) return miss();
+    mirrorReady(function (manifest) {
+      if (!manifest) return miss();
+      mirrorFetch(plan.file, function (data) {
+        if (!data) return miss();
+        var now = Date.now() / 1000;
+        var out;
+        if (plan.kind === 'record') {
+          out = mirrorFresh(data[plan.key], now) ? data[plan.key] : null;
+        } else if (plan.kind === 'recs') {
+          var r = data[plan.key];
+          out = r && r[plan.ai ? 'ai' : 'users'];
+        } else if (plan.kind === 'feed') {
+          out = data.top_carousel && { top_carousel: data.top_carousel };
+        } else if (plan.kind === 'random') {
+          out = pick(data, plan.limit);
+        } else if (plan.kind === 'list') {
+          out = data.slice(plan.offset, plan.offset + plan.limit);
+          if (out.length < plan.limit) out = null; // the mirror keeps a list's head only: its tail is the live API's
+        } else if (plan.kind === 'search') {
+          out = data.filter(function (e) { return e[4].indexOf(plan.key) === 0; }).slice(0, plan.limit).map(function (e) {
+            return { anime_url: e[0], year: e[1], type: { alias: e[2] }, title: e[3] };
+          });
+        } else if (plan.kind === 'index') {
+          var url = data[plan.key];
+          if (!url) return miss();
+          return mirrorGet('/anime/' + url + '?need_videos=false', function (rec) { hit([rec]); }, miss);
+        }
+        // an empty list may only mean the mirror lacks it (recommendations excepted: some titles have none)
+        out && (!Array.isArray(out) || out.length || plan.kind === 'recs') ? hit(out) : miss();
+      });
+    });
+  }
+
   function get(path, ok, err, fresh) {
+    if (cache[path] && !fresh) return ok(cache[path]);
+    mirrorGet(path, function (response) {
+      if (Object.keys(cache).length > 100) cache = {};
+      if (!fresh) cache[path] = response;
+      ok(response);
+    }, function () {
+      liveGet(path, ok, err, fresh);
+    });
+  }
+
+  // the live API (yaniAsk: api.yani.tv, the helper, old.yummyani.me) when the mirror has no answer
+  function liveGet(path, ok, err, fresh) {
     if (cache[path] && !fresh) return ok(cache[path]);
     yaniAsk(path, function (json) {
       if (!json || !json.response) return err && err();
@@ -751,8 +964,7 @@
           if (s.feed) return get('/feed', function (feed) {
             var top = feed && feed.top_carousel;
             if (!top || !top.items || !top.items.length) return call();
-            var year = 2000 + top.year;
-            var q = 'season=' + top.season + '&from_year=' + year + '&to_year=' + year + '&sort=views&sort_forward=false';
+            var q = seasonQuery(top);
             enrich(top.items.map(toCard), function (cards) {
               call({ title: s.title, url: q, source: 'yani', results: shown(cards), total_pages: 2 });
             });
@@ -1163,6 +1375,7 @@
       }
     }, true);
   }
+  window.YummyAnime.mirrorGet = mirrorGet; // online_mod's animeSkip asks the mirror first too
 
   function start() {
     Lampa.Lang.add(TEXT);

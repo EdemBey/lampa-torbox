@@ -2015,16 +2015,21 @@
           });
         };
         var api = this.api;
-        // yummyani.js' ask goes through the helper where api.yani.tv is blocked
-        (typeof window !== 'undefined' && window.yani_ask || function (p, ok, bad) {
-          var net = new Lampa.Reguest();
-          net.timeout(5000);
-          net.silent(api + p, ok, bad);
-        })(path, function (json) {
-          settle(json && json.response);
-        }, function () {
-          settle();
-        });
+        // the live API: yummyani.js' ask goes through the helper where api.yani.tv is blocked
+        var live = function live() {
+          (typeof window !== 'undefined' && window.yani_ask || function (p, ok, bad) {
+            var net = new Lampa.Reguest();
+            net.timeout(5000);
+            net.silent(api + p, ok, bad);
+          })(path, function (json) {
+            settle(json && json.response);
+          }, function () {
+            settle();
+          });
+        };
+        // yummyani.js's static mirror of the API answers first when that plugin is loaded
+        var mirror = typeof window !== 'undefined' && window.YummyAnime && window.YummyAnime.mirrorGet;
+        mirror ? mirror(path, settle, live) : live();
       },
       isAnime: function isAnime(card, skip) {
         if (skip && (skip.shikimori || skip.mal)) return true;
