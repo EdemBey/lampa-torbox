@@ -14,6 +14,7 @@
   // @module shows-core
   var SHOWS = '10763%7C10764%7C10767'; // News | Reality | Talk ("|" is "any of" to discover)
   var PLAIN = 'lx_no_animation';
+  var ANIME_KW = '210024'; // TMDB's keyword «anime»: Cartoons leave it out (the owner's call, 2026-12-18)
   var LISTS = ['category_full', 'recomend']; // screens a Movies/Series row opens («Ещё», «Рекомендуем посмотреть»)
 
   // The request for a category screen: what LampaX's Categories.rows asks. kind: 'shows', 'tv', 'movie' (anything else: no
@@ -22,7 +23,7 @@
     var q = u.indexOf('?'), path = q < 0 ? u : u.slice(0, q), query = q < 0 ? '' : u.slice(q + 1);
     // Lampa prefixes a genre category's trending row with discover/ (url$4): discover's spelling of it
     var m = path.match(/^(?:discover\/)?trending\/(movie|tv)\/(?:day|week)$/);
-    if (m && (kind === 'shows' || kind === 'tv' || kind === 'movie')) {
+    if (m && (kind === 'shows' || kind === 'tv' || kind === 'movie' || kind === 'cartoons')) {
       path = 'discover/' + m[1];
       query = 'sort_by=popularity.desc' + (query ? '&' + query : '');
     }
@@ -37,6 +38,11 @@
     if (kind === 'tv' && tv) without.push(SHOWS);
     if (plain && (kind === 'tv' && tv || kind === 'movie' && movie)) without.push('16');
     if (kind === 'shows' && tv && !withG) params.push('with_genres=' + SHOWS);
+    if (kind === 'cartoons') {
+      if (!withG) params.push('with_genres=16');
+      params = params.filter(function (p) { return p.indexOf('without_keywords=') !== 0; });
+      params.push('without_keywords=' + ANIME_KW);
+    }
     if (without.length) {
       params = params.filter(function (p) { return p.indexOf('without_genres=') !== 0; });
       params.push('without_genres=' + without.join('%7C'));
@@ -53,6 +59,7 @@
     if (act.component === 'category_full' && act.genres === SHOWS) return 'shows';
     if (act.component !== 'category') return '';
     if (act.lx_shows) return 'shows';
+    if (act.lx_cartoons) return 'cartoons';
     if (act.genres || act.keywords) return '';
     return act.url === 'tv' ? 'tv' : act.url === 'movie' ? 'movie' : '';
   }
@@ -80,7 +87,7 @@
       // a list opened from Movies or Series is filtered as they are
       if (e.type === 'init' && e.object && LISTS.indexOf(e.object.component) >= 0 && !e.object.lx_kind) {
         var from = kindOf(screen || Lampa.Activity.active());
-        if (from === 'tv' || from === 'movie') e.object.lx_kind = from;
+        if (from === 'tv' || from === 'movie' || from === 'cartoons') e.object.lx_kind = from;
       }
       if (e.type === 'init' || e.type === 'start') screen = e.object;
       try { if (e.type === 'start') watch(e.object); } catch (err) {}
@@ -96,13 +103,16 @@
       if (el) $(el).remove();
       items.splice(at, 1);
     };
-    var ask = function (items, item) {
-      var d = item.data, type = d.name || d.original_name ? 'tv' : 'movie', key = type + d.id;
-      if (known[key]) return known[key].indexOf(16) >= 0 && drop(items, item);
+    // anime: the Anime section keeps drawn cards only, Movies/Series drop them
+    var ask = function (items, item, d, anime) {
+      d = d || item.data;
+      var type = d.name || d.original_name || d.first_air_date ? 'tv' : 'movie', key = type + d.id;
+      var judge = function () { if ((known[key].indexOf(16) >= 0) !== !!anime) drop(items, item); };
+      if (known[key]) return judge();
       new Lampa.Reguest().silent(Lampa.TMDB.api(type + '/' + d.id + '?api_key=' + Lampa.TMDB.key()), function (j) {
         known[key] = ((j && j.genres) || []).map(function (g) { return g.id; });
         Lampa.Storage.set('lx_genres', known);
-        if (known[key].indexOf(16) >= 0) drop(items, item);
+        judge();
       }, function () {});
     };
     // Every card a filtered screen shows (rows, «Ещё» grids, recommendations…): Lampa keeps its data on the element
@@ -136,14 +146,34 @@
     Lampa.Listener.follow('line', function (e) {
       if (e.type !== 'create' && e.type !== 'append' || !Array.isArray(e.items)) return;
       try {
-        var kind = kindOf(screen || Lampa.Activity.active());
-        if ((kind !== 'tv' && kind !== 'movie') || !plainOn()) return;
-        if (e.data && Array.isArray(e.data.results)) e.data.results = e.data.results.filter(function (d) { return !drawn(d); });
+        var act = screen || Lampa.Activity.active();
+        // the Anime section: rows shared by every section (episode releases of the followed series, «Продолжить») keep
+        // its drawn titles only
+        var anime = !!act && act.component === 'category' && act.url === 'anime' && !act.genres;
+        var kind = kindOf(act);
+        if (kind === 'cartoons') {
+          // anime the keyword filter missed: Japanese animation
+          e.items.slice().forEach(function (item) {
+            var c = item && item.data, t = c && (c.card || c.show || c);
+            if (t && t.original_language === 'ja') drop(e.items, item);
+          });
+          return;
+        }
+        if (!anime && ((kind !== 'tv' && kind !== 'movie') || !plainOn())) return;
+        if (!anime && e.data && Array.isArray(e.data.results)) e.data.results = e.data.results.filter(function (d) { return !drawn(d); });
         e.items.slice().forEach(function (item) {
           var d = item && item.data;
           if (!d) return;
-          if (drawn(d)) drop(e.items, item);
-          else if (!d.genre_ids && !d.genres && d.id && (!d.source || d.source === 'tmdb')) ask(e.items, item);
+          // an episode card (Недавние/Ближайшие выходы эпизодов) is asked by its show
+          var t = d.card || d.show || d;
+          var known16 = drawn(d), hasGenres = !!(t.genre_ids || t.genres);
+          // CUB's own anime rows are anime already: only the shared rows (an episode card, «Продолжить») are judged
+          if (anime && !(d.card || d.show || d.episode_number || e.data && e.data.title === Lampa.Lang.translate('title_continue'))) return;
+          if (anime) {
+            if (hasGenres && !known16) drop(e.items, item);
+            else if (!hasGenres && !known16 && t.id && (!t.source || t.source === 'tmdb' || t.source === 'cub')) ask(e.items, item, t, true);
+          } else if (known16) drop(e.items, item);
+          else if (!hasGenres && t.id && (!t.source || t.source === 'tmdb' || t.source === 'cub')) ask(e.items, item, t);
         });
       } catch (err) {}
     });
@@ -172,6 +202,26 @@
       Lampa.ContentRows.call = function (screen, params, calls) {
         var r = rowsCall.apply(this, arguments);
         if (screen !== 'category' || !params || ['movie', 'tv', 'anime', 'multmovie', 'multtv'].indexOf(params.url) < 0 || !Array.isArray(calls)) return r;
+        // Cartoons: animated series too (the owner's call, 2026-12-18; LampaX's Cartoons are films only), anime left out
+        if (params.lx_cartoons) {
+          var lang = Lampa.Storage.get('tmdb_lang', Lampa.Storage.get('language', 'ru'));
+          var year = new Date().getFullYear();
+          [
+            ['Мультсериалы: популярное', 'sort_by=popularity.desc'],
+            ['Мультсериалы: новое', 'sort_by=popularity.desc&first_air_date.gte=' + (year - 1) + '-01-01'],
+            ['Мультсериалы: высокий рейтинг', 'sort_by=vote_average.desc&vote_count.gte=300']
+          ].forEach(function (row, i) {
+            calls.splice(Math.min(calls.length, 1 + i * 2), 0, function (call) {
+              new Lampa.Reguest().silent(Lampa.TMDB.api('discover/tv?' + row[1] + '&with_genres=16&without_keywords=' + ANIME_KW +
+                '&without_original_language=ja&api_key=' + Lampa.TMDB.key() + '&language=' + lang), function (json) {
+                json = json || {};
+                json.title = row[0];
+                json.results = (json.results || []).filter(function (d) { return d.original_language !== 'ja'; });
+                call(json);
+              }, function () { call(); });
+            });
+          });
+        }
         calls.forEach(function (fn, i) {
           if (typeof fn !== 'function') return;
           calls[i] = function (call) {
@@ -186,6 +236,23 @@
           };
         });
         return r;
+      };
+    }
+
+    // the menu's «Мультфильмы» (category movie, genres 16): TMDB's section, as LampaX's Categories.cartoons, with series
+    if (Lampa.Router && Lampa.Router.call && !Lampa.Router.lx_cartoons) {
+      Lampa.Router.lx_cartoons = true;
+      var route = Lampa.Router.call;
+      Lampa.Router.call = function (name, params) {
+        if (name === 'category' && params && params.url === 'movie' && +params.genres === 16 && !params.lx_cartoons) {
+          var p = {};
+          for (var k in params) p[k] = params[k];
+          p.source = 'tmdb';
+          p.lx_cartoons = true;
+          p.title = Lampa.Lang.translate('menu_multmovie');
+          return route.call(this, name, p);
+        }
+        return route.apply(this, arguments);
       };
     }
 

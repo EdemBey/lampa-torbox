@@ -177,6 +177,9 @@
       time: time,
       title: (card.name || card.original_name) + ' · S' + s + ' E' + e,
       text: kind === 'voice' ? L('Вышла в вашей озвучке', 'Out in your voice') + (voice ? ' · ' + voice : '') : L('Новая серия', 'New episode'),
+      // a series always: Lampa opens a notice's card as a film unless the card carries its seasons, and a bookmarked or
+      // history card doesn't (a series' id then opened an unrelated film)
+      method: 'tv',
       card: card
     });
   }
@@ -354,6 +357,19 @@
   ].join('');
 
   function start() {
+    // A series' card opened as a film (method movie with a card that is a series: no title, a name or first air date) —
+    // notices already in the bell were kept without method 'tv' and opened an unrelated film of the same id
+    if (Lampa.Activity && Lampa.Activity.push && !Lampa.Activity.lx_tv_fix) {
+      Lampa.Activity.lx_tv_fix = true;
+      var push = Lampa.Activity.push;
+      Lampa.Activity.push = function (o) {
+        try {
+          var c = o && o.card;
+          if (o && o.component === 'full' && o.method === 'movie' && c && !c.title && !c.original_title && (c.name || c.original_name || c.first_air_date)) o.method = 'tv';
+        } catch (e) {}
+        return push.apply(this, arguments);
+      };
+    }
     $('head').append('<style>' + CSS + '</style>');
     Lampa.Component.add('timetable', Calendar); // the menu's «Расписание» opens it
     setTimeout(function () { run(false); }, 5000); // once a day, at a start
