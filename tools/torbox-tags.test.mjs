@@ -7,7 +7,7 @@ const parse = new Function(slice(read('torbox-lampa-plugin.js'), 'release-tags')
 let r = parse('Дюна: Часть вторая / Dune: Part Two (2024) WEB-DL 2160p HDR10+ | Dub + Original (Eng) + Sub (Rus, Eng) | DD+ 5.1');
 assert.deepStrictEqual(r.audio, ['EN', 'RU']);
 assert.deepStrictEqual(r.subs, ['RU', 'EN']);
-assert.deepStrictEqual(r.voice, ['Дубляж', 'Original']);
+assert.deepStrictEqual(r.voice, ['Dubbed', 'Original']);
 assert.strictEqual(r.res, '4K');
 assert.deepStrictEqual(r.hdr, ['HDR10+']);
 assert.strictEqual(r.source, 'WEB-DL');

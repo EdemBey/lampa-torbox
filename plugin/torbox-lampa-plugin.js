@@ -165,8 +165,9 @@ try {
 
   // User-entered connection values (stored below) always take precedence.
   const DEFAULT_PROXY_URL = 'https://my-torbox-proxy.slonce70.workers.dev';
-  // Lampa shows a param's default for a stored '', so the default proxy is written once instead.
-  if (Store.get('torbox_proxy_url') === null) Store.set('torbox_proxy_url', DEFAULT_PROXY_URL);
+  // Only keyless public-parser requests may use it; the TorBox key never goes to a third party by default
+  // (native talks to api.torbox.app directly, TorBoxDirect.java:153-157). Older builds seeded it into the setting: clear that.
+  if (Store.get('torbox_proxy_url') === DEFAULT_PROXY_URL) Store.set('torbox_proxy_url', '');
 
   // Without a scheme the helper URL would be relative and the API key would go to the Lampa host.
   const normalizeHelperServer = (v) => {
@@ -349,8 +350,7 @@ try {
       Store.set('torbox_debug', v ? '1' : '0');
     },
     get proxyUrl() {
-      // Stored '' means the user turned the proxy off; only a never-set key gets the default.
-      return Store.get('torbox_proxy_url', DEFAULT_PROXY_URL);
+      return Store.get('torbox_proxy_url', '') || '';
     },
     set proxyUrl(v) {
       const normalized = String(v || '')
@@ -635,7 +635,7 @@ try {
     tokens(rest).forEach((l) => add(audio, l));
 
     const voices = [
-      [/(?:^|[^a-z])dub(?:bed)?(?![a-z])|дубл/i, 'Дубляж'],
+      [/(?:^|[^a-z])dub(?:bed)?(?![a-z])|дубл/i, 'Dubbed'], // ReleaseTags.java:109: the tag is 'Dubbed', shown translated (voiceLabel)
       [/(?:^|[^a-z])mvo(?![a-z])|многоголос/i, 'MVO'],
       [/(?:^|[^a-z])dvo(?![a-z])|двухголос/i, 'DVO'],
       [/(?:^|[^a-z])avo(?![a-z])|авторск/i, 'AVO'],
@@ -881,6 +881,14 @@ try {
     return langs;
   };
   const getPreferredAudioLangs = () => setPreferredAudioLangs(Store.get('torbox_pref_audio_langs', ''));
+  // Sources.audio (Sources.java:274-280): DDD's audio_lang for the picked languages, Russian first then Ukrainian; '' = the player's own
+  // @module audiolang
+  const audioLangParam = (langs) => {
+    const picked = (langs || []).map((l) => String(l).toUpperCase());
+    return [picked.includes('RU') ? 'ru' : '', picked.includes('UK') || picked.includes('UA') ? 'uk' : ''].filter(Boolean).join(',');
+  };
+  // @end audiolang
+  const voiceLabel = (v) => (v === 'Dubbed' ? translate('torbox_voice_dubbed') : v);
 
   const setPreferredVideoCodecs = (value) => {
     const codecs = Utils.sanitizeTokenList(value, { uppercase: true });
@@ -1007,6 +1015,89 @@ try {
     },
   };
   // @end picks
+
+  // @module mergefilters
+  // The stored filters over the defaults, a missing key is "all" (SourceFilter.java:130-140); bad JSON throws
+  const mergeFilters = (defaults, json) => {
+    const o = JSON.parse(json);
+    if (!o || typeof o !== 'object' || Array.isArray(o)) throw new Error('bad filters');
+    return Object.fromEntries(Object.keys(defaults).map((k) => [k, typeof o[k] === 'string' ? o[k] : 'all']));
+  };
+  // @end mergefilters
+
+  // @module packfiles
+  // TorBoxRows' file rules (TorBoxRows.java:437-511) as pure functions over a torrent's video files {id, name, short_name, size}.
+  const PackFiles = (() => {
+    const leafOf = (f) => String((f && f.short_name) || (f && f.name) || '').split('/').pop();
+    const baseOf = (f) => String((f && f.name) || '').split('/').pop();
+    // no sample clips (TorBoxRows.java:431,448-452)
+    const videos = (files) => (files || []).filter((f) => f && !/\bsample\b/i.test(f.name || ''));
+    // {season, episode} the file name says (TorBoxRows.java:432-446), null when none
+    const episodeOf = (name) => {
+      const res = [/S(\d{1,2})[ ._-]?E(\d{1,3})(?!\d)/i, /(?:^|[^\d])(\d{1,2})x(\d{2,3})(?!\d)/i, /S(\d{1,2})[ ._-]?EP(\d{1,3})(?!\d|\s*-\s*\d)/i, /\bS(\d{1,2}) - (\d{1,3})(?![\w-])/i];
+      for (const re of res) {
+        const m = re.exec(String(name || ''));
+        if (m) return { season: parseInt(m[1], 10), episode: parseInt(m[2], 10) };
+      }
+      return null;
+    };
+    // File of a season pack whose name carries this episode (S01E02, 1x02, "_-_02_", "Серия 2"), TorBoxRows.java:466-478
+    const matchEpisode = (files, season, episode) => {
+      if (!season || !episode) return null;
+      const sep = '[\\s._\\-\\[\\](){}]';
+      const patterns = [
+        new RegExp(`s0?${season}[\\s._-]*e0?${episode}(?!\\d)`, 'i'),
+        new RegExp(`\\b0?${season}x0?${episode}\\b`, 'i'),
+        new RegExp(`(?:серия|эпизод)[\\s._-]*0?${episode}(?!\\d)`, 'i'),
+        new RegExp(`\\b0?${episode}\\s*(?:серия|эпизод)`, 'i'),
+        // the lookahead keeps "2.0" and "1080"/"x265" from matching
+        new RegExp(`(?:^|${sep})0?${episode}(?![\\d.,])(?:${sep}|$)`, 'i'),
+      ];
+      return files.find((f) => patterns.some((re) => re.test(baseOf(f)))) || null;
+    };
+    return {
+      leafOf,
+      episodeOf,
+      // Film.heading: what a source list or the player calls what is played: "Foundation · S3 E5", a film's name alone
+      heading: (name, season, episode) => (season > 0 ? `${name} · S${season} E${episode}` : String(name || '')),
+      matchEpisode,
+      // A film's file: by name, else Torrentio's index if a video, else the biggest video; null: none (TorBoxRows.java:454-461)
+      film(files, fileIdx, name) {
+        const vids = videos(files);
+        if (name) {
+          const hit = vids.find((f) => f.short_name === name || baseOf(f) === name);
+          if (hit) return hit;
+        }
+        const byIdx = fileIdx == null ? null : vids.find((f) => Number(f.id) === Number(fileIdx));
+        if (byIdx) return byIdx;
+        return vids.reduce((b, f) => (!b || (Number(f.size) || 0) > (Number(b.size) || 0) ? f : b), null);
+      },
+      // An episode's file: the one the season/episode name, else Torrentio's file name; a pack of several videos with neither:
+      // null, never the first file; a single video plays (TorBoxRows.java:482-490)
+      episode(files, season, episode, name) {
+        const vids = videos(files);
+        const m = matchEpisode(vids, season, episode);
+        if (m) return m;
+        if (name) {
+          const hit = vids.find((f) => leafOf(f).toLowerCase() === String(name).toLowerCase());
+          if (hit) return hit;
+        }
+        return vids.length === 1 ? vids[0] : null;
+      },
+      // The pack's playlist: only files whose names carry an episode, one per episode (the bigger), by season/episode;
+      // [] when the current file has none or is not in it (TorBoxRows.java:492-511)
+      playlist(files, current) {
+        if (!current || !episodeOf(leafOf(current))) return [];
+        const all = videos(files)
+          .map((f) => ({ ...episodeOf(leafOf(f)), file: f }))
+          .filter((e) => e.season !== undefined)
+          .sort((a, b) => a.season - b.season || a.episode - b.episode || (Number(b.file.size) || 0) - (Number(a.file.size) || 0));
+        const one = all.filter((e, i) => !i || e.season !== all[i - 1].season || e.episode !== all[i - 1].episode);
+        return one.some((e) => String(e.file.id) === String(current.id)) ? one : [];
+      },
+    };
+  })();
+  // @end packfiles
 
   // What the parsers are asked by on each card ('' or none: Auto), chosen in the Search sheet; kept until the page closes
   const ASKED = new Map();
@@ -1358,12 +1449,37 @@ try {
       }
     }
 
-    function normalizeParserResults(rawResults = []) {
+    // @module parserrows
+    // lower case, accents dropped, anything but letters and digits one space (TorBoxRows.words, TorBoxRows.java:343-347)
+    const parserWords = (s) =>
+      String(s == null ? '' : s)
+        .normalize('NFD')
+        .replace(/\p{M}/gu, '')
+        .toLowerCase()
+        .replace(/['’]/g, '')
+        .replace(/&/g, ' and ')
+        .replace(/[^\p{L}\p{N}]+/gu, ' ')
+        .trim();
+    // A parser row of this title and season (TorBoxRows.ofThis, TorBoxRows.java:339-353): its info.seasons, when it says them, hold
+    // the season asked for (0: a film), and its title or original name holds one of the title's names as words (none: every row)
+    const parserRowOfThis = (item, names, season) => {
+      const info = item && item.info;
+      const seasons = info && Array.isArray(info.seasons) ? info.seasons : [];
+      if (season > 0 && seasons.length && !seasons.some((x) => Number(x) === season)) return false;
+      const wanted = (names || []).map(parserWords).filter(Boolean);
+      if (!wanted.length) return true;
+      const title = ` ${parserWords(`${(item && item.Title) || ''} ${(info && info.originalname) || ''}`)} `;
+      return wanted.some((n) => title.includes(` ${n} `));
+    };
+    // @end parserrows
+
+    function normalizeParserResults(rawResults = [], names = [], season = 0) {
       const items = Array.isArray(rawResults) ? rawResults : [];
       const entriesByHash = new Map();
       let invalidCount = 0;
 
       items.forEach((item) => {
+        if (!parserRowOfThis(item, names, season)) return;
         const hash = Utils.btihFromMagnetOrFields(item);
         if (!hash) {
           invalidCount += 1;
@@ -1524,11 +1640,26 @@ try {
 
       LOG('Torrentio request', url.replace(/torbox=[^/]+/, 'torbox=***'));
 
-      const res = await fetch(url, { signal, cache: 'no-store' });
-      if (!res.ok) {
-        throw { type: 'network', status: res.status, message: `Torrentio HTTP ${res.status}` };
+      // TorBoxDirect.java:279-283: 10 s, then it fails (the parsers' rows stay)
+      const ctl = new AbortController();
+      const stop = () => ctl.abort();
+      const timer = setTimeout(stop, 10000);
+      if (signal) signal.addEventListener('abort', stop, { once: true });
+      let json;
+      let res;
+      try {
+        res = await fetch(url, { signal: ctl.signal, cache: 'no-store' });
+        if (!res.ok) {
+          throw { type: 'network', status: res.status, message: `Torrentio HTTP ${res.status}` };
+        }
+        json = await res.json();
+      } catch (e) {
+        if (ctl.signal.aborted && !(signal && signal.aborted)) throw { type: 'network', message: 'Torrentio timed out' };
+        throw e;
+      } finally {
+        clearTimeout(timer);
+        if (signal) signal.removeEventListener('abort', stop);
       }
-      const json = await res.json();
       const streams = Array.isArray(json?.streams) ? json.streams : [];
       // A bad or expired TorBox key comes back as a single "TB error" stream
       // without infoHash. Surface its text instead of silently showing nothing.
@@ -1568,12 +1699,13 @@ try {
           _bytes: StreamsRows.bytesOf(title),
           Seeders: parseTorrentioSeeders(title),
           Peers: 0,
-          Tracker: 'torrentio',
+          Tracker: StreamsRows.trackerOf(title), // TorBoxRows.java:177, not a fixed 'torrentio'
           PublishDate: '',
           _directUrl: typeof s.url === 'string' ? s.url : '',
           _fileIdx: Number.isInteger(s.fileIdx) ? s.fileIdx : null,
           _filename: (s.behaviorHints && s.behaviorHints.filename) || '',
-          _origin: 'torrentio'
+          _origin: 'torrentio',
+          _tagText: StreamsRows.tagText(s, title, s.behaviorHints && s.behaviorHints.filename)
         };
 
         const existing = out.get(hash);
@@ -1600,6 +1732,16 @@ try {
         const m = String(title || '').match(/💾\s*(([\d.]+)\s*([KMGT])B)/);
         const n = m ? parseFloat(m[2]) : NaN;
         return isNaN(n) ? 0 : n * Math.pow(1000, 'KMGT'.indexOf(m[3]) + 1);
+      },
+      // TorBoxRows.TRACKER (TorBoxRows.java:128,177): the tracker after ⚙️ on the stats line (the one with 👤); '' when none
+      trackerOf(title) {
+        const stats = String(title || '').split('\n').find((l) => l.includes('\u{1F464}')) || '';
+        const m = stats.match(/\u2699\uFE0F?\s*(.+)/);
+        return m ? m[1].trim() : '';
+      },
+      // TorBoxRows.java:155: tags and disc detection read the stream's name, the title and the file name together
+      tagText(s, title, filename) {
+        return [s && s.name, title, filename].filter(Boolean).join(' ');
       },
       // LampaX TorBoxRows.cometConfig (b3a8735): Comet takes its settings as a base64 JSON config in its path: the user's
       // TorBox key, or none ('': plain torrents with infoHash, played as a magnet); 50 releases a resolution (a film is ~1500)
@@ -1635,6 +1777,9 @@ try {
           }
           st.title = d[0].replace(/^📄\s*/, '') + '\n👤 0 💾 ' + size + ' ⚙️ ' + tracker + '\n' + flags + rest;
           if (String(st.name == null ? '' : st.name).includes('⬇')) delete st.url;
+          // TorBoxRows.java:221-225: without a key Comet's behaviorHints.filename is the release's title, not a file: dropped
+          const hints = st.behaviorHints;
+          if (hints && typeof hints === 'object' && !/\.(mkv|mp4|m4v|avi|mov|webm|ts|m2ts|wmv)$/i.test(String(hints.filename || ''))) delete hints.filename;
         });
         return streams;
       },
@@ -1709,11 +1854,13 @@ try {
         return searchParsers(movie, signal, false, 'kp' + kp).then((r) => (r && r.entriesByHash && r.entriesByHash.size ? r : byAuto()), byAuto);
       };
       const kept = opts.kept && opts.kept.tio;
+      let tioError = null; // TorBoxDirect.java:268: with nothing else listed, Torrentio's own error is the list's
       const [tio, comet, parsers] = await Promise.all([
         kept
           ? Promise.resolve(kept)
           : searchTorrentio(movie, signal).catch((e) => {
               LOG('Torrentio failed', e?.message || e);
+              if (!(signal && signal.aborted)) tioError = e;
               if (e && e.type === 'api' && e.message) Lampa.Noty.show(e.message);
               return new Map();
             }),
@@ -1752,7 +1899,7 @@ try {
       merged = StreamsRows.dedupe(merged); // TorBoxRows.dedupe(merge(found, tio))
       if (!merged.size) {
         throw (
-          parsers.error || { type: 'api', message: translate('torbox_error_public_parsers_empty') }
+          tioError || parsers.error || { type: 'api', message: translate('torbox_error_public_parsers_empty') }
         );
       }
 
@@ -1864,7 +2011,9 @@ try {
             signal
           );
           const list = Array.isArray(json?.Results) ? json.Results : [];
-          const normalized = normalizeParserResults(list);
+          // the card's own names, unless the user asked by their own text (TorBoxDirect.java:210-212)
+          const names = forced ? [] : [movie.title, movie.name, movie.original_title, movie.original_name];
+          const normalized = normalizeParserResults(list, names, Number(movie.season_number || movie.season || 0) || 0);
           const attempt = {
             name: p.name,
             domain: p.url,
@@ -2223,7 +2372,7 @@ try {
 
     const loadFilters = () => {
       try {
-        return JSON.parse(Store.get('torbox_filters_v2', JSON.stringify(defaultFilters)));
+        return mergeFilters(defaultFilters, Store.get('torbox_filters_v2', JSON.stringify(defaultFilters)));
       } catch {
         Store.set('torbox_filters_v2', JSON.stringify(defaultFilters));
         return { ...defaultFilters };
@@ -2811,7 +2960,7 @@ try {
         (tags.source ? tag(tags.source, tags.source === 'CAM' ? 'bad' : 'source') : '');
       const audio =
         tags.audio.map((l) => lang(l, 'lang')).join('') +
-        tags.voice.map((v) => tag(v, 'voice')).join('') +
+        tags.voice.map((v) => tag(voiceLabel(v), 'voice')).join('') +
         tags.sound.map((x) => tag(x, 'sound')).join('');
       const subs = tags.subs.map((l) => lang(l, 'sub')).join('');
       const studios = tags.studios.length
@@ -2831,7 +2980,7 @@ try {
         .filter(Boolean);
       const primaryTracker = trackers[0] || translate('torbox_not_available');
 
-      const tags = parseReleaseTags(raw?.Title, raw);
+      const tags = parseReleaseTags(raw?._tagText || raw?.Title, raw);
       const tech = {
         video_codec: v?.codec_name || tags.codec || null,
         audio_langs: tags.audio.filter((l) => l !== 'MULTI'),
@@ -2849,7 +2998,7 @@ try {
         magnet: raw?.MagnetUri || '',
         hash: hashHex,
         last_known_seeders: Number(raw?.Seeders) || 0,
-        last_known_peers: Number(raw?.Peers || raw?.Leechers) || 0,
+        last_known_peers: Math.max(Number(raw?.Peers) || 0, Number(raw?.Leechers) || 0), // TorBoxRows.java:310
         trackers,
         icon: raw?._directUrl ? '⚡' : isCached ? '⚡' : '☁️',
         cached: isCached || !!raw?._directUrl,
@@ -2860,7 +3009,7 @@ try {
         publish_date: raw?.PublishDate || '',
         publish_timestamp: publishDate && isFinite(publishDate) ? publishDate.getTime() : 0,
         age: Utils.formatAge(raw?.PublishDate),
-        quality: Utils.getQualityLabel(raw?.Title || '', raw),
+        quality: Utils.getQualityLabel(raw?._tagText || raw?.Title || '', raw),
         video_type: String(raw?.info?.videotype || '').toLowerCase() || 'unknown',
         voices: Array.isArray(raw?.info?.voices) ? raw.info.voices : [],
         video_codec: tech.video_codec,
@@ -2869,7 +3018,7 @@ try {
         info_formated:
           `[${Utils.getQualityLabel(raw?.Title || '', raw)}] ${Utils.formatBytes(raw?.Size)} ` +
           `| 🟢<span style="color:var(--color-good);">${Number(raw?.Seeders) || 0}</span>` +
-          ` / 🔴<span style="color:var(--color-bad);">${Number(raw?.Peers || raw?.Leechers) || 0}</span>`,
+          ` / 🔴<span style="color:var(--color-bad);">${Math.max(Number(raw?.Peers) || 0, Number(raw?.Leechers) || 0)}</span>`,
         meta_formated:
           (/(сезон|season|complete|серии из|\bS\d{1,2}\b(?!E\d))/i.test(raw?.Title || '')
             ? `📦 ${translate('torbox_pack')} | `
@@ -3014,7 +3163,7 @@ try {
       const cleanName = (file?.name || '').split('/').pop();
       const cfg = {
         url,
-        title: cleanName || movie.title || 'TorBox',
+        title: cleanName || movie.title || 'TorBox', // heading(season, episode) below once the episode is known
         poster: Lampa.Utils.cardImgBackgroundBlur(movie),
         id: movie.id,
         movie,
@@ -3022,6 +3171,9 @@ try {
         card: movie,
       };
       if (url === TorrServer.smartUrl || url === Smart.raw) TorrServer.lastCfg = cfg;
+      // Playback.java:123: the player starts on the user's audio languages (Audio languages setting)
+      const audioLang = audioLangParam(getPreferredAudioLangs());
+      if (audioLang) cfg.audio_lang = audioLang;
       // Infer season/episode numbers when present
       const s = (cleanName || '').match(/[Ss](\d{1,2})/);
       const e = (cleanName || '').match(/[Ee](\d{1,3})/);
@@ -3029,6 +3181,9 @@ try {
       if (e) cfg.episode = parseInt(e[1], 10);
       // Episode without a season marker ("Show - 05.mkv"): Lampa treats it as season 1.
       if (!s && e && movie.number_of_seasons) cfg.season = 1;
+      // Playback.java:123: the player's title is heading(season, episode), not the release's file name
+      const pk = state.picked && state.picked.season > 0 ? state.picked : isSeriesContent() && cfg.season > 0 && cfg.episode != null ? cfg : null;
+      cfg.title = PackFiles.heading(movie.title || movie.name || cleanName || 'TorBox', pk ? pk.season : 0, pk ? pk.episode : 0);
       // Lampa only records playback progress when the config carries a timeline.
       // Key on title/season/episode (Lampa's card.js convention) so the rotating
       // TorBox link never invalidates it. TV cards keep the title in original_name.
@@ -3149,24 +3304,7 @@ try {
         })[0] || null;
     };
 
-    /** File of a season pack whose name carries this episode (S01E02, 1x02, "_-_02_", "Серия 2"). */
-    const matchEpisodeFile = (files, season, episode) => {
-      if (!season || !episode) return null;
-      const base = (name) => String(name || '').split('/').pop();
-      const patterns = [
-        new RegExp(`s0?${season}[\\s._-]*e0?${episode}(?!\\d)`, 'i'),
-        new RegExp(`\\b0?${season}x0?${episode}\\b`, 'i'),
-        new RegExp(`(?:серия|эпизод)[\\s._-]*0?${episode}(?!\\d)`, 'i'),
-        new RegExp(`\\b0?${episode}\\s*(?:серия|эпизод)`, 'i'),
-        // Bracketed / dashed episode number: [02], (02), _-02-_, - 02 -.
-        // The negative lookahead keeps "2.0" and "1080"/"x265" from matching.
-        new RegExp(
-          `(?:^|[\\s._\\-\\[\\](){}])0?${episode}(?![\\d.,])(?:[\\s._\\-\\[\\](){}]|$)`,
-          'i'
-        )
-      ];
-      return files.find((file) => patterns.some((re) => re.test(base(file.name)))) || null;
-    };
+    const matchEpisodeFile = PackFiles.matchEpisode;
 
     // Resolved file links are valid for a while; reuse them so reopening a
     // pack (or going back in Lampa) does not re-ask TorBox for everything.
@@ -3329,10 +3467,12 @@ try {
         'i'
       );
 
-      const vids = (Array.isArray(torrentData?.files) ? torrentData.files : [])
-        .filter((f) => videoRegex.test(f?.name || ''))
-        .slice()
-        .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, { numeric: true }));
+      // TorBoxRows.java:492-511: only files that carry an episode number, one per episode, in season/episode order
+      const pack = PackFiles.playlist(
+        (Array.isArray(torrentData?.files) ? torrentData.files : []).filter((f) => videoRegex.test(f?.name || '')),
+        currentFile
+      );
+      const vids = pack.map((e) => e.file);
 
       if (vids.length < 2) return [];
 
@@ -3357,13 +3497,16 @@ try {
         Array.from({ length: Math.min(8, vids.length) }, () => worker())
       );
 
-      const items = vids
-        .map((file, idx) =>
-          urls[idx] ? { title: String(file.name || '').split('/').pop(), url: urls[idx] } : null
+      const showName = object.movie?.title || object.movie?.name || '';
+      const items = pack
+        .map((e, idx) =>
+          urls[idx]
+            ? { title: PackFiles.heading(showName, e.season, e.episode), season: e.season, episode: e.episode, fname: String(e.file.name || '').split('/').pop(), url: urls[idx] }
+            : null
         )
         .filter(Boolean);
       const live = await ensureLivePlaylist(items);
-      return usesExternalPlayer() ? live : live.map((it) => ({ ...it, url: Smart.item(it.url, it.title) }));
+      return usesExternalPlayer() ? live : live.map((it) => ({ ...it, url: Smart.item(it.url, it.fname) }));
     };
 
     const playlistMode = () => {
@@ -3686,13 +3829,14 @@ try {
     const lazyEpisodeItem = (k, season) => {
       const two = (n) => String(n).padStart(2, '0');
       const item = _getPlayerConfig('', { name: `S${two(season)}E${two(k.episode)}` }, object.movie);
-      item.title = String(k.name || '').split('/').pop() || item.title;
+      const releaseName = String(k.name || '').split('/').pop();
+      item.title = PackFiles.heading(object.movie?.title || object.movie?.name || releaseName, season, k.episode);
       item.season = season;
       item.episode = k.episode;
       item.callback = () => {
         // a later "Continue" goes on in this episode's own torrent
         saveLastEpisode({ season, episode: k.episode });
-        saveLastTorrentSnapshot({ hash: k.hash, magnet: `magnet:?xt=urn:btih:${k.hash}`, title: item.title, size: 0, cached: true, icon: '⚡' });
+        saveLastTorrentSnapshot({ hash: k.hash, magnet: `magnet:?xt=urn:btih:${k.hash}`, title: releaseName || item.title, size: 0, cached: true, icon: '⚡' });
       };
       const ask = (call) => {
         resolveEpisode(k, season, new AbortController().signal)
@@ -3809,7 +3953,7 @@ try {
         const playlistLast = { value: true };
         const thisName = String(file?.name || '').split('/').pop();
         const noteLast = (list) => {
-          if (list.length > 1) playlistLast.value = list[list.length - 1].title === thisName;
+          if (list.length > 1) playlistLast.value = list[list.length - 1].fname === thisName;
         };
 
         // An external player receives the list once, inside the launch intent,
@@ -3818,7 +3962,7 @@ try {
           buildPlaylist(torrentData, file, link, 20000)
             .then((list) => {
               // the playing item must carry the url the player was given
-              list.forEach((it) => { if (it.title === String(file?.name || '').split('/').pop()) it.url = playUrl; });
+              list.forEach((it) => { if (it.fname === String(file?.name || '').split('/').pop()) it.url = playUrl; });
               if (list.length > 1 && Lampa.Player && typeof Lampa.Player.playlist === 'function') {
                 Lampa.Player.playlist(list);
                 noteLast(list);
@@ -4005,29 +4149,20 @@ try {
           .pop()
           .toLowerCase();
 
-      // Season packs: the episode picked in our own UI wins over Torrentio's
-      // preferred file. Otherwise `__preferredFile` may still point at E01 and
-      // every episode replays the first file.
-      if (state.picked) {
-        const matched = matchEpisodeFile(vids, state.picked.season, state.picked.episode);
-        LOG(
-          'selectFile',
-          `S${state.picked.season}E${state.picked.episode}`,
-          'wanted',
-          wantedFile,
-          'matched',
-          matched?.name || null
-        );
-        if (matched) {
-          play(torrentData, matched);
-          return;
-        }
-        // A pack without the requested episode must not silently replay the
-        // first file; let the user see the real file list.
-        if (vids.length > 1) {
-          openFileList();
-          return;
-        }
+      // Native: an episode (season > 0) plays the file its name carries, else Torrentio's file name, else a single video; a pack
+      // with none says so (TorBoxDirect.java:461-462, TorBoxRows.java:482-490); no picking by hand.
+      if (state.picked && state.picked.season > 0) {
+        const f = PackFiles.episode(vids, state.picked.season, state.picked.episode, wantedFile);
+        LOG('selectFile', `S${state.picked.season}E${state.picked.episode}`, 'wanted', wantedFile, 'matched', f?.name || null);
+        if (f) return play(torrentData, f);
+        ErrorHandler.show('validation', { message: translateWithParams('torbox_no_episode', { s: state.picked.season, e: state.picked.episode }) });
+        return;
+      }
+
+      // A film: the exact name, then Torrentio's file index, then the biggest video, at once (TorBoxDirect.java:454-461)
+      if (!isSeriesContent()) {
+        const f = PackFiles.film(vids, torrentData.__fileIdx, String(torrentData.__preferredFile || '').split('/').pop());
+        if (f) return play(torrentData, f);
       }
 
       // Torrentio release names the exact episode file; play it for single-file releases.
@@ -4048,14 +4183,6 @@ try {
       if (remembered) {
         openFileList(remembered);
         return;
-      }
-
-      if (!isSeriesContent() && getAutoPickMovieFile()) {
-        const best = pickBestVideoFile(vids);
-        if (best) {
-          openFileList(best);
-          return;
-        }
       }
 
       openFileList();
@@ -4430,14 +4557,7 @@ try {
 
       if (sort.reverse) list.reverse();
 
-      // Series: Torrentio returns single-episode releases while the trackers
-      // only have season packs, so keep its rows on top of any sort order.
-      if (seriesInfo()) {
-        const tio = [];
-        const rest = [];
-        list.forEach((item) => (item.origin === 'torrentio' ? tio : rest).push(item));
-        list = tio.concat(rest);
-      }
+      // strictly by the chosen field, quality rank, then the list's own order (SourceFilter.java:184-199)
 
       // Guard: cap number of rendered items (performance on low-end)
       if (list.length > CONST.MAX_DRAW_ITEMS) list = list.slice(0, CONST.MAX_DRAW_ITEMS);
@@ -4614,7 +4734,7 @@ try {
             selected: state.filters[key] === 'all',
           },
           ...uni.map((v) => ({
-            title: Utils.escapeHtml(v.toUpperCase()),
+            title: Utils.escapeHtml(voiceLabel(v).toUpperCase()),
             value: v,
             selected: state.filters[key] === v,
           })),
@@ -4625,7 +4745,7 @@ try {
       };
 
       const baseItems = [
-        { title: translate('torbox_filter_refine'), refine: true },
+        // no «Refine search» row: native leaves it out, Torrentio is asked by IMDb id (SourcesScreen.java:325-334)
         buildOne('quality', 'torbox_filter_quality', state.all_torrents.map((t) => t.quality)),
         buildOne('video_type', 'torbox_filter_video_type', state.all_torrents.map((t) => t.video_type)),
         buildOne('translation', 'torbox_filter_translation', state.all_torrents.map((t) => t.voices || [])),
@@ -5076,27 +5196,6 @@ try {
           state.sort = a.key;
           Store.set('torbox_sort_method', a.key);
         } else if (type === 'filter') {
-          if (a.refine) {
-            const combos = generateSearchCombinations(object.movie);
-            if (!combos.length) {
-              Lampa.Noty.show(translate('torbox_refine_not_enough_data'));
-              return Lampa.Controller.toggle('content');
-            }
-            Lampa.Select.show({
-              title: translate('torbox_refine_title'),
-              items: combos.map((combo) => ({
-                title: Utils.escapeHtml(combo.label),
-                subtitle: Utils.escapeHtml(formatRefineTags(combo.tags)),
-                search_query: combo.query,
-              })),
-              onSelect: (sel) => {
-                search(true, sel.search_query);
-                Lampa.Controller.toggle('content');
-              },
-              onBack: () => Lampa.Controller.toggle('content'),
-            });
-            return;
-          }
           if (a.refresh) return search(true);
           if (a.reset) state.filters = JSON.parse(JSON.stringify(defaultFilters));
           else if (a.stype) state.filters[a.stype] = b.value;
@@ -5364,9 +5463,9 @@ try {
       torbox_age_days: { ru: '{value}д назад', en: '{value}d ago', uk: '{value}д тому' },
       torbox_not_available: { ru: 'н/д', en: 'n/a', uk: 'н/д' },
       torbox_error_cors_missing: {
-        ru: 'CORS‑прокси не задан. Укажите URL в настройках TorBox.',
-        en: 'CORS proxy is not set. Specify the URL in TorBox settings.',
-        uk: 'CORS-проксі не задано. Вкажіть URL у налаштуваннях TorBox.',
+        ru: 'В браузере ключу TorBox нужен свой сервер: укажите «Адрес своего сервера» в настройках TorBox.',
+        en: 'In a browser the TorBox key needs your own helper server: set «Own server address» in TorBox settings.',
+        uk: 'У браузері ключу TorBox потрібен свій сервер: вкажіть «Адресу свого сервера» в налаштуваннях TorBox.',
       },
       torbox_error_api_key_missing: {
         ru: 'API‑ключ TorBox не задан. Введите ключ в настройках TorBox.',
@@ -5646,6 +5745,8 @@ try {
       torbox_filter_refine: { ru: 'Уточнить поиск', en: 'Refine search', uk: 'Уточнити пошук' },
       torbox_filter_quality: { ru: 'Качество', en: 'Quality', uk: 'Якість' },
       torbox_filter_video_type: { ru: 'Тип видео', en: 'Video type', uk: 'Тип відео' },
+      torbox_voice_dubbed: { ru: 'Дубляж', en: 'Dubbed', uk: 'Дубляж' }, // Lang.java:151
+      torbox_no_episode: { ru: 'В этой раздаче нет S{s}E{e}.', en: 'No S{s}E{e} in this release.', uk: 'У цій роздачі немає S{s}E{e}.' },
       torbox_filter_translation: { ru: 'Перевод', en: 'Voiceover', uk: 'Озвучення' },
       torbox_filter_audio_lang: { ru: 'Язык аудио', en: 'Audio language', uk: 'Мова аудіо' },
       torbox_filter_video_codec: { ru: 'Видео кодек', en: 'Video codec', uk: 'Відеокодек' },
@@ -5831,14 +5932,14 @@ try {
         uk: 'Порядок через кому: 4K,FHD,HD,SD. Використовується як tie-break під час сортування.',
       },
       torbox_settings_audio_langs_name: {
-        ru: 'Предпочтительные языки аудио',
-        en: 'Preferred audio languages',
-        uk: 'Бажані мови аудіо',
+        ru: 'Языки аудио',
+        en: 'Audio languages',
+        uk: 'Мови аудіо',
       },
       torbox_settings_audio_langs_desc: {
-        ru: 'Список кодов через запятую (например: RU,EN,UK).',
-        en: 'Comma-separated language codes (for example: RU,EN,UK).',
-        uk: 'Список кодів через кому (наприклад: RU,EN,UK).',
+        ru: 'Раздачи на этих языках — первыми; ▶ Play берёт из них, плеер запускается на этой дорожке.',
+        en: 'Sources in these languages first; ▶ Play picks among them and the player starts on them.',
+        uk: 'Роздачі цими мовами — першими; ▶ Play бере з них, плеєр стартує на цій доріжці.',
       },
       torbox_settings_video_codecs_name: {
         ru: 'Предпочтительные видео кодеки',
@@ -6027,6 +6128,31 @@ try {
         param: { name: 'torbox_smart_maxh', type: 'select', values: { 2160: '2160p', 1440: '1440p', 1080: '1080p', 720: '720p', 480: '480p' }, default: '1080' },
         field: { name: translate('torbox_smart_maxh_name') },
         onRender: (field) => { if (!TorrServer.ours()) field.hide(); },
+      });
+
+      // Settings.java:402-410: «Audio languages», a sheet of All languages and checks; ▶ Play picks among them and the player starts on them
+      Lampa.SettingsApi.addParam({
+        component: 'torbox_enh',
+        param: { name: 'torbox_pref_audio_langs_row', type: 'static', default: '' },
+        field: { name: translate('torbox_settings_audio_langs_name'), description: translate('torbox_settings_audio_langs_desc') },
+        onRender: (field) => {
+          const show = () => field.find('.settings-param__value').text(getPreferredAudioLangs().join(', ') || translate('torbox_filter_all'));
+          show();
+          field.on('hover:enter', () => {
+            const now = new Set(getPreferredAudioLangs());
+            const done = () => { show(); Lampa.Controller.toggle('settings_component'); };
+            Lampa.Select.show({
+              title: translate('torbox_settings_audio_langs_name'),
+              items: [
+                { title: translate('torbox_filter_all'), all: true, selected: !now.size },
+                ...['RU', 'UK', 'EN'].map((c) => ({ title: c === 'UK' ? 'UA' : c, code: c, checkbox: true, checked: now.has(c) })),
+              ],
+              onBack: done,
+              onCheck: (a) => { now.has(a.code) ? now.delete(a.code) : now.add(a.code); setPreferredAudioLangs([...now].join(',')); },
+              onSelect: (a) => { if (a.all) setPreferredAudioLangs(''); done(); },
+            });
+          });
+        },
       });
 
       params.forEach((p) => {
