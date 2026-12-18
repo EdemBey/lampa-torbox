@@ -34,4 +34,10 @@ assert.ok(parseProxyPath('/param/Referer=https%3A%2F%2Fx.test%2F/https://malsed.
 assert.equal(parseProxyPath('/https://malsed.site.evil.com/met/1'), null);
 assert.equal(parseProxyPath('/http://malsed.site/met/1'), null);
 assert.equal(parseProxyPath('/https://evilmalsed.site/met/1'), null);
+assert.ok(parseProxyPath('/https://kodikplayer.com/video/84440/e22/720p'));
+assert.equal(parseProxyPath('/https://kodikplayer.com.evil.com/video/1'), null);
+assert.equal(parseProxyPath('/https://cloud.kodik-storage.com/x.m3u8'), null);
+// online_mod's enc form: base64('https://') then host/path
+assert.equal(parseProxyPath('/enc/' + encodeURIComponent(Buffer.from('https://').toString('base64')) + '/kodikplayer.com/video/1/h/720p').url, 'https://kodikplayer.com/video/1/h/720p');
+assert.equal(parseProxyPath('/enc/' + encodeURIComponent(Buffer.from('https://').toString('base64')) + '/evil.com/x'), null);
 console.log('rezka fanserials OK');

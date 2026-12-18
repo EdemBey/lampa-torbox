@@ -23,6 +23,7 @@ RUN mkdir /out \
 # Web Lampa (yumata/lampa, GPL-2.0), pinned to one commit, with the plugin bundle next to it.
 # Lampa loads ./plugins/modification.js on start; ours installs ultra.js from the same address.
 # defaults.js (LampaX Mobile's first-start settings) runs in <head>, before Lampa reads them.
+# personal.lampa: Lampa's own mark of a self-hosted copy (Personal.confirm): with it Lampa shows no CUB preroll ads.
 FROM base AS lampa
 ADD --checksum=sha256:74e8d41f75fd00525dcff8c95a616b9e497952307a26c1bfc79ab2f87a42cbaf https://codeload.github.com/yumata/lampa/tar.gz/a299315ae0c738e86c22c4b394dbddd7418cc699 /tmp/lampa.tgz
 WORKDIR /src
@@ -34,6 +35,7 @@ RUN mkdir /lampa \
  && node tools/build-ultra.mjs \
  && mv ultra.js /lampa/ultra.js \
  && mkdir -p /lampa/plugins \
+ && : > /lampa/personal.lampa \
  && sed -i 's|</head>|<script src="./defaults.js"></script></head>|' /lampa/index.html \
  && grep -q 'defaults.js' /lampa/index.html
 COPY server/lampa-modification.js /lampa/plugins/modification.js

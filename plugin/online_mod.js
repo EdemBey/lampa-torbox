@@ -2755,6 +2755,13 @@
         if (fan_helper) return fan_helper + '/';
       }
 
+      // Kodik's player page and its links POST send no CORS headers (the TV app asks natively): relayed by the helper too;
+      // the search (kodik-api.com, proxy('kodik')) and the streams allow a page
+      if (name === 'kodik_player') {
+        var kodik_helper = Lampa.Storage.field('online_mod_proxy_kodik') !== true && !Lampa.Platform.is('android') && helperServer();
+        return kodik_helper ? kodik_helper + '/' : proxy('kodik');
+      }
+
       if (Lampa.Storage.field('online_mod_proxy_' + name) === true) {
         if (name === 'iframe') return user_proxy2;
         if (name === 'lumex') return proxy_secret;
@@ -15621,6 +15628,7 @@
       var kodik_destroyed = false;
       var kodik_merged = false;
       var prox = component.proxy('kodik');
+      var prox_player = component.proxy('kodik_player');
       var token = Utils.decodeSecret([124, 125, 1, 86, 90, 64, 12, 123, 108, 59, 122, 125, 82, 3, 90, 23, 90, 122, 60, 110, 43, 123, 84, 3, 91, 71, 88, 112, 111, 57, 122, 121], atob('ZmluZCB5b3VyIG93biB0b2tlbg=='));
       var embed = 'https://kodik-api.com/search';
       var last_player = '';
@@ -16371,7 +16379,7 @@
         var url = component.fixLinkProtocol(element.link, false);
         network.clear();
         network.timeout(10000);
-        network["native"](component.proxyLink(url, prox), function (str) {
+        network["native"](component.proxyLink(url, prox_player), function (str) {
           str = (str || '').replace(/\n/g, '');
           var urlParams = str.match(/\burlParams = '([^']+)'/);
           var type = str.match(/\b(?:videoInfo|vInfo)\.type = '([^']+)'/);
@@ -16405,7 +16413,7 @@
             var getLinks = function getLinks() {
               network.clear();
               network.timeout(10000);
-              network["native"](component.proxyLink(last_info, prox), function (json) {
+              network["native"](component.proxyLink(last_info, prox_player), function (json) {
                 if (json && json.links) {
                   var items = extractItems(json.links),
                       file = '',
@@ -16435,7 +16443,7 @@
             if (player_url !== last_player) {
               network.clear();
               network.timeout(10000);
-              network["native"](component.proxyLink(player_url, prox), function (str) {
+              network["native"](component.proxyLink(player_url, prox_player), function (str) {
                 str = (str || '').replace(/\n/g, '');
                 var info_match = str.match(/\$\.ajax\({type: *"POST", *url: *atob\("([^"]+)"\)/);
                 var info;

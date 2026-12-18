@@ -6,7 +6,7 @@ import { readBody } from './body.mjs';
 const TIMEOUT = 20000;
 
 export function isRezkaPath(pathname) {
-  return pathname.startsWith('/enc2/') || pathname.startsWith('/param/') ||
+  return pathname.startsWith('/enc2/') || pathname.startsWith('/enc/') || pathname.startsWith('/param/') ||
     pathname.startsWith('/cookie_plus/') || pathname.startsWith('/http:') ||
     pathname.startsWith('/https:');
 }
@@ -33,6 +33,19 @@ export function parseProxyPath(raw) {
       return null;
     }
     rest = buf.toString('latin1');
+  }
+  // enc (online_mod's default proxyLink): base64 of the spec up to the host, then the rest of the URL as it is
+  else if (rest.startsWith('enc/')) {
+    const after = rest.slice(4);
+    const slash = after.indexOf('/');
+    if (slash === -1) return null;
+    let head;
+    try {
+      head = Buffer.from(decodeURIComponent(after.slice(0, slash)), 'base64').toString('latin1');
+    } catch {
+      return null;
+    }
+    rest = head + after.slice(slash + 1);
   }
 
   const headers = {};
@@ -69,8 +82,9 @@ export function parseProxyPath(raw) {
   } catch {
     return null;
   }
-  if (u.protocol !== 'https:' || u.port || !/(^|\.)(hd)?rezka\.ag$|^malsed\.site$/i.test(u.hostname)) return null;
-  // Only rezka.ag / hdrezka.ag and FanSerials' player page malsed.site over https: the helper is public and must not reach other hosts or the LAN.
+  if (u.protocol !== 'https:' || u.port || !/(^|\.)(hd)?rezka\.ag$|^malsed\.site$|^(kodikplayer\.com|kodik\.info|aniqit\.com|kodik\.cc)$/i.test(u.hostname)) return null;
+  // Only rezka.ag / hdrezka.ag, FanSerials' player page malsed.site and Kodik's player hosts (its page and the POST
+  // that gives the links send no CORS headers) over https: the helper is public and must not reach other hosts or the LAN.
   return { url: rest, headers, cookiePlus };
 }
 

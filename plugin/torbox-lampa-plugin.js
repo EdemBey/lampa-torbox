@@ -192,6 +192,17 @@ try {
     return Object.keys(caps).filter((k) => caps[k]).map((k) => k + '=1').join('&') + '&maxh=' + (parseInt(Lampa.Storage.get('torbox_smart_maxh', '1080'), 10) || 1080) + '&sid=' + smartSid;
   };
 
+  // Lampa's CUB preroll («Advertising») plays before any video it doesn't take for a continuation; the TV app has none.
+  // As online_mod's startPlayer: the item is marked continue_play and is the player playlist's own entry, so Lampa skips it.
+  function playNoAd(cfg) {
+    cfg.continue_play = true;
+    try {
+      const list = Lampa.PlayerPlaylist && typeof Lampa.PlayerPlaylist.get === 'function' ? Lampa.PlayerPlaylist.get() : null;
+      if (Array.isArray(list)) { list.length = 0; list.push(cfg); }
+    } catch (e) { /* no playlist: Lampa may show its ad */ }
+    return Lampa.Player.play(cfg);
+  }
+
   // TorrServer for torrents with no TorBox key: Lampa's own setting (torrserver_url); a torrent is 'ts:<hash>' as its id
   const TorrServer = {
     names: new Map(),
@@ -249,7 +260,7 @@ try {
         TorrServer.retried = true;
         TorrServer.smartUrl = url;
         Lampa.Player.close();
-        setTimeout(() => { const c = { ...cfg, url }; TorrServer.lastCfg = c; Lampa.Player.play(c); }, 300);
+        setTimeout(() => { const c = { ...cfg, url }; TorrServer.lastCfg = c; playNoAd(c); }, 300);
       });
     },
     // «Transcode on GPU»'s status line: what the server's startup probe found
@@ -1018,6 +1029,17 @@ try {
       return 0;
     }
   };
+
+  // @module cardpick
+  // The season and episode a card names. An anime season's episode 0 (online_mod's «00») keeps its season: LampaX asks
+  // that season's torrents as a season (WhereScreen -> showSources(film, card, season, 0); TorBoxRows.matchEpisode takes none
+  // below 1), so its pick is {season, 0}, never the bare season list. null: no season, or no episode named.
+  const cardPick = (m) => {
+    const s = Number(m && (m.season_number || m.season)) || 0;
+    const e = m && (m.episode_number ?? m.episode);
+    return s && e != null && e !== '' && Number(e) >= 0 ? { season: s, episode: Number(e), title: '' } : null;
+  };
+  // @end cardpick
 
   // @module nextaired
   // LampaX LocalMine.Show.after (029fbef): the aired episode after (s, e), the next season's first after a season's last;
@@ -3847,7 +3869,7 @@ try {
           }).catch((e) => LOG('Release playlist not set', e?.message || e));
         }
 
-        const startResult = Lampa.Player.play(playbackConfig);
+        const startResult = playNoAd(playbackConfig);
         playbackStarted = startResult !== false;
         if (playbackStarted) offerNextOnEnd(playbackConfig, playlistLast);
         if (!playbackStarted) {
@@ -4171,7 +4193,7 @@ try {
         const name = String(item.filename || item.raw_title || '').split('/').pop();
         const directLink = await ensureLiveCdnUrl(item.direct_url);
         const config = _getPlayerConfig(usesExternalPlayer() ? directLink : await Smart.link(directLink, name), { name }, object.movie);
-        const started = Lampa.Player.play(config);
+        const started = playNoAd(config);
         if (started === false) {
           ErrorHandler.show('cancel', { message: translate('torbox_error_player_cancelled') });
         }
@@ -4917,10 +4939,7 @@ try {
       let pick = episodePick;
       if (!customTitle && !pick) {
         const m = object.movie || {};
-        const sNum = Number(m.season_number || m.season || 0);
-        const eNum = Number(m.episode_number || m.episode || 0);
-        if (sNum && eNum) pick = { season: sNum, episode: eNum, title: '' };
-        else pick = lastWatchedEpisode();
+        pick = cardPick(m) || lastWatchedEpisode();
       }
 
       const movieForSearch = pick

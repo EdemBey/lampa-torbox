@@ -765,6 +765,27 @@
           if (onerror) onerror({});
         }, true);
       };
+      // A reload or Back: Lampa keeps only ?card=<anime_id>&media=&source=yani, no card. The record is asked by that id; an OVA page
+      // (marked by openPart) is rebuilt as «Где смотреть», any other title goes the usual way to its TMDB card.
+      if (!params.card || !params.card.yani_url && !params.card.yani_random) {
+        return get('/anime/' + params.id + '?need_videos=false', function (a) {
+          var mark = Lampa.Storage.get(PARTS, '{}')[a.anime_id];
+          var show = function () {
+            return showPart(a, mark && { yani_show_urls: mark.urls });
+          };
+          if (mark && show()) return;
+          params.card = toCard(a);
+          var was = fail;
+          fail = function (card) {
+            if (show()) return; // not on TMDB, but a part with ids to ask a source with
+            was(card);
+          };
+          resolve(params.card);
+        }, function () {
+          Lampa.Noty.show('YummyAnime: не удалось получить данные');
+          if (onerror) onerror({});
+        });
+      }
       params.card && params.card.yani_random ? random() : resolve(params.card || {});
     }
   };
@@ -859,6 +880,14 @@
   // An OVA/special of the card's viewing order: online_mod's «Где смотреть» for it (the TV app's WhereScreen for an OVA);
   // without online_mod's screen, or without an id to ask with, straight on Kodik as before.
   var partBusy = '';
+  var PARTS = 'yummyani_parts';
+  // an OVA page in place of the one being opened (the reload of its URL): false without online_mod's screen or an id to ask with
+  function showPart(a, base) {
+    var card = partCard(a, base, a.anime_url);
+    if (!card || !Lampa.Component.get('online_mod_variants')) return false;
+    Lampa.Activity.replace({ url: '', title: card.title, component: 'online_mod_variants', card: card, name: '', page: 1 });
+    return true;
+  }
   window.YummyAnime.openPart = function (movie, url, title) {
     if (partBusy === url) return; // OK pressed again while its record is asked
     partBusy = url;
@@ -868,6 +897,10 @@
       if (Lampa.Activity.active() !== from) return; // Back pressed meanwhile: nothing opens over another screen
       var card = partCard(a, movie, url);
       if (!card || !Lampa.Component.get('online_mod_variants')) return openKodik({ yani_url: url, title: title }, movie);
+      var marks = Lampa.Storage.get(PARTS, '{}'); // so a reload of ?card=<id>&source=yani knows this id is an OVA page
+      marks[card.id] = { urls: card.yani_show_urls };
+      if (Object.keys(marks).length > 200) marks = {};
+      Lampa.Storage.set(PARTS, JSON.stringify(marks));
       Lampa.Activity.push({ url: '', title: card.title, component: 'online_mod_variants', card: card, name: '', page: 1 });
     }, function () {
       partBusy = '';
