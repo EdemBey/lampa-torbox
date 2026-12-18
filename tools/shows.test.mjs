@@ -27,7 +27,8 @@ assert.strictEqual(kindOf({ component: 'category_full', url: 'trending/tv/week',
 assert.strictEqual(rewrite('discover/trending/tv/week?with_genres=10763%7C10764%7C10767&page=2', 'shows', false), 'discover/tv?sort_by=popularity.desc&with_genres=10763%7C10764%7C10767&page=2');
 assert.strictEqual(kindOf({ component: 'category', url: 'tv', lx_shows: true, genres: S, source: 'tmdb' }), 'shows');
 assert.strictEqual(kindOf({ component: 'category', url: 'movie', genres: 16 }), '');
-assert.strictEqual(kindOf({ component: 'category', url: 'tv', source: 'cub' }), '');
+assert.strictEqual(kindOf({ component: 'category', url: 'tv', source: 'cub' }), 'tv'); // CUB's Series too (Lampa's default source)
+assert.strictEqual(kindOf({ component: 'category', url: 'tv', source: 'yani' }), '');
 assert.strictEqual(kindOf({ component: 'category_full', url: 'discover/tv' }), '');
 assert.strictEqual(kindOf(null), '');
 console.log('shows OK');

@@ -3,7 +3,8 @@
 // показывать аниме и мультфильмы в Фильмах и Сериалах» drops TMDB's Animation (16) there. Lampa builds those rows itself
 // (sources.tmdb.category): every TMDB request goes through Lampa.TMDB.api, so the request is changed there, only for
 // the Movies, Series or Shows category.
-// shortcut: a Movies/Series row's «Ещё» (category_full) lists it unchanged, as LampaX's More does; a CUB source is not changed.
+// shortcut: a Movies/Series row's «Ещё» (category_full) lists it unchanged, as LampaX's More does; a CUB source's rows lose
+// their drawn cards on the page (its requests don't go through TMDB.api), so a row may hold fewer cards.
 (function () {
   'use strict';
 
@@ -45,7 +46,8 @@
 
   // The screen shown: Lampa's Movies / Series category (no genre), or ours
   function kindOf(act) {
-    if (!act || act.source && act.source !== 'tmdb') return '';
+    // CUB's Movies/Series too (Lampa's default source): its rows aren't asked through TMDB.api, so only their drawn cards go
+    if (!act || act.source && act.source !== 'tmdb' && act.source !== 'cub') return '';
     if (act.lx_kind) return act.lx_kind; // a list opened from Movies or Series («Ещё», recommendations)
     // a Shows row's «Ещё»: Lampa asks discover/trending/tv/week there, which TMDB answers with nothing
     if (act.component === 'category_full' && act.genres === SHOWS) return 'shows';
@@ -111,7 +113,7 @@
       el.lx_seen = true;
       var gone = function () { $(el).remove(); };
       if (drawn(d)) return gone();
-      if (d.genre_ids || d.genres || !d.id || d.source && d.source !== 'tmdb') return;
+      if (d.genre_ids || d.genres || !d.id || d.source && d.source !== 'tmdb' && d.source !== 'cub') return;
       var type = d.name || d.original_name ? 'tv' : 'movie', key = type + d.id;
       if (known[key]) return known[key].indexOf(16) >= 0 && gone();
       new Lampa.Reguest().silent(Lampa.TMDB.api(type + '/' + d.id + '?api_key=' + Lampa.TMDB.key()), function (j) {
