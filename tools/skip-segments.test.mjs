@@ -12,7 +12,7 @@ function load(fixtures, card) {
       this.timeout = function () {};
       this.silent = function (url, ok, fail) {
         state.calls++;
-        const path = url.replace('https://api.yani.tv', '');
+        const path = url;
         if (fixtures === null) return;
         Promise.resolve().then(function () {
           if (path in fixtures) ok({ response: fixtures[path] });
@@ -23,9 +23,15 @@ function load(fixtures, card) {
     Activity: { active: function () { return { movie: card }; } },
     Loading: { start: function (cb) { state.cancel = cb; }, stop: function () {} }
   };
+  // YummyAnime comes only through yummyani.js's mirror: a fixture is a mirror hit, a missing path a miss, null a mirror that never answers
+  const window = { YummyAnime: { mirrorGet: function (path, hit, miss) {
+    state.calls++;
+    if (fixtures === null) return;
+    Promise.resolve().then(function () { if (path in fixtures) hit(fixtures[path]); else miss(); });
+  } } };
   const setDddHeader = function (item, name, value) { headers.push([name, value]); };
   const noTimer = function (fn) { state.timers.push(fn); };
-  const api = new Function('setDddHeader', 'Lampa', 'setTimeout', 'isExternalAndroidPlayer', code + '\nreturn { skipOf: skipOf, animeSkip: animeSkip, attachSkipSegments: attachSkipSegments };')(setDddHeader, Lampa, noTimer, function () { return true; });
+  const api = new Function('setDddHeader', 'Lampa', 'setTimeout', 'isExternalAndroidPlayer', 'window', code + '\nreturn { skipOf: skipOf, animeSkip: animeSkip, attachSkipSegments: attachSkipSegments };')(setDddHeader, Lampa, noTimer, function () { return true; }, window);
   return { api, headers, state };
 }
 
