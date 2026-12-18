@@ -25510,6 +25510,17 @@
           });
         }
       } catch (e) {}
+      // Lampa adds its «Блокировать ЛГБТ контент» row (Настройки → Остальное) only outside RU/BY, where the block was forced on;
+      // with the block now following the row alone, the row is there in RU/BY too
+      try {
+        if (Lampa.VPN && Lampa.VPN.is && Lampa.VPN.is(['ru', 'by']) && Lampa.SettingsApi) {
+          Lampa.SettingsApi.addParam({
+            component: 'more',
+            param: { name: 'lgbt_content_block', type: 'trigger', 'default': false },
+            field: { name: Lampa.Lang.translate('settings_lgbt_content_block') }
+          });
+        }
+      } catch (e) {}
       logApp();
       initStorage();
       applyPluginParams();
