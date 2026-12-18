@@ -75,7 +75,11 @@
     'body.lxm .items-line.lxm-grid .scroll--horizontal .scroll__body>*{width:auto!important;margin:0!important}',
     'body.lxm .items-line.lxm-grid .scroll--horizontal .scroll__body>*:nth-child(n+7){display:none!important}',
     'body.lxm .items-line.lxm-grid .scroll--horizontal .scroll__body.lxm-wide{grid-template-columns:repeat(2,minmax(0,1fr))}',
-    'body.lxm .items-line.lxm-grid .scroll--horizontal .scroll__body.lxm-wide>*:nth-child(n+5){display:none!important}',
+    // episode cards (Недавние/Ближайшие выходы эпизодов) are tall (a still and the show under it): one row of two on a phone,
+    // the rest under «Ещё» (the owner's call, 2026-12-18)
+    'body.lxm .items-line.lxm-grid .scroll--horizontal .scroll__body.lxm-wide>*:nth-child(n+3){display:none!important}',
+    'body.lxm.orientation--landscape .items-line.lxm-grid .scroll--horizontal .scroll__body.lxm-wide>*:nth-child(n+3){display:block!important}',
+    'body.lxm.orientation--landscape .items-line.lxm-grid .scroll--horizontal .scroll__body.lxm-wide>*:nth-child(n+5){display:none!important}',
     // История: a day shows all it has (no «Ещё» to reach the rest); under a poster what was played and how far, the
     // mark's bar (Lampa's own time-line) along the poster's foot
     'body.lxm .lxm-history .items-line.lxm-grid .scroll--horizontal .scroll__body>*:nth-child(n+7){display:block!important}',
