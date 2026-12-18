@@ -164,14 +164,14 @@
       };
     }
 
-    // LampaX's section pages (Categories.rows: Movies, Series, Cartoons, Anime; Categories.java:56-133) hold the source's rows
-    // only — none of Lampa's extra rows (ContentRows: «Недавние выходы эпизодов» of any series…) — and ordinary posters, not
-    // CUB's wide cards («В топе», «В высоком качестве»)
+    // Section pages (Movies, Series, Cartoons, Anime): ordinary posters, not CUB's wide cards («В топе», «В высоком качестве»),
+    // as LampaX's Categories; Lampa's extra rows («Недавние выходы эпизодов», «Продолжить») stay (the owner's call, 2026-12-18)
     if (Lampa.ContentRows && Lampa.ContentRows.call && !Lampa.ContentRows.lx_sections) {
       Lampa.ContentRows.lx_sections = true;
       var rowsCall = Lampa.ContentRows.call;
       Lampa.ContentRows.call = function (screen, params, calls) {
-        if (screen !== 'category' || !params || ['movie', 'tv', 'anime', 'multmovie', 'multtv'].indexOf(params.url) < 0 || !Array.isArray(calls)) return rowsCall.apply(this, arguments);
+        var r = rowsCall.apply(this, arguments);
+        if (screen !== 'category' || !params || ['movie', 'tv', 'anime', 'multmovie', 'multtv'].indexOf(params.url) < 0 || !Array.isArray(calls)) return r;
         calls.forEach(function (fn, i) {
           if (typeof fn !== 'function') return;
           calls[i] = function (call) {
@@ -185,6 +185,7 @@
             }].concat(rest));
           };
         });
+        return r;
       };
     }
 
