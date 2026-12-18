@@ -20283,15 +20283,31 @@
     var proxyInitialized = {};
     var proxyWindow = {};
     var proxyCalls = {};
-    var default_balanser = 'cdnvideohub';
+    // the first source of Online.ORDER (Online.java:195-196; OnlinePicker.java:75-81)
+    var default_balanser = 'alloha';
 
     // @module balancer-order
+    // Online.java:195-196 ORDER, by plugin source name
+    var NATIVE_ORDER = ['alloha', 'kodik', 'rezka2', 'collaps', 'collaps-dash', 'filmix', 'fancdn', 'fanserials', 'cdnvideohub', 'anilibria2', 'narutobased', 'turbo'];
+    function nativeOrder(names) {
+      var rank = function rank(n) {
+        return NATIVE_ORDER.indexOf(n);
+      };
+      return names.map(function (n, i) {
+        return [n, i];
+      }).sort(function (a, b) {
+        return rank(a[0]) - rank(b[0]) || a[1] - b[1];
+      }).map(function (x) {
+        return x[0];
+      });
+    }
     // The user's order of the sources (the «По сериям» screen, the source list): their names in Lampa's storage,
     // a source not listed keeps the plugin's order after them
     function applyOrder() {
-      if (!applyOrder.base) applyOrder.base = Balancers.map(function (b) {
+      // base order = native Online.ORDER (Online.java:195-196); a source it does not name keeps its place before them
+      if (!applyOrder.base) applyOrder.base = nativeOrder(Balancers.map(function (b) {
         return b.name;
-      });
+      }));
       var order = Lampa.Storage.get('online_mod_order', '[]');
       if (!Array.isArray(order)) order = [];
       var base = applyOrder.base;
@@ -23404,6 +23420,16 @@
       }
     }
 
+    // @module zero-only
+    // Online.java:216-220 of(season, episode, ova): an OVA, or a season's episode 0, asks only Kodik and Alloha (ZERO)
+    function zeroOnly(balancers, ova, season, episode) {
+      if (!(ova || season > 0 && episode === 0)) return balancers;
+      return balancers.filter(function (b) {
+        return b.name === 'kodik' || b.name === 'alloha';
+      });
+    }
+    // @end zero-only
+
     // "По сериям", one episode: the episode on the left; on the right every source as a row with its state (loading,
     // its voices for this episode as tiles, error, choose), filled in as the sources answer. Sources without the
     // episode fold into one row at the end. A voice plays the episode; a source row opens the source on it.
@@ -23415,6 +23441,14 @@
       var film = !pin;
       var F = film ? '_film' : '';
       var self = this;
+      // WhereScreen.java:785-787: a voice with no name is the OVA's title, or the film's or episode's heading (Film.heading)
+      var heading = function heading() {
+        var t = card.title || card.name || '';
+        return pin && pin.season > 0 ? t + ' \u00B7 ' + L('online_mod_season_short') + pin.season + ' ' + L('online_mod_episode_short') + pin.episode : t;
+      };
+      var vlabel = function vlabel(v) {
+        return voiceLabel(v) || heading();
+      };
       var scroll = new Lampa.Scroll({ mask: true, over: true });
       var html = $('<div class="online-mod-variants"></div>');
       var colHead = $('<div class="online-mod-variants__colhead"><div><div class="online-mod-variants__where"></div><div class="online-mod-variants__count"></div></div><div class="online-mod-variants__progress"><div class="online-mod-variants__progress-text"></div><div class="online-mod-variants__progress-bar"><i></i></div></div></div>');
@@ -23505,7 +23539,7 @@
       var headSub = function headSub(g) {
         var found = g.found;
         g.badge = qualityBadge(found.map(function (r) { return r.element.quality; }), capOf(g.b));
-        var names = found.map(function (r) { return voiceLabel(r.voice); });
+        var names = found.map(function (r) { return vlabel(r.voice); });
         var unproven = film ? 0 : found.filter(function (r) { return !r.element.watch_place; }).length;
         // folded: which voices are inside; open: what the tiles do not say
         var sub = g.collapsed ? names.slice(0, 3).join(', ') + (names.length > 3 ? ' +' + (names.length - 3) : '') : [g.badge ? L('online_mod_variants_best') + ' ' + g.badge : '', unproven ? L('online_mod_variants_unproven') + ' ' + unproven : ''].filter(Boolean).join(' · ');
@@ -23619,7 +23653,7 @@
       var tile = function tile(g, r) {
         var el = r.element;
         var item = focusable($('<div class="online-mod-variants__voice selector"><span class="online-mod-variants__voice-name"></span></div>'));
-        item.find('.online-mod-variants__voice-name').text(voiceLabel(r.voice)); // LampaX Where.label (6b155f4)
+        item.find('.online-mod-variants__voice-name').text(vlabel(r.voice)); // LampaX Where.label (6b155f4)
         if (!el.watch_place && !film) item.append('<span class="online-mod-variants__dot"></span>');
         item.append(badgeChip(qualityBadge([el.quality], capOf(g.b))));
         if (mine(g, r)) item.addClass('online-mod-variants__voice--mine').prepend($('<span class="online-mod-variants__tag"></span>').text(L('online_mod_variants_mine')));
@@ -23744,12 +23778,13 @@
         var r = g.found.filter(function (x) {
           return mine(g, x);
         })[0];
-        var time = r && timeline.time > 0 && Lampa.Utils.secondsToTime ? Lampa.Utils.secondsToTime(timeline.time, true) : '';
+        // WhereScreen.java:659-663: a film always says «Watch in your voice»
+        var time = r && !film && timeline.time > 0 && Lampa.Utils.secondsToTime ? Lampa.Utils.secondsToTime(timeline.time, true) : '';
         cont.data('pick', r || null);
         cont.toggleClass('online-mod-variants__resume--wait', !r);
         cont.find('.online-mod-variants__play').toggleClass('is-loading', g.st === 'loading');
         cont.find('b').text(r ? time ? L('online_mod_resume') + ' ' + L('online_mod_variants_from') + ' ' + time : L('online_mod_variants_mine_play') : g.st === 'loading' ? L('online_mod_variants_finding') : g.st === 'choose' ? L('online_mod_variants_pick') : L('online_mod_variants_lost'));
-        cont.find('small').text([voiceLabel(rec.v), g.b.title, r ? qualityBadge([r.element.quality], capOf(g.b)) : ''].filter(Boolean).join(' · '));
+        cont.find('small').text([vlabel(rec.v), g.b.title, r ? qualityBadge([r.element.quality], capOf(g.b)) : ''].filter(Boolean).join(' · '));
       };
       var pickOf = function pickOf(x) {
         return { season: x.r.season, voice_name: x.r.voice };
@@ -23814,7 +23849,7 @@
         Lampa.Select.show({
           title: e.name,
           items: e.all.map(function (x) {
-            return { title: [x.g.b.title, voiceLabel(x.r.voice)].filter(function (t, i, a) { return t && a.indexOf(t) === i; }).join(' \u00B7 '), subtitle: x.q || '', x: x };
+            return { title: [x.g.b.title, vlabel(x.r.voice)].filter(function (t, i, a) { return t && a.indexOf(t) === i; }).join(' \u00B7 '), subtitle: x.q || '', x: x };
           }),
           onBack: function onBack() {
             Lampa.Controller.toggle('content');
@@ -23891,7 +23926,7 @@
         var keep = last && $.contains(vlist[0], last) ? $(last).closest('.online-mod-variants__vrow').data('k') : null;
         if (keep) last = null;
         vlist.empty().toggle(list.length > 0);
-        var MAX = wide ? 24 : 8;
+        var MAX = 24; // WhereScreen.java:1203,1226,1269 VMAX on every layout
         list.slice(0, vAll || list.length <= MAX + 1 ? list.length : MAX).forEach(function (e) {
           var best = e.all[0];
           var item = $('<div class="online-mod-variants__vrow"><div class="online-mod-variants__vmain selector"><div class="online-mod-variants__vplay"></div><div class="online-mod-variants__vtext"><div class="online-mod-variants__vname"></div><div class="online-mod-variants__vsub"></div></div></div></div>').data('k', e.k);
@@ -24087,9 +24122,9 @@
         if (phone) html.addClass('online-mod-variants--phone');
         if (wide) html.addClass('online-mod-variants--wide');
         if (voices) html.addClass('online-mod-variants--voices');
-        var enabled = Balancers.filter(function (b) {
+        var enabled = zeroOnly(Balancers.filter(function (b) {
           return !b.disabled;
-        });
+        }), card.source === 'yani', pin ? +pin.season : 0, pin ? +pin.episode : -1); // WhereScreen.java:207,214-222,438
         order = enabled.map(function (b) {
           return b.name;
         });
@@ -24184,6 +24219,20 @@
             Lampa.Activity.push({ component: 'torbox_main', title: 'TorBox - ' + (card.title || card.name || ''), movie: m, where: true });
           });
           utils.append(torbox);
+          // an OVA's Torrents need its Kitsu id (WhereScreen.java:170,524-530; TorBoxRows.kitsuUrl/kitsuOf, the TorBox plugin asks
+          // by the same MAL id): without one the button goes
+          var mal = card.source === 'yani' ? String((card.yani_shikimori || [])[0] || '').replace(/\D/g, '') : null;
+          if (mal !== null) {
+            torbox.hide();
+            if (mal) $.getJSON('https://kitsu.app/api/edge/mappings?filter%5BexternalSite%5D=myanimelist/anime&filter%5BexternalId%5D=' + mal + '&include=item', function (json) {
+              if (!alive) return;
+              var hit = ((json && json.included) || []).filter(function (a) {
+                return a && a.type === 'anime' && /^\d+$/.test(String(a.id));
+              })[0];
+              card.kitsu = hit ? +hit.id : 0;
+              if (card.kitsu) torbox.show();
+            });
+          }
         }
         var episode = object.episode;
         if (episode && episode.emit) {
@@ -24579,7 +24628,9 @@
         });
       };
       // a selectable line in the list, like the season header: the way out to the card's "Онлайн" screen
-      var allSources = function allSources() {
+      // «All sources» opens «Где смотреть» on the shown season's first episode not watched, else the first (Episodes.java:194-209,
+      // EpisodePlan.allSourcesEpisode); `eps`: the season's episode list; no list (the OVA list): the title's own source page
+      var allSources = function allSources(eps, season) {
         return {
           params: {
             createInstance: function createInstance(item) {
@@ -24589,7 +24640,21 @@
                   this.html = $('<div class="season-info selector online-mod-allsrc"><div class="season-info__title">' + Lampa.Lang.translate('online_mod_all_sources') + '</div></div>')[0];
                   $(this.html).on('hover:enter', function () {
                     online_loading = false;
-                    loadOnline(card);
+                    var nums = (eps || []).map(function (e) {
+                      return e.episode_number;
+                    }).filter(function (n) {
+                      return n > 0;
+                    });
+                    if (!nums.length || !(season > 0)) return loadOnline(card);
+                    var done = function done(n) {
+                      var tl = Lampa.Timeline.view(Lampa.Utils.hash(watch.key(card, season, n)));
+                      return tl && tl.percent >= 90;
+                    };
+                    var at = nums.filter(function (n) {
+                      return !done(n);
+                    })[0] || nums[0];
+                    var p = { season: season, episode: at };
+                    Lampa.Activity.push({ url: '', title: watch.title(p), component: 'online_mod_variants', card: card, pin: p, name: '', page: 1 });
                   });
                 }
               });
@@ -24645,7 +24710,7 @@
               sync = false;
             }
             // under the season header, so the screen still opens on the season
-            var results = [data, allSources()];
+            var results = [data, allSources(eps, ova ? 0 : season)];
             eps.forEach(function (episode) {
               // the series' title for the timeline key, as Lampa does
               episode.original_name = card.original_name;
@@ -24663,6 +24728,14 @@
               results.push(episode);
             });
             self.build({ results: results });
+            // on open, the focus is the episode to continue when it is in this season, else the season header (Episodes.java:77; EpisodePlan.java:13-15)
+            var go = !ova && watch.resumeOf(card);
+            var to = go && go.target && go.target.pin;
+            var at = to && +to.season === +season ? eps.map(function (e) { return e.episode_number; }).indexOf(+to.episode) : -1;
+            if (at >= 0) setTimeout(function () {
+              var row = $('.activity--active .season-episode').eq(at);
+              if (row.length && Lampa.Activity.active().component === 'online_mod_episodes') Lampa.Controller.collectionFocus(row[0], comp.render());
+            }, 0);
             // the voices are looked up while the user browses: this season first
             checkMyIp(function () {
               checkCurrentFanserialsHost(function () {
