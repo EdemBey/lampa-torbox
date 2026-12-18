@@ -107,10 +107,17 @@
     var ask = function (items, item, d, anime) {
       d = d || item.data;
       var type = d.name || d.original_name || d.first_air_date ? 'tv' : 'movie', key = type + d.id;
-      var judge = function () { if ((known[key].indexOf(16) >= 0) !== !!anime) drop(items, item); };
-      if (known[key]) return judge();
+      // anime 'cartoon': drawn and not Japanese (the language kept as a string in the same list)
+      var judge = function () {
+        var drawnHere = known[key].indexOf(16) >= 0;
+        if (anime === 'cartoon') { if (!drawnHere || known[key].indexOf('ja') >= 0) drop(items, item); }
+        else if (drawnHere !== !!anime) drop(items, item);
+      };
+      if (known[key] && (anime !== 'cartoon' || known[key].indexOf('L') >= 0)) return judge();
       new Lampa.Reguest().silent(Lampa.TMDB.api(type + '/' + d.id + '?api_key=' + Lampa.TMDB.key()), function (j) {
         known[key] = ((j && j.genres) || []).map(function (g) { return g.id; });
+        if (j && j.original_language) known[key].push(j.original_language);
+        known[key].push('L'); // the language was asked (kept through Storage, unlike a property)
         Lampa.Storage.set('lx_genres', known);
         judge();
       }, function () {});
@@ -152,10 +159,16 @@
         var anime = !!act && act.component === 'category' && act.url === 'anime' && !act.genres;
         var kind = kindOf(act);
         if (kind === 'cartoons') {
-          // anime the keyword filter missed: Japanese animation
+          var shared = e.data && e.data.title === Lampa.Lang.translate('title_continue');
           e.items.slice().forEach(function (item) {
             var c = item && item.data, t = c && (c.card || c.show || c);
-            if (t && t.original_language === 'ja') drop(e.items, item);
+            if (!t) return;
+            // anime the keyword filter missed: Japanese animation
+            if (t.original_language === 'ja') return drop(e.items, item);
+            // the rows every section shares (episode releases, «Продолжить»): cartoons only
+            if (!(shared || c.card || c.show || c.episode_number)) return;
+            if (t.genre_ids || t.genres) { if (!drawn(t)) drop(e.items, item); }
+            else if (t.id && (!t.source || t.source === 'tmdb' || t.source === 'cub')) ask(e.items, item, t, 'cartoon');
           });
           return;
         }
@@ -200,7 +213,14 @@
       Lampa.ContentRows.lx_sections = true;
       var rowsCall = Lampa.ContentRows.call;
       Lampa.ContentRows.call = function (screen, params, calls) {
-        var r = rowsCall.apply(this, arguments);
+        // Lampa adds no extra rows to a page with genres (ContentRows.call stops on them): Cartoons asks them without
+        var cartoonPage = screen === 'category' && params && params.lx_cartoons;
+        var r;
+        if (cartoonPage) {
+          var plainParams = {};
+          for (var pk in params) if (pk !== 'genres') plainParams[pk] = params[pk];
+          r = rowsCall.call(this, screen, plainParams, calls);
+        } else r = rowsCall.apply(this, arguments);
         if (screen !== 'category' || !params || ['movie', 'tv', 'anime', 'multmovie', 'multtv'].indexOf(params.url) < 0 || !Array.isArray(calls)) return r;
         // Cartoons: animated series too (the owner's call, 2026-12-18; LampaX's Cartoons are films only), anime left out
         if (params.lx_cartoons) {
