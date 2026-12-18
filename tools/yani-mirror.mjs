@@ -150,7 +150,8 @@ export function makeApi({ base = 'https://old.yummyani.me/api', rps = 1, fetchIm
           'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36' } });
         status = res.status;
         if (status === 200) { errors = 0; return await res.json(); }
-        if (status === 404) { errors = 0; return null; }
+        // 400: the API refuses this one path (a slug with an en dash), not us; skipped like a missing title
+        if (status === 404 || status === 400) { errors = 0; return null; }
         if (status === 403 || status === 451) throw new Fatal(`${status} on ${path}: the WAF has banned this IP`);
       } catch (e) {
         if (e instanceof Fatal) throw e;

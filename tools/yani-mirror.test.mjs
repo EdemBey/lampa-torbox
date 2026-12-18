@@ -131,5 +131,6 @@ await assert.rejects(apiBan('/x'), /banned/);
 const apiDown = makeApi({ fetchImpl: async () => res(500), sleep: async () => {}, maxErrors: 3 });
 await assert.rejects(apiDown('/x'), /errors in a row/);
 assert.strictEqual(await makeApi({ fetchImpl: async () => res(404), sleep: async () => {} })('/x'), null);
+assert.strictEqual(await makeApi({ fetchImpl: async () => res(400), sleep: async () => {} })('/x'), null); // a refused slug is skipped, not retried
 
 console.log('yani-mirror ok');
