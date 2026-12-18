@@ -17,10 +17,10 @@ assert.strictEqual(seasonSelectItems([{ title: 'x' }], [{}], 3), null); // not a
 
 // the OVA season: header name, a numbered row each, Enter opens the OVA even after Lampa writes its own params
 const opened = [];
-const s = ovaSeason([{ title: 'Eris', kind: 'Спешл', year: 2022, url: 'a', img: 'i' }, { title: 'Fitz', url: 'b' }], (o) => opened.push(o.url));
+const s = ovaSeason([{ title: 'Eris', kind: 'Спешл', year: 2022, vote: 7.9, rel: 'дополнение', url: 'a', img: 'i' }, { title: 'Fitz', url: 'b' }], (o) => opened.push(o.url));
 assert.strictEqual(s.name, 'OVA');
 assert.deepStrictEqual(s.episodes.map((e) => e.episode_number), [1, 2]);
-assert.strictEqual(s.episodes[0].name, 'Eris · Спешл 2022');
+assert.strictEqual(s.episodes[0].name, 'Eris · ★ 7.9 • 2022 • Спешл • дополнение'); // YaniOrder.ovaMeta
 assert.strictEqual(s.episodes[1].name, 'Fitz');
 assert.strictEqual(s.episodes[0].img, 'i');
 s.episodes[1].params = { createInstance: 1, module: 2, onEnter: () => opened.push('lampa') };

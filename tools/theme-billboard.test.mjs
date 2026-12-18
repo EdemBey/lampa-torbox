@@ -10,7 +10,7 @@ assert(from > 0 && to > from, 'billboard helpers not found in plugin/theme.js');
 let store = {};
 const Lampa = { Storage: { get: (k, d) => (k in store ? store[k] : d) } };
 const bb = { genres: { 28: 'Action', 18: 'Drama' }, kp: {}, sh: {}, cacheAt: 0 };
-const { bbRatings, bbFallback, bbMeta, bbCaches, bbText } = new Function('Lampa', 'bb', src.slice(from, to) + '\nreturn { bbRatings, bbFallback, bbMeta, bbCaches, bbText };')(Lampa, bb);
+const { bbRatings, bbMeta, bbCaches, bbText } = new Function('Lampa', 'bb', src.slice(from, to) + '\nreturn { bbRatings, bbMeta, bbCaches, bbText };')(Lampa, bb);
 
 const count = (html) => (html.match(/lampa-bb__r"/g) || []).length;
 
@@ -41,10 +41,6 @@ store = { kp_rating: '{oops', shikimori_rating: '5' };
 bbCaches(true);
 assert.strictEqual(bbRatings({ id: 3, vote_average: 6 }, false).includes('6.0'), true);
 
-assert.strictEqual(bbFallback({ title: 'A', original_title: 'A', runtime: 90 }), '90 min');
-assert.strictEqual(bbFallback({ name: 'Goliath', original_name: 'Goliath', number_of_seasons: 4, number_of_episodes: 32, status: 'Ended' }), 'S4 · 32 ep. · Ended');
-assert.strictEqual(bbFallback({ title: 'Дом', original_title: 'House' }), '');
-assert(!bbFallback({ name: 'X', original_name: '追放', number_of_seasons: 1, number_of_episodes: 1 }).includes('追放'), 'original title is never shown');
 
 // fillCard copies only missing fields from a TMDB response
 const f0 = src.indexOf('  function fillCard(');

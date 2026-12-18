@@ -261,6 +261,11 @@
     });
   }
 
+  // YaniScreen.drain (:229-248), Yani.card (:310-314): an anime with no TMDB title with a poster is left out of the rows.
+  function shown(cards) {
+    return cards.filter(function (c) { return c.yani_random || c.tmdb && c.tmdb.poster_path; });
+  }
+
   // Seasons are separate yani pages but one Lampa (TMDB) card; KP id covers the unmatched ones.
   function keyOf(card) {
     return card.tmdb ? card.tmdb.method + card.tmdb.id : card.kp ? 'kp' + card.kp : 'y' + card.id;
@@ -291,22 +296,86 @@
     });
   }
 
-  // Viewing order as Select items; consecutive TV parts of one TMDB show become one line.
-  // One line per yani title, exactly like the site's own viewing order: Kodik keeps each
-  // season part as its own entry, so merging them here would hide a part.
-  function orderItems(order, currentId, pageKey) {
-    return order.map(function (c, i) {
-      var info = [c.yani_kind, c.yani_rel, c.yani_year].filter(Boolean).join(', ');
-      if (c.vote_average) info += ' · ★ ' + c.vote_average;
-      if (insideShow(c, pageKey)) info += ' · в Lampa — внутри сериала';
-      return {
-        title: (i + 1) + '. ' + (c.title || c.name),
-        subtitle: info,
-        selected: c.id === currentId,
-        card: c
-      };
-    });
+  function seasonNumbers(movie) {
+    return (movie.seasons || []).map(function (x) { return x.season_number; }).filter(function (n) { return n > 0; }).sort(function (x, y) { return x - y; });
   }
+
+  // @module order-merge
+  // LampaX YaniOrder.viewOrder (YaniOrder.java:229-272): consecutive TV seasons of this show merge into «Сезон N» / «Сезоны A–B»
+  // (title/range/score meta); any other part is its own row. season > 0 marks a season block (OK opens Lampa's episodes there).
+  var EXPLICIT_SEASON = /(?:season\s+(\d+)|(\d+)(?:st|nd|rd|th)\s+season|(\d+)(?:-й)?\s+сезон|сезон\s+(\d+))/i;
+  var SAME_SEASON_PART = /(?:\b(?:part|cour)\s*\d+|(?:^|[^a-zа-яё0-9])часть\s*\d+|\d+\s*часть)/i; // no \b on Cyrillic: JS's is ASCII only;
+
+  function explicitSeason(c) {
+    var list = [c.title || c.name, c.yani_rel];
+    for (var i = 0; i < list.length; i++) {
+      var m = list[i] && EXPLICIT_SEASON.exec(list[i]);
+      if (m) return +(m[1] || m[2] || m[3] || m[4]);
+    }
+    return 0;
+  }
+
+  // YaniOrder.seasonOf (:182-196): the TMDB season of this show a tv entry belongs to, clamped to the seasons TMDB has.
+  function seasonOf(order, target, seasons, pageKey) {
+    var cur = 0;
+    for (var i = 0; i < order.length; i++) {
+      var c = order[i];
+      if (c.yani_type !== 'tv') continue;
+      if (c.tmdb && keyOf(c) !== pageKey) continue;
+      var n = explicitSeason(c);
+      if (n > 0) cur = n;
+      else if (cur === 0) cur = 1;
+      else if (!SAME_SEASON_PART.test(c.title || c.name || '')) cur++;
+      if (c === target) break;
+    }
+    if (cur <= 0) cur = 1;
+    if (!seasons.length) return cur;
+    if (seasons.indexOf(cur) >= 0) return cur;
+    return cur > seasons[seasons.length - 1] ? seasons[seasons.length - 1] : seasons[0];
+  }
+
+  function orderItems(order, currentId, pageKey, showName, seasons) {
+    var tvOf = function (c) { return c.yani_type === 'tv' && (c.id === currentId || keyOf(c) === pageKey); };
+    var vote = function (c) { return c.vote_average ? '★ ' + c.vote_average : ''; };
+    var out = [];
+    var i = 0;
+    while (i < order.length) {
+      var c = order[i];
+      if (seasons.length && tvOf(c)) {
+        var from = seasonOf(order, c, seasons, pageKey);
+        var to = from;
+        var sel = c.id === currentId;
+        var yMin = c.yani_year;
+        var yMax = yMin;
+        var score = vote(c);
+        var j = i + 1;
+        for (; j < order.length && tvOf(order[j]); j++) {
+          var next = order[j];
+          var sn = seasonOf(order, next, seasons, pageKey);
+          if (sn < from) from = sn;
+          if (sn > to) to = sn;
+          if (next.id === currentId) sel = true;
+          if (next.yani_year > 0) {
+            if (!yMin || next.yani_year < yMin) yMin = next.yani_year;
+            if (next.yani_year > yMax) yMax = next.yani_year;
+          }
+          if (!score) score = vote(next);
+        }
+        var info = [c.yani_kind, yMin > 0 ? (yMin === yMax ? yMin : yMin + '–' + yMax) : ''].filter(Boolean).join(', ');
+        if (score) info += (info ? ' · ' : '') + score;
+        out.push({ title: (out.length + 1) + '. ' + (from === to ? 'Сезон ' + from : 'Сезоны ' + from + '–' + to), subtitle: info, selected: sel, card: c, season: from });
+        i = j;
+      } else {
+        var meta = [c.yani_kind, c.yani_rel, c.yani_year].filter(Boolean).join(', ');
+        if (c.vote_average) meta += ' · ★ ' + c.vote_average;
+        if (insideShow(c, pageKey)) meta += ' · в Lampa — внутри сериала';
+        out.push({ title: (out.length + 1) + '. ' + shortTitle(c.title || c.name, showName), subtitle: meta, selected: c.id === currentId, card: c, season: 0 });
+        i++;
+      }
+    }
+    return out;
+  }
+  // @end order-merge
 
   // A special/OVA/ONA that TMDB has no card for: it matched its show (TMDB keeps it in season 0),
   // by a same-type guess or by sharing the show's year on the show's own page.
@@ -321,7 +390,7 @@
     return order.filter(function (c) {
       return c.yani_type !== 'tv' && c.yani_type !== 'movie' && (!c.tmdb || keyOf(c) === pageKey);
     }).map(function (c) {
-      return { url: c.yani_url, title: shortTitle(c.title || c.name, showName), kind: c.yani_kind || '', year: c.yani_year || 0, img: c.img || '' };
+      return { url: c.yani_url, title: shortTitle(c.title || c.name, showName), kind: c.yani_kind || '', year: c.yani_year || 0, vote: c.vote_average || 0, rel: c.yani_rel || '', img: c.img || '' };
     });
   }
 
@@ -478,7 +547,7 @@
             var self = [pageKey, 'y' + anime.anime_id];
             if (anime.remote_ids && anime.remote_ids.kp_id) self.push('kp' + anime.remote_ids.kp_id);
             done({
-              order: order.length ? orderItems(order, anime.anime_id, pageKey) : [],
+              order: order.length ? orderItems(order, anime.anime_id, pageKey, movie.name || movie.title, seasonNumbers(movie)) : [],
               ai: uniq(lists[0], self),
               users: uniq(lists[1], self),
               // Franchise entry pages for the Kodik balancer: seasons and OVA are separate there.
@@ -600,10 +669,13 @@
         title: tr('yani_order_title'),
         items: e.data.yani_order,
         onSelect: function (a) {
-          // This page, another season of the same show or a special living inside it:
-          // Kodik has each part as its own entry, so open it straight on that part.
-          // No TMDB card at all (most specials): the yani->TMDB page would just fail, so Kodik too.
-          if (a.selected || a.card.tmdb === 0 || keyOf(a.card) === e.data.yani_page || insideShow(a.card, e.data.yani_page)) return openKodik(a.card, e.data.movie);
+          // YaniFilm.pick (:143-149): a TV season block opens Lampa's episodes screen on that season.
+          if (a.season) return Lampa.Activity.push({ url: '', title: Lampa.Lang.translate('title_episodes'), component: 'episodes', card: e.data.movie, season: a.season, page: 1 });
+          var own = a.card.tmdb === 0 || insideShow(a.card, e.data.yani_page);
+          // YaniFilm.pick (:151-155): an OVA/special inside this show or with no TMDB card opens its «Где смотреть» (openPart).
+          if (!a.selected && a.card.yani_type !== 'tv' && own) return window.YummyAnime.openPart(e.data.movie, a.card.yani_url, a.card.title || a.card.name);
+          // This page itself or a part of its show: Kodik has each part as its own entry, so open it straight on that part.
+          if (a.selected || own || keyOf(a.card) === e.data.yani_page) return openKodik(a.card, e.data.movie);
           // Own TMDB page: open it as usual.
           Lampa.Activity.push({ url: '', component: 'full', id: a.card.id, method: a.card.original_name ? 'tv' : 'movie', card: a.card, source: 'yani' });
         },
@@ -682,15 +754,17 @@
             var year = 2000 + top.year;
             var q = 'season=' + top.season + '&from_year=' + year + '&to_year=' + year + '&sort=views&sort_forward=false';
             enrich(top.items.map(toCard), function (cards) {
-              call({ title: s.title, url: q, source: 'yani', results: cards, total_pages: 2 });
+              call({ title: s.title, url: q, source: 'yani', results: shown(cards), total_pages: 2 });
             });
           }, function () {
             call();
           });
           get('/anime?limit=' + LIMIT + '&' + s.q, function (list) {
             enrich(list.map(toCard), function (cards) {
-              if (s.random) cards.unshift(randomCard());
-              call({ title: s.title, url: s.q, source: 'yani', results: cards, total_pages: 2 });
+              cards = shown(cards);
+              if (s.random && cards.length) cards.unshift(randomCard());
+              // YaniScreen.java:255-295: the Random row has the dice only, no More tile
+              call({ title: s.title, url: s.q, source: 'yani', results: cards, total_pages: s.random ? 1 : 2 });
             });
           }, function () {
             call();
@@ -705,7 +779,15 @@
       function load(ok, err) {
         Lampa.Api.partNext(parts, parts.length, ok, err);
       }
-      load(oncomplete, onerror);
+      load(oncomplete, function () {
+        if (onerror) onerror();
+        // YaniScreen.java:241-245: every section failed and no card is shown
+        setTimeout(function () {
+          var act = Lampa.Activity.active();
+          var html = act && act.activity && act.activity.render && act.activity.render();
+          if (html && html.find) html.find('.empty__title').text('YummyAnime не ответил. Назад и откройте снова.').end().find('.empty__descr').text('');
+        }, 0);
+      });
       return load;
     },
     list: function (params, oncomplete, onerror) {
@@ -714,7 +796,7 @@
       var pages = section.max ? Math.ceil(section.max / LIMIT) : Infinity;
       get('/anime?limit=' + LIMIT + '&offset=' + (page - 1) * LIMIT + '&' + params.url, function (list) {
         enrich(list.map(toCard), function (cards) {
-          oncomplete({ results: cards, page: page, total_pages: list.length < LIMIT || page >= pages ? page : page + 1 });
+          oncomplete({ results: shown(cards), page: page, total_pages: list.length < LIMIT || page >= pages ? page : page + 1 });
         });
       }, onerror, section.random);
     },
@@ -749,8 +831,9 @@
         });
       };
       var resolve = function (card) {
-        var known = card.tmdb || Lampa.Storage.get(STORE, '{}')[card.yani_url];
-        if (known) return open(card, known);
+        // YaniFilm.java:223-249: a stored 0 (searched, not on TMDB) is a known answer, not searched again
+        var known = card.tmdb !== undefined ? card.tmdb : Lampa.Storage.get(STORE, '{}')[card.yani_url];
+        if (known !== undefined) return open(card, known);
         // List items carry only the Russian title; the full record has other_titles for the TMDB search.
         get('/anime/' + card.yani_url + '?need_videos=false', function (a) {
           search(card, toCard(a));
@@ -922,6 +1005,9 @@
   // The OVAs as one season of Lampa's episodes screen (LampaX Episodes.ovasOf): the header «OVA» with the count, a row
   // per OVA (its picture, «title · kind year») that open(o) answers. Lampa fills row.params itself, so its onEnter is
   // swapped on the way out.
+  function ovaMeta(o) {
+    return [o.vote ? '★ ' + o.vote : '', o.year || '', o.kind, o.rel].filter(Boolean).join(' • ');
+  }
   function ovaSeason(ovas, open, count) {
     return {
       name: 'OVA',
@@ -936,7 +1022,8 @@
           episode_number: i + 1,
           // not 0: Lampa's mark of a row is made from its season and number, and TMDB's specials (season 0) have the same numbers
           season_number: 'ova',
-          name: o.title + (o.kind || o.year ? ' · ' + [o.kind, o.year || ''].filter(Boolean).join(' ') : ''),
+          // YaniOrder.ovaMeta (:274-283): «★ vote • year • kind • relation» after the title (Lampa's row has no second text line)
+          name: o.title + (ovaMeta(o) ? ' · ' + ovaMeta(o) : ''),
           // a dated row: Lampa greys out and counts the days to an undated one; the year is all YummyAnime gives
           air_date: (o.year || 2000) + '-01-01',
           runtime: 0,
