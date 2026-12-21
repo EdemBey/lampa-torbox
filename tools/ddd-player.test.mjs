@@ -216,3 +216,9 @@ assert.equal(L.delayFromFraction(0.5), 0);
 assert.equal(L.delayFromFraction(0.5076), 150);
 assert.equal(L.delayFromFraction(-3), -10000);
 console.log('ddd-player: ok');
+
+// a smart stream of a TorrServer file: its torrent for the OSD stats
+const si = L.smartInfo('http://h:8790/smart/' + 'a'.repeat(40) + '/3/master.m3u8?h264=1&maxh=1080');
+assert.deepStrictEqual(si, { hash: 'a'.repeat(40), index: 3, base: 'http://h:8790/ts' });
+assert.strictEqual(L.smartInfo('http://h/smart/u/master.m3u8?x=1'), null);
+console.log('smartInfo OK');

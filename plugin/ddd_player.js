@@ -245,6 +245,12 @@
       return { hash: decodeURIComponent(h[1]), index: idx ? parseInt(idx[1], 10) : 0, base: url.slice(0, at) };
     };
 
+    // The page's smart stream of a TorrServer file (/smart/<hash>/<index>/master.m3u8): the torrent behind it, for its stats
+    L.smartInfo = function (url) {
+      var m = /^(.*)\/smart\/([0-9a-f]{40})\/(\d+)\/master\.m3u8(\?|$)/.exec(String(url || ''));
+      return m ? { hash: m[2], index: parseInt(m[3], 10), base: m[1] + '/ts' } : null;
+    };
+
     // TorrServer "get" answer -> speed (B/s), peers, % of the file (read bytes over the file's length)
     L.torrentStat = function (json, index) {
       if (!json || typeof json !== 'object') return null;
@@ -1600,7 +1606,7 @@
   }
 
   var pollTorrent = guard(function () {
-    var info = work && DddLogic.streamInfo(work.url);
+    var info = work && (DddLogic.streamInfo(work.url) || DddLogic.smartInfo(work.url));
     if (!info || tsBusy || !(flag('ddd_osd_torrent', true) || !pre.done)) return;
     tsBusy = true;
     var mine = token;
