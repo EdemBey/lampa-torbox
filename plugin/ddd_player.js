@@ -674,6 +674,28 @@
     ddd_s: ['с', 's'],
     ddd_h: ['ч', 'h'],
     ddd_peers: ['пиры', 'peers'],
+    lx_m_voice: ['Озвучка', 'Voice'],
+    lx_m_quality: ['Качество', 'Quality'],
+    lx_m_smart: ['Перекодирование', 'Transcoding'],
+    lx_m_smart_mode: ['Режим', 'Mode'],
+    lx_m_smart_maxh: ['Предел качества при перекодировании', 'Transcoding quality limit'],
+    lx_smart_auto: ['Авто: только если нужно', 'Auto: only when needed'],
+    lx_smart_force: ['Всегда перекодировать', 'Always transcode'],
+    lx_smart_direct: ['Без перекодирования', 'Never transcode'],
+    lx_m_torrent: ['Торрент', 'Torrent'],
+    lx_m_torrent_none: ['Статистики пока нет', 'No stats yet'],
+    lx_m_segments: ['Сегменты LampaX', 'LampaX segments'],
+    lx_m_segments_d: ['Автопропуск и цвета: AniSkip, TheIntroDB, главы', 'Auto-skip and colours: AniSkip, TheIntroDB, chapters'],
+    lx_color: ['Цвет', 'Colour'],
+    ddd_color_op: ['Цвет: опенинг', 'Colour: opening'],
+    ddd_color_ed: ['Цвет: эндинг', 'Colour: ending'],
+    ddd_color_recap: ['Цвет: пересказ', 'Colour: recap'],
+    ddd_color_preview: ['Цвет: превью', 'Colour: preview'],
+    lx_red: ['Красный', 'Red'],
+    lx_blue: ['Синий', 'Blue'],
+    lx_purple: ['Фиолетовый', 'Purple'],
+    lx_on: ['Вкл', 'On'],
+    lx_off: ['Выкл', 'Off'],
     ddd_buffer: ['буфер', 'buffer']
   };
 
@@ -775,7 +797,7 @@
       line.append($('<div class="player-panel__timeline-segment ddd-mark"></div>').css({
         left: a / dur * 100 + '%',
         width: (b - a) / dur * 100 + '%',
-        background: DddLogic.colors[s.type],
+        background: segColor(s.type),
         opacity: 0.75
       }));
     });
@@ -908,7 +930,7 @@
     var bar = strip.find('.ddd-strip__bar').empty();
     var pct = function (x) { return Math.max(0, Math.min(100, x / dur * 100)) + '%'; };
     segs.forEach(function (s) {
-      bar.append($('<i class="ddd-strip__band"></i>').css({ left: pct(s.start), width: (Math.min(dur, s.end) - Math.min(dur, s.start)) / dur * 100 + '%', background: DddLogic.colors[s.type] }));
+      bar.append($('<i class="ddd-strip__band"></i>').css({ left: pct(s.start), width: (Math.min(dur, s.end) - Math.min(dur, s.start)) / dur * 100 + '%', background: segColor(s.type) }));
     });
     ticksOf(dur).forEach(function (c) {
       bar.append($('<i class="ddd-strip__tick"></i>').css({ left: pct(c.start) }));
@@ -1149,7 +1171,8 @@
       ac3: can('audio/mp4; codecs="ac-3"'),
       eac3: can('audio/mp4; codecs="ec-3"'),
       mkv: !!document.createElement('video').canPlayType('video/x-matroska'),
-      gpu: flag('torbox_smart_gpu', false)
+      gpu: flag('torbox_smart_gpu', false),
+      force: store('lx_smart_mode', 'auto') === 'force'
     };
     return Object.keys(caps).filter(function (k) { return caps[k]; }).map(function (k) { return k + '=1'; }).join('&')
       + '&maxh=' + (parseInt(store('torbox_smart_maxh', '1080'), 10) || 1080) + '&sid=' + Math.random().toString(36).slice(2, 10);
@@ -1167,6 +1190,120 @@
     seekAfter = v.currentTime;
     Lampa.PlayerPanel.listener.send('quality', { name: 'adelay', url: url });
     return true;
+  }
+
+  // ---- the player's «Settings» menu: a LampaX part after Lampa's own items (Lampa builds it in one function, no hook) ----
+
+  // DDD's band colours (SkipSegmentsLogic.BAND_COLORS) and each type's default (defaultColorIndex)
+  var COLORS = ['#ffc400', '#ffffff', '#e53935', '#43a047', '#1e88e5', '#8e24aa'];
+  var COLOR_DEF = { op: '0', ed: '2', recap: '4', preview: '5' };
+  function segColor(type) {
+    return COLORS[parseInt(store('ddd_color_' + type, COLOR_DEF[type] || '0'), 10)] || COLORS[0];
+  }
+
+  function reopenSettings() {
+    setTimeout(function () { $('.player-panel__settings').trigger('hover:enter'); }, 50);
+  }
+
+  // a list of choices for one setting; Back returns to the settings menu
+  function choose(title, name, def, values, after) {
+    var cur = String(store(name, def));
+    Lampa.Select.show({
+      title: title,
+      items: values.map(function (v) { return { title: v[1], value: v[0], selected: v[0] === cur }; }),
+      onSelect: function (a) {
+        Lampa.Storage.set(name, a.value);
+        if (after) after(a.value);
+        reopenSettings();
+      },
+      onBack: reopenSettings
+    });
+  }
+
+  function subMenuOf(title, items) {
+    Lampa.Select.show({ title: title, items: items, onBack: reopenSettings });
+  }
+
+  // The playing TorrServer file again at the same position, as the transcoding mode now says (as applyAudioDelay switches)
+  function reloadSmart() {
+    var v = video();
+    var info = work && (DddLogic.smartInfo(work.url) || DddLogic.streamInfo(work.url));
+    if (!v || !info) return;
+    var direct = store('lx_smart_mode', 'auto') === 'direct';
+    var url = direct ? tsBase(info) + '/stream/video?link=' + info.hash + '&index=' + info.index + '&play'
+      : DddLogic.smartFromDirect(helperBase(), info, audioDelayMs(), smartCaps());
+    seekAfter = v.currentTime;
+    Lampa.PlayerPanel.listener.send('quality', { name: 'lx', url: url });
+  }
+
+  function smartMenu() {
+    subMenuOf(t('lx_m_smart'), [
+      { title: t('lx_m_smart_mode'), subtitle: t('lx_smart_' + store('lx_smart_mode', 'auto')), onSelect: function () {
+        choose(t('lx_m_smart_mode'), 'lx_smart_mode', 'auto', [['auto', t('lx_smart_auto')], ['force', t('lx_smart_force')], ['direct', t('lx_smart_direct')]], reloadSmart);
+      } },
+      { title: t('lx_m_smart_maxh'), subtitle: store('torbox_smart_maxh', '1080') + 'p', onSelect: function () {
+        choose(t('lx_m_smart_maxh'), 'torbox_smart_maxh', '1080', [['2160', '2160p'], ['1440', '1440p'], ['1080', '1080p'], ['720', '720p'], ['480', '480p']], function () {
+          if (store('lx_smart_mode', 'auto') !== 'direct') reloadSmart();
+        });
+      } }
+    ]);
+  }
+
+  function torrentMenu() {
+    var yes = function (name, def) { return flag(name, def) ? t('lx_on') : t('lx_off'); };
+    var toggle = function (name, def) { return function () { Lampa.Storage.set(name, !flag(name, def)); reopenSettings(); }; };
+    subMenuOf(t('lx_m_torrent'), [
+      { title: tsText || t('lx_m_torrent_none'), noenter: true, ghost: !tsText },
+      { title: t('ddd_osd_torrent'), subtitle: yes('ddd_osd_torrent', true), onSelect: toggle('ddd_osd_torrent', true) },
+      { title: t('ddd_torrent_wait'), subtitle: yes('ddd_torrent_wait', true), onSelect: toggle('ddd_torrent_wait', true) }
+    ]);
+  }
+
+  function segmentsMenu() {
+    var delays = [['off', t('ddd_off')], ['0', t('ddd_now')]].concat([1, 2, 3, 5, 10].map(function (n) { return [String(n), n + ' ' + t('ddd_s')]; }));
+    var colors = [t('ddd_yellow'), t('ddd_white'), t('lx_red'), t('ddd_green'), t('lx_blue'), t('lx_purple')].map(function (c, i) { return [String(i), c]; });
+    var items = [{ title: t('ddd_marks'), subtitle: flag('ddd_marks', true) ? t('lx_on') : t('lx_off'), onSelect: function () {
+      Lampa.Storage.set('ddd_marks', !flag('ddd_marks', true));
+      drawMarks();
+      reopenSettings();
+    } }];
+    DddLogic.types.forEach(function (ty) {
+      var d = store('ddd_auto_' + ty, 'off');
+      items.push({ title: t('ddd_auto_' + ty), subtitle: d === 'off' ? t('ddd_off') : d === '0' ? t('ddd_now') : d + ' ' + t('ddd_s'), onSelect: function () {
+        choose(t('ddd_auto_' + ty), 'ddd_auto_' + ty, 'off', delays);
+      } });
+      items.push({ title: t('lx_color') + ': ' + t('ddd_ch_' + ty), subtitle: colors[parseInt(store('ddd_color_' + ty, COLOR_DEF[ty]), 10)][1], onSelect: function () {
+        choose(t('lx_color') + ': ' + t('ddd_ch_' + ty), 'ddd_color_' + ty, COLOR_DEF[ty], colors, drawMarks);
+      } });
+    });
+    subMenuOf(t('lx_m_segments'), items);
+  }
+
+  function extendSettings(params) {
+    var tracks = $('.player-panel__tracks'), quality = $('.player-panel__quality');
+    var info = work && (DddLogic.smartInfo(work.url) || DddLogic.streamInfo(work.url));
+    var add = [{ title: 'LampaX', separator: true }];
+    if (tracks.length && !tracks.hasClass('hide')) add.push({ title: t('lx_m_voice'), onSelect: function () { tracks.trigger('hover:enter'); } });
+    if (quality.length && !quality.hasClass('hide')) add.push({ title: t('lx_m_quality'), subtitle: quality.text().trim(), onSelect: function () { quality.trigger('hover:enter'); } });
+    if (audioDelayKind()) add.push({ title: t('ddd_audio_delay'), subtitle: DddLogic.delayFormat(audioDelayMs(), delayUnits()), onSelect: function () { openDelay('audio'); } });
+    if (info) {
+      add.push({ title: t('lx_m_smart'), subtitle: t('lx_smart_' + store('lx_smart_mode', 'auto')), onSelect: smartMenu });
+      add.push({ title: t('lx_m_torrent'), subtitle: tsText, onSelect: torrentMenu });
+    }
+    add.push({ title: t('lx_m_segments'), subtitle: t('lx_m_segments_d'), onSelect: segmentsMenu });
+    params.items = params.items.concat(add);
+  }
+
+  function hookSettings() {
+    if (!Lampa.Select || Lampa.Select.lxHooked) return;
+    var show = Lampa.Select.show;
+    Lampa.Select.lxHooked = true;
+    Lampa.Select.show = function (params) {
+      try {
+        if (params && params.items && Lampa.Player.opened() && params.title === Lampa.Lang.translate('title_settings')) extendSettings(params);
+      } catch (e) {}
+      return show.apply(this, arguments);
+    };
   }
 
   // The first item of the voice menu: the delay, or why there is none
@@ -1811,6 +1948,10 @@
     DddLogic.types.forEach(function (ty) {
       pick('ddd_auto_' + ty, 'off', autoDelays);
     });
+    var colorNames = [t('ddd_yellow'), t('ddd_white'), t('lx_red'), t('ddd_green'), t('lx_blue'), t('lx_purple')];
+    DddLogic.types.forEach(function (ty) {
+      pick('ddd_color_' + ty, COLOR_DEF[ty], colorNames.map(function (c, i) { return [String(i), c]; }));
+    });
 
     title('ddd_sec_audio');
     pick('ddd_audio_mem', 'playlist', off.concat([['playlist', t('ddd_mem_playlist')], ['title', t('ddd_mem_title')]]));
@@ -1848,6 +1989,7 @@
     addLang();
     addSettings();
     applyStyle();
+    hookSettings();
     Lampa.Player.listener.follow('create', onCreate);
     Lampa.Player.listener.follow('start', onStart);
     Lampa.Player.listener.follow('destroy', onDestroy);

@@ -190,8 +190,12 @@ try {
       mkv: !!document.createElement('video').canPlayType('video/x-matroska'),
       gpu: Lampa.Storage.get('torbox_smart_gpu', false) === true || Lampa.Storage.get('torbox_smart_gpu', false) === 'true',
     };
+    // the player menu's «Transcoding» (ddd_player.js): always transcode asks the server for it
+    if (smartMode() === 'force') caps.force = true;
     return Object.keys(caps).filter((k) => caps[k]).map((k) => k + '=1').join('&') + '&maxh=' + (parseInt(Lampa.Storage.get('torbox_smart_maxh', '1080'), 10) || 1080) + '&sid=' + smartSid;
   };
+  // «Transcoding» in the player menu: auto (the server decides), force (always), direct (never: the file as it is)
+  const smartMode = () => String(Lampa.Storage.get('lx_smart_mode', 'auto') || 'auto');
 
   // Lampa's CUB preroll («Advertising») plays before any video it doesn't take for a continuation; the TV app has none.
   // As online_mod's startPlayer: the item is marked continue_play and is the player playlist's own entry, so Lampa skips it.
@@ -243,7 +247,7 @@ try {
     // the helper also serves /smart: ffmpeg makes what this browser can't play; anything else keeps the direct link
     async play(tid, fid) {
       const direct = TorrServer.link(tid, fid);
-      if (!TorrServer.ours()) return direct;
+      if (!TorrServer.ours() || smartMode() === 'direct') return direct;
       const q = smartQuery();
       try {
         const r = await fetch(`${helper()}/smart/${String(tid).slice(3)}/${encodeURIComponent(fid)}/info.json?${q}`);
@@ -330,10 +334,10 @@ try {
     // the link for the chosen file: asks the server, so a playable file keeps its direct link
     async link(url, name, any) {
       Smart.raw = url;
-      if (!Smart.cdn(url) || !(await Smart.available())) return url;
+      if (!Smart.cdn(url) || smartMode() === 'direct' || !(await Smart.available())) return url;
       // the error retry must be armed for a raw link too, not only after a smart one
       TorrServer.watch();
-      if (!(any || Smart.hinted(name))) return url;
+      if (!(any || smartMode() === 'force' || Smart.hinted(name))) return url;
       try {
         const r = await fetch(helper() + '/smart/source', { method: 'POST', body: JSON.stringify({ url }) });
         if (!r.ok) return url;
@@ -5695,6 +5699,14 @@ try {
       torbox_ts_auth: { ru: 'TorrServer: неверный логин или пароль (Настройки → TorrServer)', en: 'TorrServer: wrong login or password (Settings → TorrServer)', uk: 'TorrServer: невірний логін або пароль (Налаштування → TorrServer)' },
       torbox_ts_builtin_name: { ru: 'Встроенный TorrServer LampaX', en: 'Built-in TorrServer LampaX', uk: 'Вбудований TorrServer LampaX' },
       torbox_ts_builtin_desc: { ru: 'TorrServer этого сервера, с перекодированием под браузер. Выключено — ссылка ниже, с логином и паролем', en: 'This server\'s TorrServer, with transcoding for the browser. Off: the link below, with its login', uk: 'TorrServer цього сервера, з перекодуванням під браузер. Вимкнено — посилання нижче, з логіном і паролем' },
+      torbox_ts_cache: { ru: 'Кеш TorrServer', en: 'TorrServer cache', uk: 'Кеш TorrServer' },
+      torbox_ts_cache_d: { ru: 'Сколько видео держится в памяти впереди: больше — меньше остановок на медленной раздаче', en: 'How much video is kept ahead in memory: more means fewer stalls on a slow torrent', uk: 'Скільки відео тримається в пам\'яті попереду: більше — менше зупинок на повільній роздачі' },
+      torbox_ts_preload: { ru: 'Предзагрузка', en: 'Preload', uk: 'Передзавантаження' },
+      torbox_ts_preload_d: { ru: 'Какая часть кеша скачивается до начала просмотра', en: 'How much of the cache is downloaded before playback starts', uk: 'Яка частина кешу завантажується до початку перегляду' },
+      torbox_ts_conns: { ru: 'Соединения с пирами', en: 'Peer connections', uk: 'З\'єднання з пірами' },
+      torbox_ts_conns_d: { ru: 'Сколько пиров качать одновременно', en: 'How many peers to download from at once', uk: 'Скільки пірів качати одночасно' },
+      torbox_ts_saved: { ru: 'TorrServer: сохранено', en: 'TorrServer: saved', uk: 'TorrServer: збережено' },
+      torbox_ts_not_saved: { ru: 'TorrServer: не сохранено', en: 'TorrServer: not saved', uk: 'TorrServer: не збережено' },
       torbox_ts_wait: { ru: 'TorrServer: ищем пиров, найдено', en: 'TorrServer: looking for peers, found', uk: 'TorrServer: шукаємо пірів, знайдено' },
       torbox_loading_add: {
         ru: 'TorBox: Добавление магнета...',
@@ -6174,6 +6186,39 @@ try {
           },
         });
       }
+
+      // Settings → TorrServer: the built-in TorrServer's cache, preload and connections, read from it and set on it at once
+      // (server/torrserver.mjs lets only these through); Lampa's storage only mirrors them for the select
+      const TS_FIELDS = [
+        { name: 'lx_ts_cache', key: 'CacheSize', title: 'torbox_ts_cache', values: { 64: '64 MB', 128: '128 MB', 256: '256 MB', 512: '512 MB', 1024: '1 GB' }, def: '256', toTs: (v) => +v * 1048576, fromTs: (v) => String(Math.round(v / 1048576)) },
+        { name: 'lx_ts_preload', key: 'PreloadCache', title: 'torbox_ts_preload', values: { 0: '0%', 25: '25%', 50: '50%', 75: '75%', 95: '95%' }, def: '50', toTs: (v) => +v, fromTs: (v) => String(v) },
+        { name: 'lx_ts_conns', key: 'ConnectionsLimit', title: 'torbox_ts_conns', values: { 25: '25', 50: '50', 100: '100', 200: '200' }, def: '100', toTs: (v) => +v, fromTs: (v) => String(v) },
+      ];
+      const tsSettings = (body) => fetch(helper() + '/ts/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+        .then((r) => (r.ok ? r.json().catch(() => ({})) : Promise.reject(new Error('TorrServer ' + r.status))));
+      TS_FIELDS.forEach((f) => {
+        Lampa.SettingsApi.addParam({
+          component: 'server',
+          param: { name: f.name, type: 'select', values: f.values, default: f.def },
+          field: { name: translate(f.title), description: translate(f.title + '_d') },
+          onRender: (field) => {
+            if (!TorrServer.ours()) return field.hide();
+            // the server's own value, not what this device chose last
+            tsSettings({ action: 'get' }).then((cur) => {
+              const v = cur && cur[f.key] != null ? f.fromTs(cur[f.key]) : '';
+              if (!v) return;
+              Lampa.Storage.set(f.name, v);
+              field.find('.settings-param__value').text(f.values[v] || v);
+            }, () => {});
+          },
+          onChange: (v) => {
+            tsSettings({ action: 'set', sets: { [f.key]: f.toTs(v) } }).then(
+              () => Lampa.Noty.show(translate('torbox_ts_saved')),
+              (e) => Lampa.Noty.show(translate('torbox_ts_not_saved') + ': ' + e.message)
+            );
+          },
+        });
+      });
 
       // Smart stream (server/smart.mjs): only when the page's own helper is the TorrServer
       Lampa.SettingsApi.addParam({
