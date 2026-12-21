@@ -1205,18 +1205,19 @@
     setTimeout(function () { $('.player-panel__settings').trigger('hover:enter'); }, 50);
   }
 
-  // a list of choices for one setting; Back returns to the settings menu
-  function choose(title, name, def, values, after) {
+  // a list of choices for one setting; a pick and Back return to the menu it was opened from (parent), not the top one
+  function choose(title, name, def, values, after, parent) {
     var cur = String(store(name, def));
+    var up = function () { setTimeout(parent || reopenSettings, 50); };
     Lampa.Select.show({
       title: title,
       items: values.map(function (v) { return { title: v[1], value: v[0], selected: v[0] === cur }; }),
       onSelect: function (a) {
         Lampa.Storage.set(name, a.value);
         if (after) after(a.value);
-        reopenSettings();
+        up();
       },
-      onBack: reopenSettings
+      onBack: up
     });
   }
 
@@ -1239,19 +1240,19 @@
   function smartMenu() {
     subMenuOf(t('lx_m_smart'), [
       { title: t('lx_m_smart_mode'), subtitle: t('lx_smart_' + store('lx_smart_mode', 'auto')), onSelect: function () {
-        choose(t('lx_m_smart_mode'), 'lx_smart_mode', 'auto', [['auto', t('lx_smart_auto')], ['force', t('lx_smart_force')], ['direct', t('lx_smart_direct')]], reloadSmart);
+        choose(t('lx_m_smart_mode'), 'lx_smart_mode', 'auto', [['auto', t('lx_smart_auto')], ['force', t('lx_smart_force')], ['direct', t('lx_smart_direct')]], reloadSmart, smartMenu);
       } },
       { title: t('lx_m_smart_maxh'), subtitle: store('torbox_smart_maxh', '1080') + 'p', onSelect: function () {
         choose(t('lx_m_smart_maxh'), 'torbox_smart_maxh', '1080', [['2160', '2160p'], ['1440', '1440p'], ['1080', '1080p'], ['720', '720p'], ['480', '480p']], function () {
           if (store('lx_smart_mode', 'auto') !== 'direct') reloadSmart();
-        });
+        }, smartMenu);
       } }
     ]);
   }
 
   function torrentMenu() {
     var yes = function (name, def) { return flag(name, def) ? t('lx_on') : t('lx_off'); };
-    var toggle = function (name, def) { return function () { Lampa.Storage.set(name, !flag(name, def)); reopenSettings(); }; };
+    var toggle = function (name, def) { return function () { Lampa.Storage.set(name, !flag(name, def)); setTimeout(torrentMenu, 50); }; };
     subMenuOf(t('lx_m_torrent'), [
       { title: tsText || t('lx_m_torrent_none'), noenter: true, ghost: !tsText },
       { title: t('ddd_osd_torrent'), subtitle: yes('ddd_osd_torrent', true), onSelect: toggle('ddd_osd_torrent', true) },
@@ -1265,15 +1266,15 @@
     var items = [{ title: t('ddd_marks'), subtitle: flag('ddd_marks', true) ? t('lx_on') : t('lx_off'), onSelect: function () {
       Lampa.Storage.set('ddd_marks', !flag('ddd_marks', true));
       drawMarks();
-      reopenSettings();
+      setTimeout(segmentsMenu, 50);
     } }];
     DddLogic.types.forEach(function (ty) {
       var d = store('ddd_auto_' + ty, 'off');
       items.push({ title: t('ddd_auto_' + ty), subtitle: d === 'off' ? t('ddd_off') : d === '0' ? t('ddd_now') : d + ' ' + t('ddd_s'), onSelect: function () {
-        choose(t('ddd_auto_' + ty), 'ddd_auto_' + ty, 'off', delays);
+        choose(t('ddd_auto_' + ty), 'ddd_auto_' + ty, 'off', delays, null, segmentsMenu);
       } });
       items.push({ title: t('lx_color') + ': ' + t('ddd_ch_' + ty), subtitle: colors[parseInt(store('ddd_color_' + ty, COLOR_DEF[ty]), 10)][1], onSelect: function () {
-        choose(t('lx_color') + ': ' + t('ddd_ch_' + ty), 'ddd_color_' + ty, COLOR_DEF[ty], colors, drawMarks);
+        choose(t('lx_color') + ': ' + t('ddd_ch_' + ty), 'ddd_color_' + ty, COLOR_DEF[ty], colors, drawMarks, segmentsMenu);
       } });
     });
     subMenuOf(t('lx_m_segments'), items);
