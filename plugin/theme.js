@@ -707,8 +707,16 @@
     // the rows area ends right after one (shrunk) row, so the next row's title never peeks in at any window height;
     // it runs to the window's bottom edge: a gap there cut the year and a title's second line off the cards
     // rows differ by a few px (caption lines): take the shortest, so a taller row loses only its last blank pixels to the fade
-    var lines = bb.on ? document.querySelectorAll('.activity--active .items-line') : [], m = 0, h = H - rows;
-    for (var i = 0; i < lines.length && i < 8; i++) if (lines[i].offsetHeight && (!m || lines[i].offsetHeight < m)) m = lines[i].offsetHeight;
+    // a row whose cards carry no caption («Сейчас смотрят») is shorter by two lines of text: counted, it cut every captioned
+    // row's titles into the fade, so it counts only when no row has captions
+    var lines = bb.on ? document.querySelectorAll('.activity--active .items-line') : [], m = 0, mc = 0, h = H - rows;
+    for (var i = 0; i < lines.length && i < 8; i++) {
+      var lh = lines[i].offsetHeight, t = lines[i].querySelector('.card__title');
+      if (!lh) continue;
+      if (!m || lh < m) m = lh;
+      if (t && t.offsetHeight && (!mc || lh < mc)) mc = lh;
+    }
+    if (mc) m = mc;
     if (m) h = Math.min(h, m + z.tail);
     h = Math.max(80, h);
     var B = 'body.lampa-theme--billboard ';
@@ -966,6 +974,9 @@
 
   apply();
   addSettingSoon();
+  // the film's own backdrop at 1280 px behind the billboard, as the TV app shows it (lampa-defaults.js does the same in the
+  // Docker image): Lampa's default «simple» is a 200 px blur, next to nothing on a TV app without that file; a choice stays
+  try { if (localStorage.getItem('background_type') === null && window.Lampa && Lampa.Storage) Lampa.Storage.set('background_type', 'poster'); } catch (e) {}
 
   if (window.Lampa) {
     if (window.appready) ready();
