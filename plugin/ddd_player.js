@@ -1293,7 +1293,7 @@
       setTimeout(segmentsMenu, 50);
     } }];
     DddLogic.types.forEach(function (ty) {
-      var d = store('ddd_auto_' + ty, AUTO_DEF[ty] || 'off');
+      var d = String(store('ddd_auto_' + ty, AUTO_DEF[ty] || 'off')); // Lampa may hand a stored '0' back as 0
       items.push({ title: t('ddd_auto_' + ty), subtitle: d === 'off' ? t('ddd_off') : d === '0' ? t('ddd_now') : d + ' ' + t('ddd_s'), onSelect: function () {
         choose(t('ddd_auto_' + ty), 'ddd_auto_' + ty, AUTO_DEF[ty] || 'off', delays, null, segmentsMenu);
       } });
