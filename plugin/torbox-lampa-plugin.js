@@ -206,12 +206,18 @@ try {
 
   // TorrServer for torrents with no TorBox key: the Docker image's own (/ts, «Built-in TorrServer LampaX» in Settings →
   // TorrServer), else the link picked in Lampa's TorrServer settings, with its login; a torrent is 'ts:<hash>' as its id
+  // The LampaX helper (server/: /ts, /smart): Settings → Alloha's server address, which the Docker image sets to the page's
+  // own (lampa-defaults.js) and a TV app is given by hand; a TV app's page is file://, so the page's origin never is it
+  const helper = () => {
+    const s = String(Lampa.Storage.get('online_mod_alloha_server', '') || '').trim().replace(/\/+$/, '');
+    return s && !/^https?:\/\//i.test(s) ? 'http://' + s : s;
+  };
   const TorrServer = {
     names: new Map(),
-    // set only by the Docker image (lampa-defaults.js): elsewhere there is no /ts
-    builtin: () => localStorage.getItem('lx_ts_builtin') === 'true',
+    // «Built-in TorrServer LampaX» (on by default): the helper's /ts, wherever a helper is set
+    builtin: () => localStorage.getItem('lx_ts_builtin') !== 'false' && !!helper(),
     base() {
-      if (TorrServer.builtin()) return location.origin + '/ts';
+      if (TorrServer.builtin()) return helper() + '/ts';
       const two = Lampa.Storage.get('torrserver_use_link', 'one') === 'two';
       const s = String(Lampa.Storage.get(two ? 'torrserver_url_two' : 'torrserver_url', '') || Lampa.Storage.get(two ? 'torrserver_url' : 'torrserver_url_two', '') || '').trim().replace(/\/+$/, '');
       return s && !/^https?:\/\//i.test(s) ? 'http://' + s : s;
@@ -228,7 +234,7 @@ try {
       return `${TorrServer.base()}/stream/${encodeURIComponent(name)}?link=${hash}&index=${encodeURIComponent(fid)}&play`;
     },
     // the page's own helper (it serves /smart too); any other TorrServer gets the direct link only
-    ours: () => !!TorrServer.base() && TorrServer.base().startsWith(location.origin),
+    ours: () => !!helper() && TorrServer.base().startsWith(helper()),
     // the player url that made a smart stream, and its config for the one retry with a forced transcode
     smartUrl: '',
     lastCfg: null,
@@ -240,11 +246,11 @@ try {
       if (!TorrServer.ours()) return direct;
       const q = smartQuery();
       try {
-        const r = await fetch(`${location.origin}/smart/${String(tid).slice(3)}/${encodeURIComponent(fid)}/info.json?${q}`);
+        const r = await fetch(`${helper()}/smart/${String(tid).slice(3)}/${encodeURIComponent(fid)}/info.json?${q}`);
         if (!r.ok) return direct;
         const info = await r.json();
         if (info.direct) return direct;
-        TorrServer.smartUrl = location.origin + info.url;
+        TorrServer.smartUrl = helper() + info.url;
         TorrServer.retried = false;
         TorrServer.watch();
         return TorrServer.smartUrl;
@@ -279,7 +285,7 @@ try {
     // «Transcode on GPU»'s status line: what the server's startup probe found
     async gpuStatus() {
       try {
-        const r = await fetch(location.origin + '/smart/caps');
+        const r = await fetch(helper() + '/smart/caps');
         return (await r.json()).gpu === 'vaapi' ? translate('torbox_smart_gpu_found') : translate('torbox_smart_gpu_none');
       } catch (e) { return translate('torbox_smart_gpu_none'); }
     },
@@ -314,7 +320,7 @@ try {
     ok: false,
     raw: '', // the TorBox link last handed to the player as it is, for the retry through /smart
     available() {
-      Smart.avail = Smart.avail || fetch(location.origin + '/smart/caps', { signal: AbortSignal.timeout(5000) }).then((r) => (r.ok ? r.json() : null)).then((j) => !!(j && j.gpu), () => false).then((ok) => (Smart.ok = ok));
+      Smart.avail = Smart.avail || fetch(helper() + '/smart/caps', { signal: AbortSignal.timeout(5000) }).then((r) => (r.ok ? r.json() : null)).then((j) => !!(j && j.gpu), () => false).then((ok) => (Smart.ok = ok));
       return Smart.avail;
     },
     // the CDN itself, or Torrentio's TorBox resolve link (a film's direct_url), which redirects there
@@ -329,10 +335,10 @@ try {
       TorrServer.watch();
       if (!(any || Smart.hinted(name))) return url;
       try {
-        const r = await fetch(location.origin + '/smart/source', { method: 'POST', body: JSON.stringify({ url }) });
+        const r = await fetch(helper() + '/smart/source', { method: 'POST', body: JSON.stringify({ url }) });
         if (!r.ok) return url;
         const { token } = await r.json();
-        const i = await fetch(`${location.origin}/smart/${token}/0/info.json?${smartQuery()}`);
+        const i = await fetch(`${helper()}/smart/${token}/0/info.json?${smartQuery()}`);
         // Torrentio sent its clip instead of the file: say why, as the player would only show "corrupted"
         if (i.status === 409) {
           const why = await i.text();
@@ -342,13 +348,13 @@ try {
         const info = await i.json();
         TorrServer.watch();
         if (info.direct) return url;
-        TorrServer.smartUrl = location.origin + info.url;
+        TorrServer.smartUrl = helper() + info.url;
         TorrServer.retried = false;
         return TorrServer.smartUrl;
       } catch (e) { return url; }
     },
     // a playlist item: no probe at build time, the server answers when the item is played
-    item: (url, name) => (Smart.cdn(url) && Smart.hinted(name) && Smart.ok ? `${location.origin}/smart/u/master.m3u8?url=${encodeURIComponent(url)}&${smartQuery()}` : url),
+    item: (url, name) => (Smart.cdn(url) && Smart.hinted(name) && Smart.ok ? `${helper()}/smart/u/master.m3u8?url=${encodeURIComponent(url)}&${smartQuery()}` : url),
   };
 
   const Config = {
@@ -6153,7 +6159,7 @@ try {
       ];
 
       // Settings → TorrServer: the Docker image's own TorrServer or Lampa's links (lampa-defaults.js sets them up at start)
-      if (localStorage.getItem('lx_ts_builtin') !== null) {
+      if (helper()) {
         Lampa.SettingsApi.addParam({
           component: 'server',
           param: { name: 'lx_ts_builtin', type: 'trigger', default: true },
@@ -6162,7 +6168,7 @@ try {
           onRender: (field) => setTimeout(() => { if (field.parent().length) field.parent().prepend(field); }),
           onChange: (v) => {
             const on = v === true || v === 'true';
-            if (on) Lampa.Storage.set('torrserver_url_two', location.origin + '/ts');
+            if (on) Lampa.Storage.set('torrserver_url_two', helper() + '/ts');
             else if (/\/ts\/?$/.test(Lampa.Storage.get('torrserver_url_two', ''))) Lampa.Storage.set('torrserver_url_two', '');
             Lampa.Storage.set('torrserver_use_link', on ? 'two' : 'one');
           },

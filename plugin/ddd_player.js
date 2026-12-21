@@ -1124,7 +1124,7 @@
     if (!url || work.voiceovers) return null;
     if (DddLogic.isSmart(url)) return 'smart';
     var info = DddLogic.streamInfo(url);
-    return info && tsBase(info).indexOf(location.origin) === 0 ? 'direct' : null;
+    return info && helperBase() && tsBase(info).indexOf(helperBase()) === 0 ? 'direct' : null;
   }
 
   function audioDelayMs(item) {
@@ -1162,7 +1162,7 @@
     var kind = audioDelayKind();
     var v = video();
     if (!kind || !v) return false;
-    var url = kind === 'smart' ? DddLogic.smartUrl(work.url, ms) : ms ? DddLogic.smartFromDirect(location.origin, DddLogic.streamInfo(work.url), ms, smartCaps()) : '';
+    var url = kind === 'smart' ? DddLogic.smartUrl(work.url, ms) : ms ? DddLogic.smartFromDirect(helperBase(), DddLogic.streamInfo(work.url), ms, smartCaps()) : '';
     if (!url) return false;
     seekAfter = v.currentTime;
     Lampa.PlayerPanel.listener.send('quality', { name: 'adelay', url: url });
@@ -1556,6 +1556,13 @@
     var waiting = v && v.readyState < 3;
     if (tsText && flag('ddd_osd_torrent', true) && (waiting || $('.player-panel').hasClass('panel--visible'))) lines.push('<div>' + tsText + '</div>');
     osd.html(lines.join(''));
+  }
+
+  // The LampaX helper (/ts, /smart): Settings → Alloha's server address, the page's own in the Docker image; a TV app's
+  // page is file://, so its origin never is the helper
+  function helperBase() {
+    var s = String(store('online_mod_alloha_server', '') || '').trim().replace(/\/+$/, '');
+    return s && !/^https?:\/\//i.test(s) ? 'http://' + s : s;
   }
 
   // Lampa's TorrServer login, sent as Lampa sends it (a TorrServer with a password answers 401 without it)
