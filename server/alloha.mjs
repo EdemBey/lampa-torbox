@@ -14,7 +14,7 @@ import { handleTurbo, ownEmbed } from './turbo.mjs';
 import { handleRezka, isRezkaPath } from './rezka.mjs';
 import { handleTorbox } from './torbox.mjs';
 import { serveStatic } from './static.mjs';
-import { handleTorrserver } from './torrserver.mjs';
+import { handleTorrserver, tsDefaults } from './torrserver.mjs';
 import { handleSmart } from './smart.mjs';
 import { yaniTarget, readCapped } from './yani.mjs';
 
@@ -877,4 +877,4 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) http.createServer(async 
     console.error(url.pathname, e.message);
     if (!res.headersSent) send(res, 502, e.message); else res.end();
   }
-}).listen(PORT, '0.0.0.0', () => console.log(`alloha helper on :${PORT}`));
+}).listen(PORT, '0.0.0.0', () => { console.log(`alloha helper on :${PORT}`); tsDefaults(); });
