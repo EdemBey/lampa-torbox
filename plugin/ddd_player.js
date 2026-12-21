@@ -51,18 +51,113 @@
       return a.start - b.start;
     }
 
-    // Lampa's own segments (data.segments: {ad: [{start,end}], skip: [{start,end}]}, seconds): ad stays ad; skip («intro and
-    // other») is the opening in the first half of the video, the ending in the second
+    // ---- Lampa's own segments (Lampa's player Segments: set, adjust, mapSegment, pruneSkipDuplicates), the same rules ----
+    // A list made for a video of ref seconds (duration_ms) is moved onto this one: a shorter video keeps it as is (cut at
+    // the start), the first 30 s (a logo) stay, the ending is tied to the file's end, the rest moves by the difference
+    function lampaHead(skip) {
+      var head = null;
+      skip.forEach(function (s) { if (!head || (s.start || 0) < (head.start || 0)) head = s; });
+      return head;
+    }
+    function lampaIntro(skip, ref) {
+      var head = null, limit = ref > 0 ? ref * 0.45 : Infinity;
+      skip.forEach(function (s) {
+        var st = s.start || 0;
+        if (st < 30 || st > limit) return;
+        if (!head || st > (head.start || 0)) head = s;
+      });
+      return head || lampaHead(skip);
+    }
+    function lampaTail(skip, ref) {
+      var tail = null, limit = ref > 0 ? ref * 0.55 : Infinity;
+      skip.forEach(function (s) {
+        var st = s.start || 0;
+        if (st < 30 || (ref > 0 && st < limit)) return;
+        if (!tail || (s.end || 0) > (tail.end || 0)) tail = s;
+      });
+      return tail;
+    }
+    function lampaMap(s, duration, ref, isTail, creditRef, tailStart) {
+      var start = s.start || 0, end = s.end || 0;
+      if (!ref || Math.abs(duration - ref) <= 2) return { start: start, end: end };
+      var slack = duration - ref;
+      if (slack < 0) return { start: start, end: end };
+      if (isTail) {
+        var ms = duration - Math.max(1, end - start);
+        if (creditRef > 0 && slack < creditRef) ms -= Math.floor(slack * 0.3);
+        return { start: Math.max(0, Math.min(duration - 1, ms)), end: duration };
+      }
+      if (start < 30) return { start: start, end: end };
+      var width = end - start || 1, base = duration - (ref - start), c;
+      if (slack <= 20 && tailStart > start) {
+        var mapped = Math.max(base, start + Math.floor(start / 45) + (slack <= 10 ? Math.floor(slack * 2) : Math.floor(slack * 0.75)));
+        c = { start: mapped, end: mapped + width };
+      } else {
+        c = { start: base, end: duration - (ref - end) };
+        if (creditRef > 0 && slack < creditRef) {
+          var anchor = start + Math.floor(slack * 0.84);
+          var softened = start + Math.floor(start / 45) + Math.floor(slack * 0.52);
+          c.start = base > anchor ? anchor : base + Math.floor(slack * 0.2);
+          if (slack >= 100 && softened > start && softened < c.start) c.start = softened;
+          c.end = c.start + width;
+        }
+      }
+      c.start = Math.max(0, Math.min(duration, c.start));
+      c.end = Math.max(c.start + 1, Math.min(duration, c.end));
+      return c;
+    }
+    function lampaKeepEarly(s, list) {
+      var st = s.start || 0, en = s.end || 0;
+      if (st >= 30) return true;
+      for (var i = 0; i < list.length; i++) {
+        var os = list[i].start || 0;
+        if (os < 30) continue;
+        if ((en > os && st < (list[i].end || 0)) || en > os + 15) return false;
+      }
+      return true;
+    }
+    function lampaKeep(s, list, anchor, ref) {
+      if (!lampaKeepEarly(s, list)) return false;
+      return (s.end || 0) >= ref - 60 || (s.start || 0) >= anchor - 1 || (s.end || 0) <= anchor + 15;
+    }
+    // data.segments ({ad, skip, duration_ms} or a bare duration_ms) on a video of duration s, as Lampa's adjust leaves them
+    L.lampaAdjust = function (obj, duration) {
+      var ref = 0, origin = { ad: [], skip: [] };
+      var ms = function (v) { v = parseFloat(v); return isNaN(v) || v <= 0 ? 0 : v / 1000; };
+      if (typeof obj === 'number' || (typeof obj === 'string' && obj && !isNaN(parseFloat(obj)))) ref = ms(obj);
+      else if (obj && typeof obj === 'object') {
+        Object.keys(obj).forEach(function (k) {
+          if (k === 'duration_ms') ref = ms(obj[k]);
+          else if (Array.isArray(obj[k])) origin[k] = obj[k].map(function (x) { return { start: parseFloat(x && x.start), end: parseFloat(x && x.end) }; });
+        });
+      }
+      if (!(duration > 0) || !ref) return origin;
+      var tail = lampaTail(origin.skip, ref);
+      var creditRef = tail ? Math.max(0, (tail.end || 0) - (tail.start || 0)) : 0;
+      var tailStart = tail ? tail.start || 0 : 0;
+      var tailAtRef = tail && Math.abs((tail.end || 0) - ref) <= 15 && (tail.start || 0) >= ref - Math.max(creditRef, 60) - 15;
+      var out = {};
+      Object.keys(origin).forEach(function (k) {
+        out[k] = origin[k].map(function (x) { return lampaMap(x, duration, ref, tailAtRef && x === tail, creditRef, tailStart); });
+      });
+      var intro = out.skip && out.skip.length ? lampaIntro(out.skip, ref) : null;
+      if (intro) {
+        var anchor = intro.start || 0;
+        out.skip = out.skip.filter(function (x) { return lampaKeep(x, out.skip, anchor, ref); });
+      }
+      return out;
+    };
+
+    // Lampa's own segments as DDD's: ad stays ad; skip («intro and other») is the opening in the first half of the video,
+    // the ending in the second
     L.fromLampa = function (obj, duration) {
-      var out = [];
-      if (!obj || typeof obj !== 'object') return out;
-      (Array.isArray(obj.ad) ? obj.ad : []).forEach(function (o) {
-        var s = o && seg('ad', o.start, o.end);
+      var adj = L.lampaAdjust(obj, duration), out = [];
+      (adj.ad || []).forEach(function (o) {
+        var s = seg('ad', o.start, o.end);
         if (s) out.push(s);
       });
-      (Array.isArray(obj.skip) ? obj.skip : []).forEach(function (o) {
-        var mid = o ? (parseFloat(o.start) + parseFloat(o.end)) / 2 : NaN;
-        var s = o && seg(duration > 0 && mid > duration / 2 ? 'ed' : 'op', o.start, o.end);
+      (adj.skip || []).forEach(function (o) {
+        var s = seg(duration > 0 && (o.start + o.end) / 2 > duration / 2 ? 'ed' : 'op', o.start, o.end);
         if (s) out.push(s);
       });
       return out.sort(byStart);
