@@ -693,7 +693,7 @@
     return parseFloat(p[p.length === 16 ? 12 : 4]) || 0;
   }
 
-  function bbBuild() {
+  function bbBuild(line) {
     var H = window.innerHeight, head = (bbQ('.head') || {}).offsetHeight || 66;
     var fs = parseFloat(window.getComputedStyle(document.body).fontSize) || 17, z = bbSize(H, fs, perCk(fs)), rows = z.rows;
     var act = bbQ('.activity--active');
@@ -710,7 +710,7 @@
     // the focused row decides: rows of other card kinds differ by a hundred px (387 against 484 on a TV), and the shortest
     // one put the taller rows' titles into the fade; bbOnFocus builds again when the focus reaches a row of another height
     var lines = bb.on ? document.querySelectorAll('.activity--active .items-line') : [], m = 0, h = H - rows;
-    var fl = bb.on ? bbQ('.activity--active .items-line .card.focus') : null;
+    var fl = line || (bb.on ? bbQ('.activity--active .items-line .card.focus') : null);
     fl = fl && fl.closest('.items-line');
     if (fl && fl.offsetHeight) m = fl.offsetHeight;
     else for (var i = 0; i < lines.length && i < 8; i++) if (lines[i].offsetHeight && (!m || lines[i].offsetHeight < m)) m = lines[i].offsetHeight;
@@ -858,7 +858,7 @@
     if (!d || d === bb.last) return;
     bb.last = d;
     var ln = card.closest('.items-line');
-    if (ln && ln.offsetHeight && ln.offsetHeight !== bb.lineH) bbBuild();
+    if (ln && ln.offsetHeight && ln.offsetHeight !== bb.lineH) bbBuild(ln); // the card has no .focus class yet here
     clearTimeout(bb.timer);
     bb.timer = setTimeout(function () {
       bb.root.classList.add('lampa-bb--out');
