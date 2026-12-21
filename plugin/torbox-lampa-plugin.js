@@ -6158,7 +6158,8 @@ try {
           component: 'server',
           param: { name: 'lx_ts_builtin', type: 'trigger', default: true },
           field: { name: translate('torbox_ts_builtin_name'), description: translate('torbox_ts_builtin_desc') },
-          onRender: (field) => field.parent().prepend(field), // first in the section, above Lampa's links
+          // first in the section, above Lampa's links (onRender runs before the field is in the section)
+          onRender: (field) => setTimeout(() => { if (field.parent().length) field.parent().prepend(field); }),
           onChange: (v) => {
             const on = v === true || v === 'true';
             if (on) Lampa.Storage.set('torrserver_url_two', location.origin + '/ts');
