@@ -278,11 +278,12 @@ try {
     },
     // adds the magnet and waits for its file list (metadata from peers): TorBox's torrent data shape
     async files(item, signal) {
-      $('.loading-layer .loading-layer__text').text(translate('torbox_loading_add'));
+      $('.loading-layer .loading-layer__text').text(translate('torbox_ts_add'));
       await TorrServer.ask({ action: 'add', link: item.magnet, title: item.raw_title || item.title || '', save_to_db: false }, signal);
-      $('.loading-layer .loading-layer__text').text(translate('torbox_loading_wait'));
       for (let i = 0; i < 90; i++) {
         const t = await TorrServer.ask({ action: 'get', hash: item.hash }, signal);
+        // the peers found so far: a torrent nobody seeds shows 0 for the whole wait
+        $('.loading-layer .loading-layer__text').text(`${translate('torbox_ts_wait')} ${Number(t?.active_peers) || 0} / ${Number(t?.total_peers) || 0}`);
         const stats = Array.isArray(t?.file_stats) ? t.file_stats : [];
         if (stats.length) {
           stats.forEach((f) => TorrServer.names.set(item.hash + ':' + f.id, String(f.path || '').split('/').pop()));
@@ -1529,7 +1530,7 @@ try {
 
     function parseTorrentioSeeders(text) {
       const m = String(text || '').match(/(?:👤|seeders?|сид\w*)[^\d]{0,6}(\d+)/i);
-      return m ? Number(m[1]) || 0 : 0;
+      return m ? Number(m[1]) || 0 : null; // null: the row says nothing about seeders
     }
 
     function torrentioKey() {
@@ -2999,6 +3000,7 @@ try {
         magnet: raw?.MagnetUri || '',
         hash: hashHex,
         last_known_seeders: Number(raw?.Seeders) || 0,
+        no_seeders: raw?.Seeders != null && raw.Seeders !== '' && !Number(raw.Seeders), // known to be 0, not just unknown
         last_known_peers: Math.max(Number(raw?.Peers) || 0, Number(raw?.Leechers) || 0), // TorBoxRows.java:310
         trackers,
         icon: raw?._directUrl ? '⚡' : isCached ? '⚡' : '☁️',
@@ -4353,7 +4355,7 @@ try {
       const signal = controller.signal;
       activeTorrentController = controller;
 
-      Lampa.Loading.start(() => controller.abort(), translate('torbox_loading_connect'));
+      Lampa.Loading.start(() => controller.abort(), translate(!Config.apiKey && TorrServer.ours() ? 'torbox_ts_connect' : 'torbox_loading_connect'));
 
       const finalizeTracker = () => {
         if (activeTorrentController === controller) activeTorrentController = null;
@@ -4526,6 +4528,8 @@ try {
       // Apply filters
       const rules = [
         (t) => !state.show_only_cached || !!t.cached,
+        // no TorBox key: TorrServer downloads from the swarm, and a torrent nobody seeds (a debrid cache's row) never starts
+        (t) => !!Config.apiKey || !TorrServer.ours() || !t.no_seeders,
         (t) => !isTrackerExcluded(t.trackers, excludedTrackersSet),
         (t) => state.filters.quality === 'all' || t.quality === state.filters.quality,
         (t) => state.filters.video_type === 'all' || t.video_type === state.filters.video_type,
@@ -5652,6 +5656,9 @@ try {
         en: 'TorBox: Connecting...',
         uk: 'TorBox: Підключення...',
       },
+      torbox_ts_connect: { ru: 'TorrServer: подключение…', en: 'TorrServer: connecting…', uk: 'TorrServer: підключення…' },
+      torbox_ts_add: { ru: 'TorrServer: добавление торрента…', en: 'TorrServer: adding the torrent…', uk: 'TorrServer: додавання торрента…' },
+      torbox_ts_wait: { ru: 'TorrServer: ищем пиров, найдено', en: 'TorrServer: looking for peers, found', uk: 'TorrServer: шукаємо пірів, знайдено' },
       torbox_loading_add: {
         ru: 'TorBox: Добавление магнета...',
         en: 'TorBox: Adding magnet...',
