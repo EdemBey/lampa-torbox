@@ -250,6 +250,8 @@ try {
         const cfg = TorrServer.lastCfg;
         if (!cfg || TorrServer.retried) return;
         let url;
+        // a timeout is a source slower than the film: x264 reads the same source, it would only start over
+        if (/TimeOut/i.test(String(e?.error || ''))) return;
         if (cfg.url === TorrServer.smartUrl) {
           // a source that refuses (429, expired, Torrentio's clip) answers info.json with that error: a forced transcode would only ask it again
           const ok = await fetch(TorrServer.smartUrl.replace('/master.m3u8', '/info.json')).then((r) => r.ok, () => false);
@@ -3174,6 +3176,10 @@ try {
         card: movie,
       };
       if (url === TorrServer.smartUrl || url === Smart.raw) TorrServer.lastCfg = cfg;
+      // Lampa gives hls.js 10 s for every request: a segment of a torrent slower than the film's bitrate takes longer, and
+      // the timeout was fatal. The server holds a segment up to 90 s while it is being made: the player waits (buffering)
+      // shortcut: the playlist's other episodes keep Lampa's 10 s, give them this too if they stall the same way
+      if (/\/smart\//.test(String(url))) cfg.hls_manifest_timeout = 120000;
       // Playback.java:123: the player starts on the user's audio languages (Audio languages setting)
       const audioLang = audioLangParam(getPreferredAudioLangs());
       if (audioLang) cfg.audio_lang = audioLang;

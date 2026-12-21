@@ -620,7 +620,8 @@ async function segmentOf(res, job, file, n, role, track) {
   if (video) { job.cur = n; job.vAt = t0; }
   if ((role === 'a' || role === 'ainit') && !addTrack(job, 'audio', track)) return sendErr(res, tooMany());
   const p = path.join(job.dir, file);
-  for (let i = 0; i < 300; i++) {
+  // up to 90 s (the tunnel ends a request at 100 s): a slow torrent makes a segment slowly, and hls.js does not retry a 404
+  for (let i = 0; i < 450; i++) {
     const st = await exists(p);
     if (st) { res.writeHead(200, { 'Content-Type': TYPES[file.split('.').pop()], 'Content-Length': st.size, 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' }); fs.createReadStream(p).pipe(res); return; }
     if (res.destroyed) return; // the player gave up on this request: do not restart ffmpeg for it
