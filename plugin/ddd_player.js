@@ -1195,10 +1195,10 @@
   // ---- the player's «Settings» menu: a LampaX part after Lampa's own items (Lampa builds it in one function, no hook) ----
 
   // DDD's band colours (SkipSegmentsLogic.BAND_COLORS) and each type's default (defaultColorIndex)
-  var COLORS = ['#ffc400', '#ffffff', '#e53935', '#43a047', '#1e88e5', '#8e24aa'];
+  var SEG_COLORS = ['#ffc400', '#ffffff', '#e53935', '#43a047', '#1e88e5', '#8e24aa']; // not COLORS: the subtitle colours below are
   var COLOR_DEF = { op: '0', ed: '2', recap: '4', preview: '5' };
   function segColor(type) {
-    return COLORS[parseInt(store('ddd_color_' + type, COLOR_DEF[type] || '0'), 10)] || COLORS[0];
+    return SEG_COLORS[parseInt(store('ddd_color_' + type, COLOR_DEF[type] || '0'), 10)] || SEG_COLORS[0];
   }
 
   function reopenSettings() {
