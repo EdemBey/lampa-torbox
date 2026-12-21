@@ -4370,7 +4370,7 @@ try {
       const signal = controller.signal;
       activeTorrentController = controller;
 
-      Lampa.Loading.start(() => controller.abort(), translate(!Config.apiKey && TorrServer.ours() ? 'torbox_ts_connect' : 'torbox_loading_connect'));
+      Lampa.Loading.start(() => controller.abort(), translate(!Config.apiKey && TorrServer.base() ? 'torbox_ts_connect' : 'torbox_loading_connect'));
 
       const finalizeTracker = () => {
         if (activeTorrentController === controller) activeTorrentController = null;
@@ -4408,7 +4408,7 @@ try {
 
       // No TorBox key: Lampa's TorrServer (the Docker image's /ts, or the user's own) gives the file list, and the episode
       // is picked and played as with TorBox, straight away (as the TV app hands DDD the episode's file)
-      if (!Config.apiKey && TorrServer.ours()) {
+      if (!Config.apiKey && TorrServer.base()) {
         TorrServer.files(item, signal)
           .then((data) => processAndOpen(data, item.hash))
           .catch((err) => {
@@ -4544,7 +4544,7 @@ try {
       const rules = [
         (t) => !state.show_only_cached || !!t.cached,
         // no TorBox key: TorrServer downloads from the swarm, and a torrent nobody seeds (a debrid cache's row) never starts
-        (t) => !!Config.apiKey || !TorrServer.ours() || !t.no_seeders,
+        (t) => !!Config.apiKey || !TorrServer.base() || !t.no_seeders,
         (t) => !isTrackerExcluded(t.trackers, excludedTrackersSet),
         (t) => state.filters.quality === 'all' || t.quality === state.filters.quality,
         (t) => state.filters.video_type === 'all' || t.video_type === state.filters.video_type,
