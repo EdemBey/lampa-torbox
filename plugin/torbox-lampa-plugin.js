@@ -4051,6 +4051,8 @@ try {
         if (typeof onStart === 'function') onStart({ torrentData, file, changed: changedAtStart });
 
         Lampa.Player.callback(() => {
+          // Lampa calls this in place of its own Controller.toggle('content'): without it the remote stayed in the closed player
+          Lampa.Controller.toggle('content');
           if (finished) return;
           finished = true;
           const changed = _markWatched(torrentData.hash || torrentData.id, file.id);
