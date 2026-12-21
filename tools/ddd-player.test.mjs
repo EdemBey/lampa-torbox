@@ -222,3 +222,10 @@ const si = L.smartInfo('http://h:8790/smart/' + 'a'.repeat(40) + '/3/master.m3u8
 assert.deepStrictEqual(si, { hash: 'a'.repeat(40), index: 3, base: 'http://h:8790/ts' });
 assert.strictEqual(L.smartInfo('http://h/smart/u/master.m3u8?x=1'), null);
 console.log('smartInfo OK');
+
+// Lampa's own segments: ads stay ads, «intro and other» is the opening in the first half, the ending in the second
+assert.deepStrictEqual(L.fromLampa({ ad: [{ start: 300, end: 330 }], skip: [{ start: 0, end: 90 }, { start: 1350, end: 1440 }], duration_ms: 1440000 }, 1440),
+  [{ type: 'op', start: 0, end: 90 }, { type: 'ad', start: 300, end: 330 }, { type: 'ed', start: 1350, end: 1440 }]);
+assert.deepStrictEqual(L.fromLampa(null, 100), []);
+assert.deepStrictEqual(L.fromLampa({ skip: [{ start: 50, end: 40 }] }, 100), []); // a broken one is dropped
+console.log('fromLampa OK');

@@ -21,7 +21,8 @@
   // @module ddd-logic
   var DddLogic = (function () {
     var L = {};
-    var types = ['op', 'ed', 'recap', 'preview'];
+    // ad: Lampa's own «Рекламные вставки» (data.segments.ad), taken over by DDD (fromLampa)
+    var types = ['op', 'ed', 'recap', 'preview', 'ad'];
     L.types = types;
 
     function clamp(v, lo, hi) {
@@ -36,7 +37,7 @@
       return clamp(base * mult, 500, 60000);
     };
 
-    var typeMap = { op: 'op', 'mixed-op': 'op', ed: 'ed', 'mixed-ed': 'ed', recap: 'recap', preview: 'preview' };
+    var typeMap = { op: 'op', 'mixed-op': 'op', ed: 'ed', 'mixed-ed': 'ed', recap: 'recap', preview: 'preview', ad: 'ad' };
 
     function seg(rawType, start, end) {
       var type = typeMap[String(rawType || '').trim().toLowerCase()];
@@ -49,6 +50,23 @@
     function byStart(a, b) {
       return a.start - b.start;
     }
+
+    // Lampa's own segments (data.segments: {ad: [{start,end}], skip: [{start,end}]}, seconds): ad stays ad; skip («intro and
+    // other») is the opening in the first half of the video, the ending in the second
+    L.fromLampa = function (obj, duration) {
+      var out = [];
+      if (!obj || typeof obj !== 'object') return out;
+      (Array.isArray(obj.ad) ? obj.ad : []).forEach(function (o) {
+        var s = o && seg('ad', o.start, o.end);
+        if (s) out.push(s);
+      });
+      (Array.isArray(obj.skip) ? obj.skip : []).forEach(function (o) {
+        var mid = o ? (parseFloat(o.start) + parseFloat(o.end)) / 2 : NaN;
+        var s = o && seg(duration > 0 && mid > duration / 2 ? 'ed' : 'op', o.start, o.end);
+        if (s) out.push(s);
+      });
+      return out.sort(byStart);
+    };
 
     // [{type,startTime,endTime}] (YummyAnime, Kodik) or [{type,start,end}] (Lampa)
     L.parseInline = function (arr) {
@@ -196,8 +214,6 @@
       return { ms: ms, sec: sec, rem: ms - sec * 1000 };
     };
 
-    // The seek-bar mark colour of a segment type
-    L.colors = { op: '#ffc400', ed: '#e53935', recap: '#1e88e5', preview: '#8e24aa' };
 
     // und/ext/none count as no language: such tracks only match each other (DDD 97b949c)
     function lang(t) {
@@ -531,6 +547,7 @@
   var aniCache = {};
   var chapters = []; // from TorrServer's ffprobe: [{start, title}]
   var extSegs = []; // segments from the balancers, AniSkip, TheIntroDB
+  var lampaSegs = null; // Lampa's own data.segments of the playing item ({ad, skip}), taken in onCreate
   var strip = null;
   var sub2 = null;
   var subList = [];
@@ -684,13 +701,17 @@
     lx_smart_direct: ['Без перекодирования', 'Never transcode'],
     lx_m_torrent: ['Торрент', 'Torrent'],
     lx_m_torrent_none: ['Статистики пока нет', 'No stats yet'],
-    lx_m_segments: ['Сегменты LampaX', 'LampaX segments'],
-    lx_m_segments_d: ['Автопропуск и цвета: AniSkip, TheIntroDB, главы', 'Auto-skip and colours: AniSkip, TheIntroDB, chapters'],
+    lx_m_segments: ['Сегменты', 'Segments'],
+    lx_m_segments_d: ['Опенинги, титры, реклама: автопропуск и цвета', 'Openings, endings, ads: auto-skip and colours'],
     lx_color: ['Цвет', 'Colour'],
     ddd_color_op: ['Цвет: опенинг', 'Colour: opening'],
     ddd_color_ed: ['Цвет: эндинг', 'Colour: ending'],
     ddd_color_recap: ['Цвет: пересказ', 'Colour: recap'],
     ddd_color_preview: ['Цвет: превью', 'Colour: preview'],
+    ddd_color_ad: ['Цвет: реклама', 'Colour: ads'],
+    ddd_auto_ad: ['Автопропуск рекламы', 'Auto-skip ads'],
+    ddd_skip_ad: ['Пропустить рекламу', 'Skip the ad'],
+    ddd_ch_ad: ['Реклама', 'Ad'],
     lx_red: ['Красный', 'Red'],
     lx_blue: ['Синий', 'Blue'],
     lx_purple: ['Фиолетовый', 'Purple'],
@@ -823,9 +844,10 @@
     if (!item || !v || !(v.duration > 0)) return;
     var mine = ++token;
     if (!flag('ddd_skip', true)) return rebuildSegs();
+    var fromLampa = DddLogic.fromLampa(lampaSegs, v.duration);
     resolveSegments(item, v.duration, function (list) {
       if (mine !== token) return;
-      extSegs = list;
+      extSegs = DddLogic.combine(list, fromLampa);
       rebuildSegs();
     });
   }
@@ -851,7 +873,7 @@
   function chapterList() {
     var v = video();
     var titles = {};
-    ['op', 'ed', 'recap', 'preview', 'episode'].forEach(function (k) { titles[k] = t('ddd_ch_' + k); });
+    ['op', 'ed', 'recap', 'preview', 'ad', 'episode'].forEach(function (k) { titles[k] = t('ddd_ch_' + k); });
     return DddLogic.mergeChapters(chapters, segs, (v && v.duration) || 0, titles);
   }
 
@@ -891,7 +913,7 @@
       } else skipBtn.hide();
       var delays = {};
       DddLogic.types.forEach(function (ty) {
-        var v = store('ddd_auto_' + ty, 'off');
+        var v = store('ddd_auto_' + ty, AUTO_DEF[ty] || 'off');
         delays[ty] = v === 'off' ? null : parseFloat(v) || 0;
       });
       var auto = DddLogic.autoSkip(segs, pos, skipped, delays);
@@ -1196,7 +1218,9 @@
 
   // DDD's band colours (SkipSegmentsLogic.BAND_COLORS) and each type's default (defaultColorIndex)
   var SEG_COLORS = ['#ffc400', '#ffffff', '#e53935', '#43a047', '#1e88e5', '#8e24aa']; // not COLORS: the subtitle colours below are
-  var COLOR_DEF = { op: '0', ed: '2', recap: '4', preview: '5' };
+  var COLOR_DEF = { op: '0', ed: '2', recap: '4', preview: '5', ad: '3' };
+  // auto-skip off by default (DDD), but ads at once, as Lampa skipped them («Рекламные вставки: автопропуск»)
+  var AUTO_DEF = { ad: '0' };
   function segColor(type) {
     return SEG_COLORS[parseInt(store('ddd_color_' + type, COLOR_DEF[type] || '0'), 10)] || SEG_COLORS[0];
   }
@@ -1269,9 +1293,9 @@
       setTimeout(segmentsMenu, 50);
     } }];
     DddLogic.types.forEach(function (ty) {
-      var d = store('ddd_auto_' + ty, 'off');
+      var d = store('ddd_auto_' + ty, AUTO_DEF[ty] || 'off');
       items.push({ title: t('ddd_auto_' + ty), subtitle: d === 'off' ? t('ddd_off') : d === '0' ? t('ddd_now') : d + ' ' + t('ddd_s'), onSelect: function () {
-        choose(t('ddd_auto_' + ty), 'ddd_auto_' + ty, 'off', delays, null, segmentsMenu);
+        choose(t('ddd_auto_' + ty), 'ddd_auto_' + ty, AUTO_DEF[ty] || 'off', delays, null, segmentsMenu);
       } });
       items.push({ title: t('lx_color') + ': ' + t('ddd_ch_' + ty), subtitle: colors[parseInt(store('ddd_color_' + ty, COLOR_DEF[ty]), 10)][1], onSelect: function () {
         choose(t('lx_color') + ': ' + t('ddd_ch_' + ty), 'ddd_color_' + ty, COLOR_DEF[ty], colors, drawMarks, segmentsMenu);
@@ -1292,7 +1316,8 @@
       add.push({ title: t('lx_m_torrent'), subtitle: tsText, onSelect: torrentMenu });
     }
     add.push({ title: t('lx_m_segments'), subtitle: t('lx_m_segments_d'), onSelect: segmentsMenu });
-    params.items = params.items.concat(add);
+    // Lampa's own «Сегменты» (ads / intro and other) is this one now: DDD takes its segments (onCreate)
+    params.items = params.items.filter(function (it) { return it.method !== 'segments'; }).concat(add);
   }
 
   function hookSettings() {
@@ -1842,6 +1867,10 @@
   // A new episode from a smart playlist keeps the title's audio delay
   var onCreate = guard(function (e) {
     var data = e && e.data;
+    // Lampa's own segments go to DDD, the one system that draws and skips them; Lampa reads data.segments on 'start',
+    // after this, so taking them off here leaves its own skipping with nothing
+    lampaSegs = data && data.segments && typeof data.segments === 'object' && flag('ddd_skip', true) ? data.segments : null;
+    if (lampaSegs) delete data.segments;
     if (!data || !DddLogic.isSmart(data.url)) return;
     var ms = audioDelayMs(data);
     if (ms || /adelay=/.test(data.url)) data.url = DddLogic.smartUrl(data.url, ms);
@@ -1947,7 +1976,7 @@
     trig('ddd_aniskip', true);
     trig('ddd_introdb', true);
     DddLogic.types.forEach(function (ty) {
-      pick('ddd_auto_' + ty, 'off', autoDelays);
+      pick('ddd_auto_' + ty, AUTO_DEF[ty] || 'off', autoDelays);
     });
     var colorNames = [t('ddd_yellow'), t('ddd_white'), t('lx_red'), t('ddd_green'), t('lx_blue'), t('lx_purple')];
     DddLogic.types.forEach(function (ty) {
