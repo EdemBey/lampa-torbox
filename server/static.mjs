@@ -23,6 +23,16 @@ export function serveStatic(req, res, pathname, dir = process.env.LAMPA_DIR) {
   let stat;
   try { stat = fs.statSync(file); } catch { return false; }
   if (!stat.isFile()) return false;
+  // MSX (Smart TVs of any make) starts Lampa from msx/start.json, which Lampa ships with {domain} to fill in by hand: the
+  // address the TV asked by goes in. Host comes from the client: only a host[:port] is taken
+  if (rel === '/msx/start.json') {
+    const host = String(req.headers && req.headers.host || '');
+    if (!/^[a-z0-9.-]+(:\d{1,5})?$/i.test(host)) return false;
+    const body = fs.readFileSync(file, 'utf8').split('{domain}').join(host);
+    res.writeHead(200, { 'Content-Type': TYPES['.json'], 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-cache' });
+    res.end(req.method === 'HEAD' ? undefined : body);
+    return true;
+  }
   res.writeHead(200, {
     'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream',
     'Content-Length': stat.size,
