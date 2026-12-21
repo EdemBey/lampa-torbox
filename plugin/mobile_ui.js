@@ -69,6 +69,8 @@
   // @end mobile-core
 
   var CSS = [
+    // CUB Shots' marks and frames over the player's timeline: other people's clips, not this video's progress
+    '.shots-player-segments{display:none!important}',
     'body.lxm .items-line.lxm-grid .scroll--horizontal{overflow:visible!important}',
     'body.lxm .items-line.lxm-grid .scroll--horizontal .scroll__content{overflow:visible!important;-webkit-transform:none!important;transform:none!important}',
     'body.lxm .items-line.lxm-grid .scroll--horizontal .scroll__body{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.2em .8em;-webkit-transform:none!important;transform:none!important;width:auto!important}',

@@ -226,6 +226,7 @@ try {
     watching: false,
     // the helper also serves /smart: ffmpeg makes what this browser can't play; anything else keeps the direct link
     async play(tid, fid) {
+      TorrServer.stat(String(tid).slice(3));
       const direct = TorrServer.link(tid, fid);
       if (!TorrServer.ours()) return direct;
       const q = smartQuery();
@@ -263,6 +264,36 @@ try {
         Lampa.Player.close();
         setTimeout(() => { const c = { ...cfg, url }; TorrServer.lastCfg = c; playNoAd(c); }, 300);
       });
+    },
+    // A line in the player panel while a TorrServer torrent plays: speed, seeders, peers, downloaded (its own stats every 2 s)
+    statHash: '',
+    statTimer: 0,
+    stat(hash) {
+      TorrServer.statHash = hash;
+      const stop = () => {
+        clearInterval(TorrServer.statTimer);
+        TorrServer.statTimer = 0;
+        $('.torbox-ts-stat').remove();
+      };
+      if (!TorrServer.statFollow && Lampa.Player?.listener) {
+        TorrServer.statFollow = true;
+        Lampa.Player.listener.follow('destroy', stop);
+      }
+      if (TorrServer.statTimer) return;
+      let idle = 0; // the player never opened (an external one): stop after a minute
+      const tick = async () => {
+        if (!Lampa.Player.opened || !Lampa.Player.opened()) { if (++idle > 30) stop(); return; }
+        idle = 0;
+        let t;
+        try { t = await TorrServer.ask({ action: 'get', hash: TorrServer.statHash }); } catch (e) { return; }
+        const line = Lampa.PlayerPanel.render().find('.player-panel__line-one');
+        let el = line.find('.torbox-ts-stat');
+        if (!el.length) el = $('<div class="torbox-ts-stat" style="margin:0 auto;padding:0 1em;opacity:.7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div>').insertAfter(line.find('.player-panel__timenow'));
+        el.text(`TorrServer · ${Utils.formatBytes(t?.download_speed, true)} · ${translate('torbox_ts_seeders')} ${Number(t?.connected_seeders) || 0} · ` +
+          `${translate('torbox_ts_peers')} ${Number(t?.active_peers) || 0}/${Number(t?.total_peers) || 0} · ${translate('torbox_ts_loaded')} ${Utils.formatBytes(t?.loaded_size)}`);
+      };
+      TorrServer.statTimer = setInterval(tick, 2000);
+      tick();
     },
     // «Transcode on GPU»'s status line: what the server's startup probe found
     async gpuStatus() {
@@ -5658,6 +5689,9 @@ try {
       },
       torbox_ts_connect: { ru: 'TorrServer: подключение…', en: 'TorrServer: connecting…', uk: 'TorrServer: підключення…' },
       torbox_ts_add: { ru: 'TorrServer: добавление торрента…', en: 'TorrServer: adding the torrent…', uk: 'TorrServer: додавання торрента…' },
+      torbox_ts_seeders: { ru: 'сиды', en: 'seeders', uk: 'сіди' },
+      torbox_ts_peers: { ru: 'пиры', en: 'peers', uk: 'піри' },
+      torbox_ts_loaded: { ru: 'в кеше', en: 'cached', uk: 'у кеші' },
       torbox_ts_wait: { ru: 'TorrServer: ищем пиров, найдено', en: 'TorrServer: looking for peers, found', uk: 'TorrServer: шукаємо пірів, знайдено' },
       torbox_loading_add: {
         ru: 'TorBox: Добавление магнета...',
