@@ -23,13 +23,22 @@ export function serveStatic(req, res, pathname, dir = process.env.LAMPA_DIR) {
   let stat;
   try { stat = fs.statSync(file); } catch { return false; }
   if (!stat.isFile()) return false;
-  // MSX (Smart TVs of any make) starts Lampa from msx/start.json, which Lampa ships with {domain} to fill in by hand: the
-  // address the TV asked by goes in. Host comes from the client: only a host[:port] is taken
+  // MSX (Smart TVs of any make): Settings → Start Parameter → Setup with this server's address loads msx/start.json. Lampa's own
+  // file runs on an «action» MSX's setup drops and points its parameter back at itself, which MSX cannot show; this one is
+  // the start object and the page in one, as lampac's msx.json: a «LampaX» tile, and Lampa opened at once (the page's
+  // action). Host comes from the client: only a host[:port] is taken
   if (rel === '/msx/start.json') {
     const host = String(req.headers && req.headers.host || '');
     if (!/^[a-z0-9.-]+(:\d{1,5})?$/i.test(host)) return false;
-    const body = fs.readFileSync(file, 'utf8').split('{domain}').join(host);
-    res.writeHead(200, { 'Content-Type': TYPES['.json'], 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-cache' });
+    const lampa = 'http://' + host + '/';
+    const body = JSON.stringify({
+      name: 'LampaX', version: '1.0.0', type: 'list', headline: 'LampaX',
+      parameter: 'content:' + lampa + 'msx/start.json',
+      action: '[settings:validate_links:0|link:' + lampa + ']',
+      template: { type: 'separate', layout: '0,0,2,3', color: 'msx-glass' },
+      items: [{ title: 'LampaX', image: lampa + 'msx-logo.png', action: 'link:' + lampa }],
+    });
+    res.writeHead(200, { 'Content-Type': TYPES['.json'], 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': '*' });
     res.end(req.method === 'HEAD' ? undefined : body);
     return true;
   }
