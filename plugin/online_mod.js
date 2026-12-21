@@ -16809,14 +16809,18 @@
           })[0];
           return player && player.iframeUrl;
         };
-        var own = function () {
+        // fallback: what to do when the helper has no Alloha answer (no token of its own, none sent yet)
+        var own = function (fallback) {
           network.clear();
           network.timeout(10000);
           network["native"](server + '/search?' + api + helperToken(), function (json) {
             rememberKinobox(json);
-            if (callback) callback(pick(json));
+            var iframe = pick(json);
+            if (iframe || !fallback) {
+              if (callback) callback(iframe);
+            } else fallback();
           }, function (a, c) {
-            if (error) error(network.errorDecode(a, c));
+            if (fallback) fallback();else if (error) error(network.errorDecode(a, c));
           });
         };
         // with the account token (Settings, or kept from kinobox) Alloha's own API alone, kinobox not asked (LampaX's search)
@@ -16825,12 +16829,18 @@
           var kept = pick(KINOBOX[api]);
           return kept ? callback && callback(kept) : own();
         }
-        kinoboxGet(network, api, function (json) {
-          var iframe = pick(json);
-          if (iframe) {
-            if (callback) callback(iframe);
-          } else own();
-        }, own);
+        // the helper first: it keeps a token (server/.env, or one a device sent), so a new device asks kinobox only when the
+        // helper has none yet; kinobox's token then goes to the helper with the next /search
+        own(function () {
+          kinoboxGet(network, api, function (json) {
+            var iframe = pick(json);
+            if (iframe) {
+              if (callback) callback(iframe);
+            } else own();
+          }, function () {
+            own();
+          });
+        });
       }
       /**
        * Начать поиск
