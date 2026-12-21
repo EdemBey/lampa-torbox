@@ -3939,9 +3939,16 @@ try {
 
         if (object.movie?.id) Lampa.Favorite.add('history', object.movie);
 
-        const link = await ensureLiveCdnUrl(await resolveFileDownloadLink(torrentData, file));
-        // no probe for an external player: it gets the raw link
-        const playUrl = usesExternalPlayer() ? link : await Smart.link(link, String(file?.name || '').split('/').pop());
+        // the link and the server's look at the file (TorrServer finding the data, ffprobe) take seconds: the click shows at once
+        Lampa.Loading.start(() => {}, translate(TorrServer.owns(torrentData?.id) ? 'torbox_ts_prepare' : 'torbox_loading_prepare'));
+        let link, playUrl;
+        try {
+          link = await ensureLiveCdnUrl(await resolveFileDownloadLink(torrentData, file));
+          // no probe for an external player: it gets the raw link
+          playUrl = usesExternalPlayer() ? link : await Smart.link(link, String(file?.name || '').split('/').pop());
+        } finally {
+          Lampa.Loading.stop();
+        }
 
         const playbackConfig = _getPlayerConfig(playUrl, file, object.movie);
 
@@ -5658,6 +5665,8 @@ try {
       },
       torbox_ts_connect: { ru: 'TorrServer: подключение…', en: 'TorrServer: connecting…', uk: 'TorrServer: підключення…' },
       torbox_ts_add: { ru: 'TorrServer: добавление торрента…', en: 'TorrServer: adding the torrent…', uk: 'TorrServer: додавання торрента…' },
+      torbox_ts_prepare: { ru: 'TorrServer: готовим видео…', en: 'TorrServer: preparing the video…', uk: 'TorrServer: готуємо відео…' },
+      torbox_loading_prepare: { ru: 'TorBox: готовим видео…', en: 'TorBox: preparing the video…', uk: 'TorBox: готуємо відео…' },
       torbox_ts_wait: { ru: 'TorrServer: ищем пиров, найдено', en: 'TorrServer: looking for peers, found', uk: 'TorrServer: шукаємо пірів, знайдено' },
       torbox_loading_add: {
         ru: 'TorBox: Добавление магнета...',
