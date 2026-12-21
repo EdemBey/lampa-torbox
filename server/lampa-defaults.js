@@ -26,8 +26,15 @@
   // The external player only where there is one: Lampa opened inside an Android app.
   if (typeof AndroidJS !== 'undefined') set('player', 'android');
   // A phone turned sideways is wider than 1280 px and Lampa would take it for a TV; a TV or a PC keeps its navigation.
-  if (!localStorage.getItem('navigation_type') && window.matchMedia && matchMedia('(pointer: coarse)').matches) {
+  // A TV's WebView (MSX on Android TV) also reports a coarse pointer but has no touch points: a phone always has some.
+  // Touch set by this file on such a TV left the remote dead (no focus at all), so it is taken back there.
+  var phone = navigator.maxTouchPoints > 0 && !!window.matchMedia && matchMedia('(pointer: coarse)').matches;
+  console.log('lx defaults: touch points ' + navigator.maxTouchPoints + ', phone ' + phone);
+  if (phone && !localStorage.getItem('navigation_type')) {
     localStorage.setItem('navigation_type', 'touch');
     localStorage.setItem('is_true_mobile', 'true');
+  } else if (!phone && localStorage.getItem('navigation_type') === 'touch' && localStorage.getItem('is_true_mobile') === 'true') {
+    localStorage.removeItem('navigation_type');
+    localStorage.removeItem('is_true_mobile');
   }
 })();
