@@ -813,6 +813,8 @@ function q(extra) { return Object.assign({ src: '', balancer: 'rezka2' }, extra)
   placed[4].element.watch_place = { season: 2, episode: 3 };
   assert.strictEqual(watch.pinRow({ season: 2, episode: 3 }, placed, two), 'e5');
   assert.strictEqual(watch.pinRow({ season: 2, episode: 3 }, rows('shiki:2', 10)), null);
+  // a row kept by «Где смотреть» (variants-store: src 1, no shiki id) is pinned by its own numbers, as the live one
+  assert.strictEqual(watch.pinRow({ season: 1, episode: 12 }, rows(1, 12), ongoing), 'e12');
   watch.alts = ownAlts;
 }
 

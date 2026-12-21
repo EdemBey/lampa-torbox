@@ -23133,7 +23133,9 @@
       var s = episodeVariants.all()[key];
       if (!s || typeof s != 'object' || !s.r || s.w !== episodeVariants.rules || Date.now() - (s.t || 0) > 6 * 3600 * 1000) return null;
       var rows = s.r.map(function (r) {
-        var element = { season: r[2], episode: r[3], quality: s.q[r[4]] || '', watch_place: r[5] ? { season: r[5], episode: r[6] } : null, watch_info: r[7] ? { src: 1 } : null };
+        // watch_pending as the live list had it (no place): without it a kept unplaced row (Kodik's) matched no pin, and
+        // the source read «no such episode» on every later visit
+        var element = { season: r[2], episode: r[3], quality: s.q[r[4]] || '', watch_place: r[5] ? { season: r[5], episode: r[6] } : null, watch_pending: !r[5], watch_info: r[7] ? { src: 1 } : null };
         if (r[8] && s.b) {
           element.quality_base = s.b;
           element.quality_tid = r[8];
