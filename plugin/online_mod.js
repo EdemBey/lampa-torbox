@@ -23371,10 +23371,11 @@
         if (!row && pick.scan && (scanNext() || want != null && (want = null, scanned = {}, scanNext()))) return;
         if (!row) return fail();
         var rowEntry = rows.filter(function (r) { return r.item === row; })[0];
-        // its place is not proven: the source's own screen asks, a guess would write a wrong watched mark
+        // its place is not proven yet: played from here all the same, as LampaX's WhereScreen.play hands the voice to the
+        // player (1438-1464). Falling back to the source's screen played this same row there at once, and the player's
+        // Back then led to that screen instead of «Где смотреть»
         if (rowEntry && rowEntry.element && rowEntry.element.watch_pending) {
           watch.diag('pv-pending', { b: balancer, pin: pin, es: rowEntry.element.season, ee: rowEntry.element.episode });
-          return fail();
         }
         over = true;
         clearTimeout(timer);
