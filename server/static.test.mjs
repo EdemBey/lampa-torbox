@@ -30,8 +30,8 @@ fs.writeFileSync(path.join(dir, 'msx', 'start.json'), '{"parameter":"content:{PR
   assert.ok(serveStatic({ method: 'GET', headers: { host: '192.168.1.50:8790' } }, r, '/msx/start.json', dir));
   const j = JSON.parse(body);
   assert.equal(j.parameter, 'content:http://192.168.1.50:8790/msx/start.json');
-  assert.equal(j.action, '[settings:validate_links:0|link:http://192.168.1.50:8790/]');
-  assert.equal(j.items[0].action, 'link:http://192.168.1.50:8790/');
+  assert.equal(j.action, '[settings:validate_links:0|link:http://192.168.1.50:8790/?msx=1]');
+  assert.equal(j.items[0].action, 'link:http://192.168.1.50:8790/?msx=1');
   assert.equal(serveStatic({ method: 'GET', headers: { host: 'evil"},"x":"' } }, res(), '/msx/start.json', dir), false);
 }
 console.log('static OK');

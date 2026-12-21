@@ -1,14 +1,32 @@
 // LampaX Mobile's first-start defaults (Mobile.java onPageStarted), set before Lampa starts so they apply at once.
 // The Docker image puts this into Lampa's index.html; every value but the server address stays the user's choice.
 (function () {
-  // temporary: ?lxdebug=1 logs the page's history to the console (MSX on Android: Back left Lampa), to be removed
-  if (/[?&]lxdebug=1/.test(location.search)) {
-    var act = function () { return navigator.userActivation ? navigator.userActivation.hasBeenActive + '/' + navigator.userActivation.isActive : '?'; };
-    ['pushState', 'replaceState', 'back', 'go'].forEach(function (m) {
+  // MSX on Android hands Back to the page as a step back in its WebView's history, not as the remote's key: Lampa takes
+  // a popstate for «previous screen» and leaves the player or a menu open over it, and once its screens run out Back left
+  // Lampa for MSX. Opened from MSX (?msx=1, server/static.mjs), a popstate is the remote's Back: a new entry keeps
+  // history ahead of the next one, and Lampa's own popstate handler is not run. Lampa's own history.back (its exit) passes
+  if (/[?&]msx=1/.test(location.search)) try { sessionStorage.setItem('lx_msx', '1'); } catch (e) {}
+  var msx = false;
+  try { msx = sessionStorage.getItem('lx_msx') === '1'; } catch (e) {}
+  if (msx) {
+    var own = false;
+    ['back', 'go'].forEach(function (m) {
       var o = history[m];
-      history[m] = function () { console.log('LXH ' + m + ' ' + (arguments[2] || arguments[0] || '') + ' len=' + history.length + ' act=' + act()); return o.apply(history, arguments); };
+      history[m] = function () { own = true; setTimeout(function () { own = false; }, 1000); return o.apply(history, arguments); };
     });
-    addEventListener('popstate', function () { console.log('LXH popstate ' + location.search + ' len=' + history.length + ' act=' + act()); }, true);
+    window.addEventListener('popstate', function (e) {
+      if (own || !window.Lampa || !Lampa.Controller || !Lampa.Controller.back) return;
+      e.stopImmediatePropagation();
+      history.pushState(null, '', location.href);
+      Lampa.Controller.back();
+    }, true);
+    // with no history left MSX sends Back as key 145 (ScrollLock), which Lampa does not know
+    window.addEventListener('keydown', function (e) {
+      if (e.keyCode !== 145 || !window.Lampa || !Lampa.Controller || !Lampa.Controller.back) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      Lampa.Controller.back();
+    }, true);
   }
   var set = function (k, v) { if (!localStorage.getItem(k)) localStorage.setItem(k, v); };
   // The helper is this very server, whichever address (LAN or tunnel) the page was opened by.
