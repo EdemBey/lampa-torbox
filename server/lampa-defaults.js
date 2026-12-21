@@ -1,6 +1,15 @@
 // LampaX Mobile's first-start defaults (Mobile.java onPageStarted), set before Lampa starts so they apply at once.
 // The Docker image puts this into Lampa's index.html; every value but the server address stays the user's choice.
 (function () {
+  // temporary: ?lxdebug=1 logs the page's history to the console (MSX on Android: Back left Lampa), to be removed
+  if (/[?&]lxdebug=1/.test(location.search)) {
+    var act = function () { return navigator.userActivation ? navigator.userActivation.hasBeenActive + '/' + navigator.userActivation.isActive : '?'; };
+    ['pushState', 'replaceState', 'back', 'go'].forEach(function (m) {
+      var o = history[m];
+      history[m] = function () { console.log('LXH ' + m + ' ' + (arguments[2] || arguments[0] || '') + ' len=' + history.length + ' act=' + act()); return o.apply(history, arguments); };
+    });
+    addEventListener('popstate', function () { console.log('LXH popstate ' + location.search + ' len=' + history.length + ' act=' + act()); }, true);
+  }
   var set = function (k, v) { if (!localStorage.getItem(k)) localStorage.setItem(k, v); };
   // The helper is this very server, whichever address (LAN or tunnel) the page was opened by.
   localStorage.setItem('online_mod_alloha_server', location.origin);
