@@ -1,7 +1,15 @@
 import assert from 'node:assert';
 // No curl at this path, so signing fails at once, the way a refused renewal does.
 process.env.CURL_IMPERSONATE = '/nonexistent/curl-impersonate';
-const { recoverOnce, searchQuery, searchAnswer, isApiAnswer, trackOf } = await import('./alloha.mjs');
+const { recoverOnce, searchQuery, searchAnswer, isApiAnswer, trackOf, tokenFor } = await import('./alloha.mjs');
+
+// the server's own token wins; else a sent one is used and kept, then the kept one when none is sent
+assert.deepStrictEqual(tokenFor('own', 'abcdef12', ''), { token: 'own' });
+assert.deepStrictEqual(tokenFor('', 'abcdef12', ''), { token: 'abcdef12', keep: 'abcdef12' });
+assert.deepStrictEqual(tokenFor('', 'abcdef12', 'abcdef12'), { token: 'abcdef12' });
+assert.deepStrictEqual(tokenFor('', null, 'abcdef12'), { token: 'abcdef12' });
+assert.deepStrictEqual(tokenFor('', 'x&y=1', 'abcdef12'), { token: 'abcdef12' }); // not a kinobox token: not used, not kept
+assert.deepStrictEqual(tokenFor('', '', ''), { token: '' });
 
 // /search: the plugin's onomovie query, Alloha's answer back in onomovie's shape
 assert.strictEqual(searchQuery(new URLSearchParams('kinopoisk=361')), 'kp=361');
