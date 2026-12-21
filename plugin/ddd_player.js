@@ -821,6 +821,7 @@
     });
     try {
       xhr.open('GET', tsBase(info) + '/ffp/' + info.hash + '/' + info.index);
+      tsAuth(xhr);
       xhr.send();
     } catch (e) {}
   }
@@ -1557,6 +1558,12 @@
     osd.html(lines.join(''));
   }
 
+  // Lampa's TorrServer login, sent as Lampa sends it (a TorrServer with a password answers 401 without it)
+  function tsAuth(xhr) {
+    if (!flag('torrserver_auth', false)) return;
+    xhr.setRequestHeader('Authorization', 'Basic ' + btoa(unescape(encodeURIComponent(store('torrserver_login', '') + ':' + Lampa.Storage.value('torrserver_password', '')))));
+  }
+
   function tsBase(info) {
     var two = store('torrserver_use_link', 'one') === 'two';
     var u = String(store(two ? 'torrserver_url_two' : 'torrserver_url', '') || store(two ? 'torrserver_url' : 'torrserver_url_two', '') || '').replace(/\/+$/, '');
@@ -1613,6 +1620,7 @@
     var xhr = new XMLHttpRequest();
     xhr.open('POST', tsBase(info) + '/torrents');
     xhr.setRequestHeader('Content-Type', 'application/json');
+    tsAuth(xhr);
     xhr.timeout = 4000;
     var finish = function (ok) {
       tsBusy = false;

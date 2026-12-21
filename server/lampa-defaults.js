@@ -4,9 +4,21 @@
   var set = function (k, v) { if (!localStorage.getItem(k)) localStorage.setItem(k, v); };
   // The helper is this very server, whichever address (LAN or tunnel) the page was opened by.
   localStorage.setItem('online_mod_alloha_server', location.origin);
-  // Torrents with no TorBox key go to this server's TorrServer (/ts); an address the user typed in stays theirs
-  var ts = localStorage.getItem('torrserver_url') || '';
-  if (!ts || /\/ts$/.test(ts)) localStorage.setItem('torrserver_url', location.origin + '/ts');
+  // TorrServer: «Built-in TorrServer LampaX» (Settings → TorrServer, lx_ts_builtin) puts this server's /ts in Lampa's
+  // second link and picks it; off, Lampa's own links (the first one is the user's, with its login) are used as typed.
+  // shortcut: the second link is ours while the built-in one is on, a user's own second link is overwritten then
+  var ours = function (u) { return /\/ts\/?$/.test(u || ''); };
+  var one = localStorage.getItem('torrserver_url') || '';
+  if (ours(one)) { one = ''; localStorage.setItem('torrserver_url', ''); } // older images kept ours in the first link
+  var builtin = localStorage.getItem('lx_ts_builtin');
+  if (builtin === null) localStorage.setItem('lx_ts_builtin', builtin = 'true'); // on by default; an address typed before stays in the first link
+  if (builtin !== 'false') {
+    localStorage.setItem('torrserver_url_two', location.origin + '/ts');
+    localStorage.setItem('torrserver_use_link', 'two');
+  } else if (ours(localStorage.getItem('torrserver_url_two'))) {
+    localStorage.setItem('torrserver_url_two', '');
+    localStorage.setItem('torrserver_use_link', 'one');
+  }
   // Lampa's default hands HLS to the browser's own player, which fails on the helper's playlists; hls.js plays them.
   set('player_hls_method', 'hlsjs');
   // the film's own backdrop at 1280 px behind the billboard, as the TV app shows it; Lampa's default «simple» is a 200 px blur

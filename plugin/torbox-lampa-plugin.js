@@ -204,12 +204,22 @@ try {
     return Lampa.Player.play(cfg);
   }
 
-  // TorrServer for torrents with no TorBox key: Lampa's own setting (torrserver_url); a torrent is 'ts:<hash>' as its id
+  // TorrServer for torrents with no TorBox key: the Docker image's own (/ts, «Built-in TorrServer LampaX» in Settings →
+  // TorrServer), else the link picked in Lampa's TorrServer settings, with its login; a torrent is 'ts:<hash>' as its id
   const TorrServer = {
     names: new Map(),
+    // set only by the Docker image (lampa-defaults.js): elsewhere there is no /ts
+    builtin: () => localStorage.getItem('lx_ts_builtin') === 'true',
     base() {
-      const s = String(Lampa.Storage.get('torrserver_url', '') || '').trim().replace(/\/+$/, '');
+      if (TorrServer.builtin()) return location.origin + '/ts';
+      const two = Lampa.Storage.get('torrserver_use_link', 'one') === 'two';
+      const s = String(Lampa.Storage.get(two ? 'torrserver_url_two' : 'torrserver_url', '') || Lampa.Storage.get(two ? 'torrserver_url' : 'torrserver_url_two', '') || '').trim().replace(/\/+$/, '');
       return s && !/^https?:\/\//i.test(s) ? 'http://' + s : s;
+    },
+    // Lampa's login for its TorrServer goes with API requests only, as Lampa sends it (streams carry none)
+    auth() {
+      if (TorrServer.builtin() || !Lampa.Storage.field('torrserver_auth')) return {};
+      return { Authorization: 'Basic ' + btoa(unescape(encodeURIComponent(Lampa.Storage.get('torrserver_login', '') + ':' + Lampa.Storage.value('torrserver_password', '')))) };
     },
     owns: (tid) => String(tid || '').startsWith('ts:'),
     link(tid, fid) {
@@ -274,7 +284,8 @@ try {
       } catch (e) { return translate('torbox_smart_gpu_none'); }
     },
     async ask(body, signal) {
-      const r = await fetch(TorrServer.base() + '/torrents', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal });
+      const r = await fetch(TorrServer.base() + '/torrents', { method: 'POST', headers: { 'Content-Type': 'application/json', ...TorrServer.auth() }, body: JSON.stringify(body), signal });
+      if (r.status === 401) throw { type: 'network', message: translate('torbox_ts_auth') };
       if (!r.ok) throw { type: 'network', message: 'TorrServer ' + r.status };
       return r.json();
     },
@@ -5675,6 +5686,9 @@ try {
       torbox_ts_add: { ru: 'TorrServer: добавление торрента…', en: 'TorrServer: adding the torrent…', uk: 'TorrServer: додавання торрента…' },
       torbox_ts_prepare: { ru: 'TorrServer: готовим видео…', en: 'TorrServer: preparing the video…', uk: 'TorrServer: готуємо відео…' },
       torbox_loading_prepare: { ru: 'TorBox: готовим видео…', en: 'TorBox: preparing the video…', uk: 'TorBox: готуємо відео…' },
+      torbox_ts_auth: { ru: 'TorrServer: неверный логин или пароль (Настройки → TorrServer)', en: 'TorrServer: wrong login or password (Settings → TorrServer)', uk: 'TorrServer: невірний логін або пароль (Налаштування → TorrServer)' },
+      torbox_ts_builtin_name: { ru: 'Встроенный TorrServer LampaX', en: 'Built-in TorrServer LampaX', uk: 'Вбудований TorrServer LampaX' },
+      torbox_ts_builtin_desc: { ru: 'TorrServer этого сервера, с перекодированием под браузер. Выключено — ссылка ниже, с логином и паролем', en: 'This server\'s TorrServer, with transcoding for the browser. Off: the link below, with its login', uk: 'TorrServer цього сервера, з перекодуванням під браузер. Вимкнено — посилання нижче, з логіном і паролем' },
       torbox_ts_wait: { ru: 'TorrServer: ищем пиров, найдено', en: 'TorrServer: looking for peers, found', uk: 'TorrServer: шукаємо пірів, знайдено' },
       torbox_loading_add: {
         ru: 'TorBox: Добавление магнета...',
@@ -6137,6 +6151,22 @@ try {
           mask: true,
         },
       ];
+
+      // Settings → TorrServer: the Docker image's own TorrServer or Lampa's links (lampa-defaults.js sets them up at start)
+      if (localStorage.getItem('lx_ts_builtin') !== null) {
+        Lampa.SettingsApi.addParam({
+          component: 'server',
+          param: { name: 'lx_ts_builtin', type: 'trigger', default: true },
+          field: { name: translate('torbox_ts_builtin_name'), description: translate('torbox_ts_builtin_desc') },
+          onRender: (field) => field.parent().prepend(field), // first in the section, above Lampa's links
+          onChange: (v) => {
+            const on = v === true || v === 'true';
+            if (on) Lampa.Storage.set('torrserver_url_two', location.origin + '/ts');
+            else if (/\/ts\/?$/.test(Lampa.Storage.get('torrserver_url_two', ''))) Lampa.Storage.set('torrserver_url_two', '');
+            Lampa.Storage.set('torrserver_use_link', on ? 'two' : 'one');
+          },
+        });
+      }
 
       // Smart stream (server/smart.mjs): only when the page's own helper is the TorrServer
       Lampa.SettingsApi.addParam({
