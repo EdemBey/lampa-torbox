@@ -57,7 +57,7 @@ COPY --chmod=755 server/entrypoint.sh ./
 RUN mkdir /data && chown node:node /data
 # The image's own unprivileged user (uid 1000); nothing here needs root.
 USER node
-ENV PORT=8790 LAMPA_DIR=/app/lampa TURBO_STATE=/data/turbo.json
+ENV PORT=8790 LAMPA_DIR=/app/lampa TURBO_STATE=/data/turbo.json ALLOHA_STATE=/data/alloha_token
 EXPOSE 8790
 # OPTIONS is answered before any route runs, so the probe touches no upstream.
 HEALTHCHECK --interval=60s --timeout=5s --start-period=30s --retries=3 \
