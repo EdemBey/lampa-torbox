@@ -97,9 +97,18 @@
       return newest(all, 0, max).map(function (k) { return all[k]; });
     }
 
+    // The file as a valid object, or null when missing, empty or broken
+    function fileObject(remote) {
+      if (typeof remote === 'string') {
+        try { remote = JSON.parse(remote); } catch (e) { return null; }
+      }
+      return remote && typeof remote === 'object' && !Array.isArray(remote) ? remote : null;
+    }
+
     // base: the file as merged at the last sync ({} never), local: this device now, remote: the file now
     function merge(base, local, remote) {
-      var b = object(base), l = object(local), r = object(remote), out = {};
+      var r = fileObject(remote), b = object(r ? base : {}), l = object(local), out = {};
+      r = object(r);
       out.points = map(three(keyed(b, 'points'), keyed(l, 'points'), keyed(r, 'points'), 3), POINTS_MAX, 3);
       out.history = list(three(entries(b, 'history'), entries(l, 'history'), entries(r, 'history'), 0), HISTORY_MAX);
       KINDS.forEach(function (kind) {
