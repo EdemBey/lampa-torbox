@@ -56,7 +56,20 @@ static class LampaServer
         Directory.CreateDirectory(Path.Combine(data, "torrserver"));
         string settings = Path.Combine(data, "settings.txt");
         if (!File.Exists(settings))
-            File.WriteAllText(settings, "# Tokens, if you have them: remove the # and put the value after =\r\n#ALLOHA_TOKEN=\r\n#TURBO_DOMAIN=\r\n#TURBO_ID=\r\n");
+            File.WriteAllText(settings, string.Join("\r\n", new[] {
+                "# Настройки сервера Lampa. Строка с # в начале не действует: уберите #, впишите значение после =,",
+                "# сохраните и перезапустите сервер (значок у часов → Выход, затем ярлык Lampa).",
+                "",
+                "# Свой токен API Alloha: поиск Alloha, когда api.kinobox.tv её не нашёл.",
+                "#ALLOHA_TOKEN=",
+                "",
+                "# Своя ссылка Turbo (obrut): домен и id из ссылки https://<домен>/embed/<id>/...",
+                "#TURBO_DOMAIN=",
+                "#TURBO_ID=",
+                "",
+                "# Ключ TorBox, вход в HDrezka и токен Filmix вводятся не здесь, а в самой Lampa:",
+                "# Настройки → TorBox и Настройки → online_mod. Lampa хранит их в браузере каждого устройства.",
+                "" }));
         log = Path.Combine(data, "server.log");
         // shared: the menu opens it in Notepad while the server writes
         logw = new StreamWriter(new FileStream(log, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)) { AutoFlush = true };
