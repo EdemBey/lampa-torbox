@@ -994,7 +994,8 @@
   }
 
   var onTime = guard(function (e) {
-    var pos = e && e.current;
+    var v = video();
+    var pos = v && typeof v.currentTime === 'number' ? v.currentTime : e && e.current;
     var dur = e && e.duration;
     if (!(dur > 0)) return;
     // Lampa clears the bar when it redraws its own marks
@@ -1012,7 +1013,7 @@
         delays[ty] = v === 'off' ? null : parseFloat(v) || 0;
       });
       var auto = DddLogic.autoSkip(segs, pos, skipped, delays);
-      if (auto) doSkip(auto);
+      if (auto) return doSkip(auto);
     }
     // 96% counts as watched; Timeline.setEnd writes 100% for the item's timeline handler
     if (!watchedDone && flag('ddd_watched', true) && pos / dur >= 0.96 && Lampa.Timeline && Lampa.Timeline.setEnd) {
