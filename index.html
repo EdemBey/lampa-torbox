@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Lampa plugins — TorBox и Naruto Based</title>
-  <meta name="description" content="Расширения для Lampa: TorBox и online_mod с балансером Naruto Based.">
+  <title>Lampa plugins — плагины и свой сервер</title>
+  <meta name="description" content="Расширения для Lampa: все плагины одной ссылкой, TorBox, online_mod, YummyAnime, синхронизация с LampaX, и свой сервер с Lampa для телевизора.">
   <style>
     :root {
       --bg: #0b0d12;
@@ -70,7 +70,7 @@
     }
     button:hover, .button:hover { filter: brightness(1.08); text-decoration: none; }
     button:active, .button:active { transform: translateY(1px); }
-    button.secondary { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); }
+    button.secondary, .button.secondary { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); }
     section { margin: 2.4rem 0; }
     h2.section { font-size: 1.35rem; margin: 0 0 .9rem; letter-spacing: -.02em; }
     .panel {
@@ -94,6 +94,16 @@
       main { padding-top: 2.2rem; }
       .card { padding: 1.1rem; }
     }
+    .table { width: 100%; border-collapse: collapse; font-size: .93rem; }
+    .table td { padding: .55rem .4rem; border-top: 1px solid var(--border); vertical-align: top; }
+    .table tr:first-child td { border-top: 0; }
+    .table td:first-child { white-space: nowrap; color: var(--text); font-weight: 600; padding-right: 1rem; }
+    .table td:last-child { width: 1%; white-space: nowrap; text-align: right; }
+    .table code { color: #cfe0ff; font: .8rem ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+    .small { padding: .45rem .7rem; font-size: .85rem; }
+    .about { color: var(--muted); font-size: .9rem; }
+    .about li { margin-top: .3rem; }
+    .about b { color: var(--text); font-weight: 600; }
   </style>
 </head>
 <body>
@@ -102,78 +112,88 @@
       <span class="eyebrow">GitHub Pages · Lampa extensions</span>
       <h1>Плагины для Lampa</h1>
       <p class="lead">
-        TorBox и online_mod с балансером <strong>Naruto Based</strong>. Ссылки ниже можно
-        вставить в Lampa как расширения — они отдаются прямо с этого сайта.
+        Онлайн-балансеры, торренты через TorBox, аниме, синхронизация с LampaX и ещё два десятка плагинов —
+        одной ссылкой. А если хочется, чтобы всё уже было настроено, — свой сервер с Lampa для телевизора.
       </p>
     </header>
 
     <div class="cards">
       <article class="card">
-        <span class="badge">online_mod + Naruto Based</span>
-        <h2>Онлайн-источники</h2>
+        <span class="badge">Всё сразу</span>
+        <h2>ultra.js — все плагины одной ссылкой</h2>
         <p>
-          Онлайн-мод с HDrezka, Kodik, CDNVideoHub и другими балансерами.
-          В фильтре источников добавлен <strong>Naruto Based</strong> —
-          аниме с сайта anime.home.kopenkin.tech.
+          Один файл со всеми плагинами из списка ниже. Собирается сам при каждом изменении,
+          поэтому всегда свежий.
         </p>
-        <code class="url" id="url-online">https://edembey.github.io/lampa-torbox/plugin/online_mod.js</code>
+        <code class="url" id="url-ultra">https://edembey.github.io/lampa-torbox/ultra.js</code>
         <div class="actions">
-          <button data-copy="url-online">Скопировать ссылку</button>
-          <a class="button secondary" href="plugin/online_mod.js" target="_blank" rel="noreferrer">Открыть JS</a>
+          <button data-copy="url-ultra">Скопировать ссылку</button>
         </div>
       </article>
 
       <article class="card">
-        <span class="badge badge--blue">TorBox</span>
-        <h2>Торренты через TorBox</h2>
+        <span class="badge badge--blue">Свой сервер</span>
+        <h2>Lampa, где всё уже настроено</h2>
         <p>
-          Поиск по IMDb через Torrentio, плюс MaxVol/Jacred. Прямое воспроизведение
-          через TorBox, выбор серии и продолжение просмотра.
+          Lampa с плагинами, сервер для Alloha, Turbo, HDrezka и TorBox, TorrServer и перекодирование
+          видео для браузера и телевизора. Ставится на домашний компьютер.
         </p>
-        <code class="url" id="url-torbox">https://edembey.github.io/lampa-torbox/plugin/torbox-lampa-plugin.js</code>
+        <p><strong>Mac и Linux</strong>: сначала установите <a href="https://docs.docker.com/get-docker/" target="_blank" rel="noreferrer">Docker</a>, потом в Терминале (на Linux — с <code class="inline">| sudo sh</code>):</p>
+        <code class="url" id="url-install">curl -fsSL https://edembey.github.io/lampa-torbox/install.sh | sh</code>
         <div class="actions">
-          <button data-copy="url-torbox">Скопировать ссылку</button>
-          <a class="button secondary" href="plugin/torbox-lampa-plugin.js" target="_blank" rel="noreferrer">Открыть JS</a>
+          <button data-copy="url-install">Скопировать команду</button>
+          <a class="button secondary" href="https://github.com/EdemBey/lampa-torbox/releases/download/windows/lampa-server-windows.zip">Windows: скачать zip</a>
+          <a class="button secondary" href="https://github.com/EdemBey/lampa-torbox#быстрый-старт" target="_blank" rel="noreferrer">Инструкция</a>
         </div>
       </article>
     </div>
 
     <section>
-      <h2 class="section">Как установить</h2>
+      <h2 class="section">Как установить плагины</h2>
       <div class="panel">
         <ol>
           <li>Откройте Lampa → <strong>Настройки</strong> → <strong>Расширения</strong>.</li>
           <li>Нажмите <strong>Добавить расширение</strong>.</li>
-          <li>Вставьте ссылку на нужный плагин и сохраните.</li>
-          <li>Вернитесь в карточку фильма или сериала — в списке «Смотреть» появится источник.</li>
+          <li>Вставьте ссылку на <code class="inline">ultra.js</code> (или на отдельный плагин) и сохраните.</li>
+          <li>Перезапустите Lampa.</li>
         </ol>
       </div>
     </section>
 
     <section>
-      <h2 class="section">Naruto Based</h2>
+      <h2 class="section">Что внутри ultra.js</h2>
+      <div class="panel">
+        <ul class="about" id="ultra-list">
+          <li>Список не загрузился: он лежит в <a href="plugin/ultra.json">plugin/ultra.json</a>.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section>
+      <h2 class="section">Плагины по отдельности</h2>
+      <div class="panel">
+        <table class="table">
+          <tr><td>online_mod</td><td><code id="p-online">https://edembey.github.io/lampa-torbox/plugin/online_mod.js</code></td><td><button class="secondary small" data-copy="p-online">Копировать</button></td></tr>
+          <tr><td>TorBox</td><td><code id="p-torbox">https://edembey.github.io/lampa-torbox/plugin/torbox-lampa-plugin.js</code></td><td><button class="secondary small" data-copy="p-torbox">Копировать</button></td></tr>
+          <tr><td>YummyAnime</td><td><code id="p-yummy">https://edembey.github.io/lampa-torbox/plugin/yummyani.js</code></td><td><button class="secondary small" data-copy="p-yummy">Копировать</button></td></tr>
+          <tr><td>Меню для всех языков</td><td><code id="p-lang">https://edembey.github.io/lampa-torbox/plugin/lang_menu.js</code></td><td><button class="secondary small" data-copy="p-lang">Копировать</button></td></tr>
+          <tr><td>Рейтинг Шикимори</td><td><code id="p-shiki">https://edembey.github.io/lampa-torbox/plugin/shikimori.js</code></td><td><button class="secondary small" data-copy="p-shiki">Копировать</button></td></tr>
+          <tr><td>Тема оформления</td><td><code id="p-theme">https://edembey.github.io/lampa-torbox/plugin/theme.js</code></td><td><button class="secondary small" data-copy="p-theme">Копировать</button></td></tr>
+          <tr><td>Google Drive</td><td><code id="p-gdrive">https://edembey.github.io/lampa-torbox/plugin/gdrive.js</code></td><td><button class="secondary small" data-copy="p-gdrive">Копировать</button></td></tr>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <h2 class="section">Телевизор (LG, Samsung и другие)</h2>
       <div class="panel">
         <p>
-          Балансер внутри online_mod. Откройте фильм или сериал → <strong>Онлайн</strong> →
-          фильтр источников → <strong>Naruto Based</strong>. Плагин ищет тайтл на сайте,
-          показывает сезоны и серии, а затем запускает поток через
-          <code class="inline">/api/lampa/play/&lt;slug&gt;?language=sub|dub</code>.
+          Поставьте свой сервер на домашний компьютер (выше), затем на телевизоре приложение
+          <strong>Media Station X</strong> из магазина приложений → Settings → <strong>Start Parameter</strong> → <strong>Setup</strong> → Continue →
+          адрес компьютера с портом, например <code class="inline">192.168.1.50:8790</code>.
+          Откроется Lampa со всеми плагинами. Подробно и с решением проблем —
+          <a href="https://github.com/EdemBey/lampa-torbox#телевизор-через-media-station-x" target="_blank" rel="noreferrer">в инструкции</a>.
         </p>
-        <p>
-          Качество берётся из <code class="inline">/api/player/based</code>. Если сайт
-          отдаёт для него CORS, плагин ходит напрямую. Если нет — используется
-          резервный прокси <code class="inline">r.jina.ai</code> (медленнее).
-          Адрес можно переопределить:
-          <code class="inline">localStorage.online_mod_narutobased_quality_proxy</code>.
-        </p>
-        <div class="note">
-          <div>
-            <strong>Совет:</strong> чтобы выбор качества был быстрым, попросите владельца
-            сайта добавить <code class="inline">Access-Control-Allow-Origin: *</code>
-            на <code class="inline">/api/player/based</code> (или на весь
-            <code class="inline">/api/player/*</code>).
-          </div>
-        </div>
       </div>
     </section>
 
@@ -181,20 +201,16 @@
       <h2 class="section">TorBox</h2>
       <div class="panel">
         <p>
-          Нужен один ключ — <strong>TorBox API key</strong>. Введите его в настройках
-          плагина: <strong>Настройки → Расширения → TorBox → API‑ключ</strong>.
-          Плагин сам использует его и для TorBox, и для Torrentio
-          (<code class="inline">torbox=&lt;key&gt;</code>), поэтому отдельный ключ
-          Torrentio и параметр <code class="inline">?torrentio_key=...</code> не нужны.
-          Ключи не хранятся в репозитории.
+          Нужен один ключ — <strong>TorBox API key</strong>: <strong>Настройки → TorBox → API‑ключ</strong>.
+          Он же используется для Torrentio, отдельный ключ Torrentio не нужен. Ключи не хранятся в репозитории.
         </p>
       </div>
     </section>
 
     <footer>
-      Исходники и изменения:
+      Исходники, полное описание и изменения:
       <a href="https://github.com/EdemBey/lampa-torbox" target="_blank" rel="noreferrer">github.com/EdemBey/lampa-torbox</a>.
-      Плагины не содержат собственных серверов и используют публичные API.
+      Часть плагинов в ultra.js подгружается с сайтов их авторов; кто это, указано в списке выше.
     </footer>
   </main>
 
@@ -217,6 +233,26 @@
         }
       });
     });
+
+    // the bundle's own list, so this page never falls behind it
+    var list = document.getElementById('ultra-list');
+    var xhr = new XMLHttpRequest();
+    xhr.open('GET', 'plugin/ultra.json');
+    xhr.onload = function () {
+      var plugins;
+      try { plugins = JSON.parse(xhr.responseText).plugins; } catch (e) { return; }
+      if (!plugins || !plugins.length) return;
+      list.textContent = '';
+      plugins.forEach(function (p) {
+        var li = document.createElement('li');
+        var name = document.createElement('b');
+        name.textContent = p.src.replace(/^.*\//, '');
+        li.appendChild(name);
+        li.appendChild(document.createTextNode(' — ' + p.about));
+        list.appendChild(li);
+      });
+    };
+    xhr.send();
   </script>
 </body>
 </html>
