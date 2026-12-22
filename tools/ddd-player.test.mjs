@@ -246,3 +246,90 @@ console.log('fromLampa OK');
   assert.deepStrictEqual(L.fromLampa({ skip: [{ start: 90, end: 180 }] }, 1500), [{ type: 'op', start: 90, end: 180 }]);
 }
 console.log('lampaAdjust OK');
+
+// timeupdate handler in the player: resume point vs an ad at 0, and auto-skip into the next episode
+function dddPlayer(opts) {
+  const state = { setEnd: 0, next: 0, to: [] };
+  const video = { duration: opts.duration, currentTime: opts.currentTime, paused: true, readyState: 4, videoWidth: 1920, videoHeight: 1080, style: { setProperty: function () {} } };
+  const store = Object.assign({ ddd_auto_ad: '0' }, opts.store || {});
+  const jq = function () {
+    const e = {
+      length: 0,
+      find: function () { return jq(); },
+      on: function () { return e; },
+      data: function () { return e; },
+      css: function () { return e; },
+      text: function () { return e; },
+      html: function () { return e; },
+      append: function () { return e; },
+      prepend: function () { return e; },
+      remove: function () { return e; },
+      show: function () { return e; },
+      hide: function () { return e; },
+      empty: function () { return e; },
+      detach: function () { return e; },
+      parent: function () { return jq(); },
+      not: function () { return e; },
+      is: function () { return false; },
+      hasClass: function () { return false; },
+      toggleClass: function () { return e; }
+    };
+    return e;
+  };
+  const listener = function () {
+    const map = {};
+    return { map: map, follow: function (name, fn) { map[name] = fn; return this; } };
+  };
+  const Lampa = {
+    Lang: { add: function () {}, translate: function (k) { return k; } },
+    Storage: { get: function (name, def) { return Object.prototype.hasOwnProperty.call(store, name) ? store[name] : def; }, set: function () {} },
+    SettingsApi: { addComponent: function () {}, addParam: function () {} },
+    Player: { listener: listener(), render: function () { return jq(); } },
+    PlayerVideo: {
+      listener: listener(),
+      render: function () { return jq(); },
+      video: function () { return video; },
+      to: function (t) { state.to.push(t); video.currentTime = t; }
+    },
+    PlayerPlaylist: {
+      canNext: function () { return !!opts.canNext; },
+      next: function () { state.next++; }
+    },
+    Timeline: { setEnd: function () { state.setEnd++; } }
+  };
+  const styles = {};
+  const document = {
+    getElementById: function (id) { return styles[id] || null; },
+    createElement: function () { return {}; },
+    head: { appendChild: function (el) { if (el.id) styles[el.id] = el; } }
+  };
+  const window = { appready: true, Lampa: Lampa, innerWidth: 1920, innerHeight: 1080, addEventListener: function () {} };
+  const noop = function () { return 0; };
+  new Function('window', 'document', 'Lampa', '$', 'setInterval', 'clearInterval', read('ddd_player.js'))(window, document, Lampa, jq, noop, noop);
+  return {
+    state: state,
+    video: video,
+    emit: function (name, data) { assert.ok(Lampa.Player.listener.map[name], name); Lampa.Player.listener.map[name](data); },
+    emitVideo: function (name, data) { assert.ok(Lampa.PlayerVideo.listener.map[name], name); Lampa.PlayerVideo.listener.map[name](data); },
+    emitTime: function (data) { this.emitVideo('timeupdate', data); }
+  };
+}
+{
+  // saved position 10:00 inside the first timeupdate's stale e.current = 0 must not skip the ad at 0..20
+  const p = dddPlayer({ duration: 1200, currentTime: 600 });
+  p.emit('start', { url: 'u', anime_segments: [{ type: 'ad', startTime: 0, endTime: 20 }] });
+  p.emitVideo('loadeddata');
+  p.emitTime({ current: 0, duration: 1200 });
+  assert.deepStrictEqual(p.state.to, []);
+  assert.strictEqual(p.video.currentTime, 600);
+}
+{
+  // auto-skip of end credits moves to the next episode: the old position must not set the new one as watched
+  const p = dddPlayer({ duration: 1200, currentTime: 1160, canNext: true, store: { ddd_auto_ed: '0' } });
+  p.emit('start', { url: 'u', anime_segments: [{ type: 'ed', startTime: 1100, endTime: 1200 }] });
+  p.emitVideo('loadeddata');
+  p.emitTime({ current: 1160, duration: 1200 });
+  assert.strictEqual(p.state.next, 1);
+  assert.strictEqual(p.state.setEnd, 1);
+}
+console.log('onTime OK');
