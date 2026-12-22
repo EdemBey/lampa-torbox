@@ -172,7 +172,7 @@ try {
   // Without a scheme the helper URL would be relative and the API key would go to the Lampa host.
   const normalizeHelperServer = (v) => {
     const s = String(v || '').trim().replace(/\/+$/, '');
-    return s && !/^https?:\/\//i.test(s) ? `https://${s}` : s;
+    return s && !/^https?:\/\//i.test(s) ? `http://${s}` : s;
   };
 
   // what this browser decodes, the transcode settings and a session id, as the /smart query

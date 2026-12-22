@@ -318,7 +318,7 @@
   // online_mod's «Адрес своего сервера» (the Alloha helper), with a scheme.
   function helperServer() {
     var s = String(Lampa.Storage.get('online_mod_alloha_server', '') || '').trim().replace(/\/+$/, '');
-    return s && !/^https?:\/\//i.test(s) ? 'https://' + s : s;
+    return s && !/^https?:\/\//i.test(s) ? 'http://' + s : s;
   }
 
   function yearOf(s) {

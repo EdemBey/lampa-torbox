@@ -30,4 +30,13 @@ assert.equal(kinoboxQuietUntil(200, '\0'.repeat(4e6), 1000), 1000 + KINOBOX_QUIE
 assert.equal(kinoboxQuietUntil(200, '{"data":[]}', 1000), 0);
 assert.equal(kinoboxQuietUntil(500, '', 1000), 0);
 assert.equal(kinoboxQuietUntil(undefined, '', 1000), 0);
+// helper-server: a bare host is plain HTTP (a LAN helper like 192.168.1.50:8790 has no TLS); a scheme stays
+const helperFrom = src.indexOf('function helperServer()');
+const helperTo = src.indexOf('\n    }', helperFrom);
+const helperCode = src.slice(helperFrom, helperTo + 6);
+const withServer = (v) => new Function('Lampa', helperCode + '\nreturn helperServer();')({ Storage: { get: () => v } });
+assert.equal(withServer('192.168.1.50:8790'), 'http://192.168.1.50:8790');
+assert.equal(withServer(' https://x.trycloudflare.com/// '), 'https://x.trycloudflare.com');
+assert.equal(withServer('http://192.168.1.50:8790/'), 'http://192.168.1.50:8790');
+assert.equal(withServer(''), '');
 console.log('online-gaps OK');
