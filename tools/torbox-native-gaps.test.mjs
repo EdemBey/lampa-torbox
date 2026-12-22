@@ -59,3 +59,73 @@ const [c] = R.cometStreams([{ name: 'c', description: '📄 Rel\n💾 1.0 GB �
 assert.strictEqual(c.behaviorHints.filename, undefined);
 const [d] = R.cometStreams([{ name: 'c', description: '📄 Rel\n💾 1.0 GB 🔎 X', behaviorHints: { filename: 'Rel.mkv' } }]);
 assert.strictEqual(d.behaviorHints.filename, 'Rel.mkv');
+
+// Pack file picker: the most specific pattern wins across all files; "02.mkv" is episode 2, "020" and "02.5" are not
+const idOf = (names, s, e) => {
+  const r = P.episode(names.map((n, i) => f(i + 1, n, 1)), s, e, '');
+  return r && r.id;
+};
+const anime = ['[G] Show Season 2 - 01.mkv', '[G] Show Season 2 - 02.mkv', '[G] Show Season 2 - 03.mkv'];
+assert.strictEqual(idOf(anime, 2, 2), 2, 'the "2" of "Season 2" is not the episode');
+assert.strictEqual(idOf(anime, 2, 1), 1);
+assert.strictEqual(idOf(['Show - 01.mkv', 'Show - 02.mkv'], 1, 2), 2, 'a number before the extension');
+assert.strictEqual(idOf(['Show - 020.mkv', 'Show - 02.5.mkv', 'Show - 02.mkv'], 1, 2), 3, 'not 020, not 02.5');
+assert.strictEqual(idOf(['Show 2.0 - 01.mkv', 'Show 2.0 - 02.mkv'], 1, 2), 2, '2.0 is not episode 2');
+assert.strictEqual(idOf(['Show.S01E01.mkv', 'Show - 02 - S01E02.mkv'], 1, 2), 2, 'SxxEyy still wins');
+assert.strictEqual(idOf(['Show - 02 - extra.mkv', 'Show.S01E02.mkv'], 1, 2), 2, 'SxxEyy in a later file beats a bare number in an earlier one');
+
+// Functions of the plugin's search, run on their own with stubs
+const fn = (name) => {
+  const m = new RegExp('^( *)(?:async )?function ' + name + '\\(', 'm').exec(src);
+  assert(m, name);
+  const end = src.indexOf('\n' + m[1] + '}\n', m.index);
+  return src.slice(m.index, end + m[1].length + 2);
+};
+const noMap = new Map();
+const kitsuStub = { path: new Function(slice(src, 'kitsu') + '\nreturn Kitsu;')().path };
+const paths = new Function('kitsuOf', 'malOf', 'Kitsu', fn('torrentioPaths') + '\nreturn torrentioPaths;')(async () => 0, () => '', kitsuStub);
+const series = { imdb_id: 'tt1', first_air_date: '2020' };
+assert.deepStrictEqual(await paths({ ...series, season_number: 2, episode_number: 0 }), ['series/tt1:2:0'], 'a special is asked as episode 0');
+assert.deepStrictEqual(await paths({ ...series, season_number: 2, episode_number: 5 }), ['series/tt1:2:5']);
+assert.deepStrictEqual(await paths({ ...series, season_number: 2 }), ['series/tt1:2:1'], 'no episode: 1');
+assert.deepStrictEqual(await paths(series), ['series/tt1:1:1']);
+assert.strictEqual(kitsuStub.path(7, true, 0), 'series/kitsu:7:0');
+assert.strictEqual(kitsuStub.path(7, true, null), 'series/kitsu:7:1');
+
+// Torrentio's kept list: only a typed search reads it, only a Torrentio that answered writes it
+const search = (tio) => {
+  let calls = 0;
+  const run = new Function(
+    'searchTorrentio', 'searchComet', 'searchParsers', 'Store', 'Picks', 'kpOf', 'Lampa', 'LOG', 'StreamsRows', 'translate',
+    fn('searchPublicTrackers') + '\nreturn searchPublicTrackers;'
+  )(
+    async () => { calls++; return tio(); },
+    async () => new Map(),
+    async () => ({ entriesByHash: new Map([['p', { _origin: 'parser' }]]), diagnostics: [] }),
+    { get: () => 'off' }, {}, () => '', { Noty: { show() {} } }, () => {},
+    { merge: (a) => a, dedupe: (m) => m }, (k) => k
+  );
+  return { run, calls: () => calls };
+};
+const ok = () => new Map([['t', { _origin: 'torrentio' }]]);
+{
+  const kept = {};
+  const s = search(() => { throw new Error('timeout'); });
+  await s.run({}, null, { kept }).catch(() => {});
+  assert.strictEqual(kept.tio, undefined, 'a failed Torrentio is not kept');
+  const ctl = new AbortController();
+  ctl.abort();
+  await search(ok).run({}, ctl.signal, { kept }).catch(() => {});
+  assert.strictEqual(kept.tio, undefined, 'an aborted search keeps nothing');
+}
+{
+  const kept = {};
+  const s = search(ok);
+  await s.run({}, null, { kept });
+  assert(kept.tio instanceof Map && kept.tio.size === 1, 'an answer is kept');
+  await s.run({}, null, { kept });
+  assert.strictEqual(s.calls(), 2, 'a search without typed text asks Torrentio again, Refresh too');
+  const r = await s.run({}, null, { kept, asked: 'other text' });
+  assert.strictEqual(s.calls(), 2, 'a typed search reuses the kept list');
+  assert(r.entriesByHash.has('t'));
+}

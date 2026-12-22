@@ -1074,10 +1074,17 @@ try {
         new RegExp(`\\b0?${season}x0?${episode}\\b`, 'i'),
         new RegExp(`(?:серия|эпизод)[\\s._-]*0?${episode}(?!\\d)`, 'i'),
         new RegExp(`\\b0?${episode}\\s*(?:серия|эпизод)`, 'i'),
-        // the lookahead keeps "2.0" and "1080"/"x265" from matching
-        new RegExp(`(?:^|${sep})0?${episode}(?![\\d.,])(?:${sep}|$)`, 'i'),
+        // the number ends the name, before its extension: "Season 2 - 02.mkv" is episode 2, not the "2" of its season
+        new RegExp(`(?:^|${sep})0?${episode}(?!\\d|[.,]\\d)(?:\\.[a-z0-9]{2,4})?$`, 'i'),
+        // the lookahead keeps "2.0", "02.5" and "1080"/"x265" from matching
+        new RegExp(`(?:^|${sep})0?${episode}(?!\\d|[.,]\\d)(?:${sep}|$)`, 'i'),
       ];
-      return files.find((f) => patterns.some((re) => re.test(baseOf(f)))) || null;
+      // the most specific pattern wins across all the files, not the first file any pattern fits
+      for (const re of patterns) {
+        const hit = files.find((f) => re.test(baseOf(f)));
+        if (hit) return hit;
+      }
+      return null;
     };
     return {
       leafOf,
@@ -1585,7 +1592,7 @@ try {
       },
       // Kitsu numbers each entry's episodes from 1; a film (an OVA) is its episode 1, asked as a series so the answer
       // names the file inside a pack
-      path: (kitsu, series, episode) => `series/kitsu:${kitsu}:${series ? episode || 1 : 1}`
+      path: (kitsu, series, episode) => `series/kitsu:${kitsu}:${series ? (episode == null ? 1 : episode) : 1}`
     };
     // @end kitsu
     const kitsuIds = new Map(); // MAL id -> Kitsu's, for the run
@@ -1625,7 +1632,8 @@ try {
     async function torrentioPaths(movie, signal) {
       const imdb = String(movie.imdb_id || '').trim();
       const season = Number(movie.season_number || movie.season || 0) || 0;
-      const episode = Number(movie.episode_number || movie.episode || 0) || 0;
+      const episodeAt = movie.episode_number ?? movie.episode; // 0 is an episode (a special), none is not
+      const episode = episodeAt == null || episodeAt === '' ? null : Number(episodeAt) || 0;
       const isSeries =
         season > 0 ||
         !!movie.first_air_date ||
@@ -1633,7 +1641,7 @@ try {
         !!movie.number_of_seasons;
       const kitsu = await kitsuOf(malOf(movie, isSeries, season), signal);
       const paths = [];
-      if (/^tt\d+$/.test(imdb)) paths.push(isSeries ? `series/${imdb}:${season || 1}:${episode || 1}` : `movie/${imdb}`);
+      if (/^tt\d+$/.test(imdb)) paths.push(isSeries ? `series/${imdb}:${season || 1}:${episode == null ? 1 : episode}` : `movie/${imdb}`);
       if (kitsu) paths.push(Kitsu.path(kitsu, isSeries, episode));
       return paths;
     }
@@ -1877,13 +1885,15 @@ try {
         if (Picks.autoOrder(movie.imdb_id, kp, Picks.cis(movie.origin_country, movie.original_language))[0] !== 'kp') return byAuto();
         return searchParsers(movie, signal, false, 'kp' + kp).then((r) => (r && r.entriesByHash && r.entriesByHash.size ? r : byAuto()), byAuto);
       };
-      const kept = opts.kept && opts.kept.tio;
+      const kept = asked && opts.kept && opts.kept.tio; // TorBoxDirect.java:203: only a typed search reuses it
+      let tioFailed = false; // TorBoxDirect.java:266: a failed or aborted Torrentio is not kept
       let tioError = null; // TorBoxDirect.java:268: with nothing else listed, Torrentio's own error is the list's
       const [tio, comet, parsers] = await Promise.all([
         kept
           ? Promise.resolve(kept)
           : searchTorrentio(movie, signal).catch((e) => {
               LOG('Torrentio failed', e?.message || e);
+              tioFailed = true;
               if (!(signal && signal.aborted)) tioError = e;
               if (e && e.type === 'api' && e.message) Lampa.Noty.show(e.message);
               return new Map();
@@ -1899,7 +1909,7 @@ try {
 
       if (!kept) {
         StreamsRows.merge(tio, comet); // LampaX TorBoxDirect.listed (b3a8735): tio = merge(tio, comet)
-        if (opts.kept) opts.kept.tio = tio; // a Search by another text asks the parsers alone
+        if (opts.kept && !tioFailed && !(signal && signal.aborted)) opts.kept.tio = tio; // a Search by another text asks the parsers alone
       }
       let merged = new Map();
       (parsers.entriesByHash || new Map()).forEach((value, hash) => merged.set(hash, value));
