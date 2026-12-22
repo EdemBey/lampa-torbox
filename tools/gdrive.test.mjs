@@ -32,6 +32,21 @@ const store = (points, history, marks) => ({ points, history, book: [], marks })
   assert(both.like.length === 2 && both.wath.length === 1 && both.book.length === 0);
 }
 
+// The Drive file missing, empty or broken (HTML error page, truncated JSON): the old base must not take local
+// entries for removed
+{
+  const base = store({ a: [10, 100, 10, 1000, 'tv_1', 1, 1] }, [[1000, card(1, 'tv')]], { movie_2: 'viewed' });
+  base.last = { movie_2: [1, 2, 'online:Kodik', -1, 'AniLibria', 1000] };
+  const local = JSON.parse(JSON.stringify(base));
+  for (const remote of ['', '<html>', '{"trunc']) {
+    const got = core.merge(base, local, remote);
+    assert.strictEqual(got.points.a[0], 10);
+    assert.strictEqual(got.history.length, 1);
+    assert.deepStrictEqual(got.marks, { movie_2: 'viewed' });
+    assert.deepStrictEqual(got.last, base.last);
+  }
+}
+
 // LampaX's last choices pass through untouched by a browser and merge by their time (index 5)
 {
   const k = [0, 0, 'online:Kodik', -1, 'AniLibria', 1000], t = [1, 3, 'online:Alloha', -1, 'HDrezka', 2000];
