@@ -92,7 +92,7 @@ static class LampaServer
         tray = new NotifyIcon
         {
             Icon = File.Exists(ico) ? new Icon(ico, SystemInformation.SmallIconSize) : Icon.ExtractAssociatedIcon(Application.ExecutablePath),
-            Visible = true, Text = "Lampa Server",
+            Visible = true, Text = "LampaX Server",
         };
         var menu = new ContextMenuStrip();
         var open = new ToolStripMenuItem("Lampa") { Font = new Font(menu.Font, FontStyle.Bold) };
@@ -128,7 +128,7 @@ static class LampaServer
             tray.Visible = false;
             Log("port " + Port + " is taken, not started");
             // quiet at a Windows start: no box at every sign-in
-            if (!auto) MessageBox.Show("Порт " + Port + " уже занят: сервер Lampa запущен где-то ещё.", "Lampa Server", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            if (!auto) MessageBox.Show("Порт " + Port + " уже занят: сервер Lampa запущен где-то ещё.", "LampaX Server", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         job = KillOnCloseJob();
@@ -138,7 +138,7 @@ static class LampaServer
         StartTorrServer();
         StartNode();
         Log("Lampa: " + Url() + "   Media Station X: " + Ip() + ":" + Port);
-        tray.Text = Trim("Lampa Server: " + Url());
+        tray.Text = Trim("LampaX Server: " + Url());
         if (!auto) ShowAddress();
         Application.Run();
         GC.KeepAlive(mutex);
@@ -173,7 +173,7 @@ static class LampaServer
             if (++restarts > 3)
             {
                 Log("the server keeps stopping, not started again");
-                ui.BeginInvoke((Action)(() => tray.ShowBalloonTip(10000, "Lampa Server", "Сервер остановился. Подробности: меню → Журнал сервера.", ToolTipIcon.Error)));
+                ui.BeginInvoke((Action)(() => tray.ShowBalloonTip(10000, "LampaX Server", "Сервер остановился. Подробности: меню → Журнал сервера.", ToolTipIcon.Error)));
                 return;
             }
             Log("the server stopped (code " + node.ExitCode + "), starting it again");

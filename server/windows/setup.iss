@@ -11,7 +11,7 @@
 
 [Setup]
 AppId={{6F1C8D52-4B0E-4C1A-9A57-3E2B7D1F0A11}
-AppName=Lampa Server
+AppName=LampaX Server
 AppVersion={#Version}
 AppPublisher=lampa-torbox
 AppPublisherURL=https://github.com/EdemBey/lampa-torbox
