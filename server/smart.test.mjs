@@ -3,7 +3,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { queryOf, parsePath, decide, capsFrom, mediaPlaylist, masterPlaylist, durations, fixedStarts, ffmpegArgs, copyArgs, codecString, parseCues, allowedUrl, registerSource, fetchSource, sourceState, jobs, mkvIndex, NoIndex, bounds, cut, gpuInfo, handleSmart, getJob, startJob, killAll } from './smart.mjs';
+import { queryOf, parsePath, decide, capsFrom, mediaPlaylist, masterPlaylist, durations, fixedStarts, ffmpegArgs, copyArgs, codecString, parseCues, allowedUrl, registerSource, fetchSource, sourceState, jobs, mkvIndex, NoIndex, bounds, cut, gpuInfo, handleSmart, getJob, startJob, killAll, segment, subSegment } from './smart.mjs';
 import { Readable } from 'node:stream';
 
 const H = 'a'.repeat(40);
@@ -310,4 +310,93 @@ console.log('smart OK');
   se(r2, new Error('boom'));
   assert.equal(r2.code, 502);
   console.log('smart sendErr OK');
+}
+
+// findings of the HLS robustness review: segment files, x264 subtitles after a seek, the mode a playlist promises, job eviction
+{
+  const { Writable } = await import('node:stream');
+  const http = await import('node:http');
+  const wr = (hwm = 16384) => { const r = new Writable({ highWaterMark: hwm, write() {} }); r.writeHead = (c) => { r.code = c; }; r.on('error', () => {}); return r; }; // a client that never reads
+  const tick = (ms) => new Promise((r) => setTimeout(r, ms));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'smart-rb-'));
+  const origRS = fs.createReadStream;
+  const opened = [];
+  fs.createReadStream = (...a) => { const s = origRS(...a); opened.push(s); return s; };
+  const jobStub = { key: 'k', dir, cur: 0, failed: false, fails: 0, hit: 0, vPending: 0, d: { copy: false }, starts: [0] };
+  fs.writeFileSync(path.join(dir, 'v0.ts'), Buffer.alloc(8e6));
+  // a client that leaves mid-segment closes the file (pipe left it open)
+  let res = wr();
+  await segment(res, jobStub, 'v0.ts', 0, 'v');
+  res.destroy(); await tick(100);
+  assert.equal(opened.at(-1).destroyed, true, 'the segment file is closed when the client is gone');
+  // a segment swept between the exists check and the open: the read error ends the request, not the process
+  fs.createReadStream = () => { const s = origRS(path.join(dir, 'gone.ts')); opened.push(s); return s; };
+  res = wr();
+  await segment(res, jobStub, 'v0.ts', 0, 'v');
+  await tick(100);
+  assert.equal(res.destroyed, true);
+  fs.createReadStream = origRS;
+
+  // one mkv with a text subtitle (cues at 18.5 s and 30.5 s), served the way TorrServer does: ranges, /ffp
+  const f = path.join(dir, 't.mkv');
+  fs.writeFileSync(path.join(dir, 't.srt'), '1\n00:00:18,500 --> 00:00:20,500\nCUE-A\n\n2\n00:00:30,500 --> 00:00:32,000\nCUE-B\n');
+  const mk1 = spawnSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=s=320x240:r=25:d=40', '-f', 'lavfi', '-i', 'sine=d=40', '-i', path.join(dir, 't.srt'), '-map', '0', '-map', '1', '-map', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'ultrafast', '-force_key_frames', 'expr:gte(t,n_forced*2)', '-c:a', 'aac', '-c:s', 'srt', '-y', f]);
+  assert.equal(mk1.status, 0, String(mk1.stderr));
+  const pr = JSON.parse(spawnSync('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_streams', '-show_format', f]).stdout.toString());
+  const body = fs.readFileSync(f);
+  let rangeOk = true;
+  const srv = http.createServer((q, s) => {
+    if (q.url.startsWith('/ffp/')) { s.writeHead(200); return s.end(JSON.stringify(pr)); }
+    const m = /bytes=(\d+)-(\d*)/.exec(q.headers.range || '');
+    if (m && !rangeOk) { s.writeHead(500); return s.end(); } // the index read fails
+    if (!m) { s.writeHead(200, { 'Content-Length': body.length, 'Accept-Ranges': 'bytes' }); return s.end(body); }
+    const a = +m[1]; const b = m[2] ? Math.min(+m[2], body.length - 1) : body.length - 1;
+    s.writeHead(206, { 'Content-Range': `bytes ${a}-${b}/${body.length}`, 'Content-Length': b - a + 1, 'Accept-Ranges': 'bytes' }); s.end(body.subarray(a, b + 1));
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  const ask = (hash, file, q) => new Promise((ok) => { const r = wr(1 << 30); r.write = () => true; r.end = (b) => ok({ code: r.code, body: String(b || '') }); handleSmart({ method: 'GET' }, r, new URL(`http://x/smart/${hash}/1/${file}?${q}`), base); });
+
+  // x264 job started at segment 3: its cues carry absolute times, so the segment's .vtt has them (it came back empty after every seek)
+  {
+    const c = caps('force=1&sid=vtt');
+    const d = decide(pr, c, null, false);
+    assert.ok(!d.copy && d.subs.length === 1);
+    const job = getJob(base, 'c'.repeat(40), 1, d, c, 3, false, null, null, fixedStarts(d.duration));
+    const fake = { code: 0, body: '', writeHead(c2) { this.code = c2; }, end(b) { this.body = b; } };
+    for (let i = 0; i < 10 && !fake.body.includes('CUE-A'); i++) await subSegment(fake, job, d.subs[0].k, 3, d);
+    assert.equal(fake.code, 200);
+    assert.ok(fake.body.includes('CUE-A') && !fake.body.includes('CUE-B'), fake.body);
+    killAll();
+  }
+  // the index read fails while the playlist is built: its URLs say x264 and keep saying it when the index reads fine later
+  {
+    const h = 'd'.repeat(40);
+    rangeOk = false;
+    const pl = await ask(h, 'v.m3u8', 'sid=flip');
+    assert.match(pl.body, /v0\.ts\?.*force=1/, pl.body);
+    rangeOk = true;
+    const ctl = await ask('e'.repeat(40), 'v.m3u8', 'sid=flip');
+    assert.equal(ctl.body.includes('v0.m4s'), true, 'with a readable index the same file is copy (so a flip was possible)');
+    const sg = await ask(h, 'v0.ts', 'sid=flip&force=1&maxh=1080');
+    assert.equal(sg.code, 200, sg.body);
+    killAll();
+  }
+  // MAX_X264 = 2 and three viewers: the third waits (503) while the others are in use, and an evicted job's late request does not restart it
+  {
+    const go = (n) => { const c = caps('force=1&sid=ev' + n); const d = decide(pr, c, null, false); return getJob('http://127.0.0.1:9', 'f'.repeat(40), 1, d, c, 0, false, null, null, fixedStarts(d.duration)); };
+    const j1 = go(1); go(2);
+    assert.equal(go(3), null, 'busy jobs are not evicted');
+    j1.hit -= 20000;
+    const j3 = go(3);
+    assert.ok(j3 && jobs.get(j3.key) === j3 && !jobs.has(j1.key));
+    const late = { code: 0, writeHead(c) { this.code = c; }, end() {} };
+    await Promise.race([segment(late, j1, 'v3.ts', 3, 'v'), tick(3000)]);
+    assert.equal(late.code, 503);
+    assert.ok(!j1.proc && !jobs.has(j1.key), 'the evicted job was not started again outside jobs');
+    killAll();
+  }
+  srv.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+  console.log('smart robustness OK');
 }

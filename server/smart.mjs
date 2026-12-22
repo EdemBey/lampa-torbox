@@ -6,13 +6,14 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import dns from 'node:dns/promises';
-import { Readable } from 'node:stream';
+import { Readable, pipeline } from 'node:stream';
 
 const SEG = 6; // seconds; fixed grid for x264, the minimum distance between keyframe starts for copy
 const MAX_X264 = 2;
 const MAX_COPY = 8;
 const MAX_FAILS = 3; // restarts of a job that failed without producing anything
 const IDLE_MS = 60000;
+const EVICT_IDLE_MS = 15000; // a job used within this long is not evicted for a new one
 const AHEAD = 10; // x264: segments ffmpeg may run ahead of the player before it is paused
 const AHEAD_BYTES = 400e6; // per job at most; the tmpfs holds 2g for every job together, so with many jobs the share is smaller
 const BUDGET = 1.6e9; // of which half is for what jobs keep behind the player
@@ -207,7 +208,7 @@ export function ffmpegArgs({ src, dir, seg, d, vaapi }) {
     a.push(...hls('v'));
   }
   d.audio.forEach((x) => a.push('-map', `0:a:${x.k}`, '-vn', '-sn', '-c:a', 'aac', '-b:a', '160k', '-ac', '2', '-af', 'aresample=async=1:first_pts=0', ...hls(`a${x.k}_`, d.adelay || 0)));
-  d.subs.forEach((s, i) => a.push('-map', `0:s:${s.k}`, '-c:s', 'webvtt', '-flush_packets', '1', '-f', 'webvtt', `pipe:${3 + i}`));
+  d.subs.forEach((s, i) => a.push('-map', `0:s:${s.k}`, '-c:s', 'webvtt', '-flush_packets', '1', '-output_ts_offset', String(t), '-f', 'webvtt', `pipe:${3 + i}`)); // -ss resets the cues to 0; subSegment compares absolute times
   return a;
 }
 
@@ -458,7 +459,7 @@ const getIndex = (base, hash, index) => cache(indexes, hash + '/' + index, () =>
   return Buffer.from(await r.arrayBuffer());
 }).catch((e) => { if (e instanceof NoIndex) { console.log('smart: no mkv index,', e.message); return null; } throw e; }));
 // a failed read (TorrServer still looking for peers) is not cached: this request falls back to x264, the next one tries again
-const indexOf = (base, hash, index) => getIndex(base, hash, index).catch((e) => { console.log('smart: mkv index read failed,', e.message); return null; });
+const indexOf = (base, hash, index) => getIndex(base, hash, index).catch((e) => { console.log('smart: mkv index read failed,', e.message); return undefined; });
 
 export const jobs = new Map();
 let tick = 0; // orders job starts and track additions, which can share a millisecond
@@ -535,7 +536,7 @@ export function getJob(base, hash, index, d, caps, seg, vaapi, idx, keys, starts
   let job = jobs.get(key);
   if (!job) {
     const mine = [...jobs.values()].filter((j) => j.d.copy === d.copy).sort((a, b) => a.hit - b.hit);
-    while (mine.length >= (d.copy ? MAX_COPY : MAX_X264)) dropJob(mine.shift(), 'evicted');
+    while (mine.length >= (d.copy ? MAX_COPY : MAX_X264)) { if (Date.now() - mine[0].hit < EVICT_IDLE_MS) return null; dropJob(mine.shift(), 'evicted'); } // all busy: the new viewer waits, jobs do not evict each other in a loop
     const dflt = Math.max(0, d.audio.findIndex((a) => a.def));
     job = { key, base, hash, index, dir: path.join(ROOT, key.replace(/\//g, '-')), d, vaapi, idx, starts, keys, gen: 0, fails: 0, nStarts: 0, restarts: [], want: { audio: new Set(d.audio.length ? [dflt] : []), subs: new Set() }, source: sources.get(hash), hit: Date.now(), speed: '' };
     jobs.set(key, job);
@@ -623,7 +624,7 @@ async function segmentOf(res, job, file, n, role, track) {
   // up to 90 s (the tunnel ends a request at 100 s): a slow torrent makes a segment slowly, and hls.js does not retry a 404
   for (let i = 0; i < 450; i++) {
     const st = await exists(p);
-    if (st) { res.writeHead(200, { 'Content-Type': TYPES[file.split('.').pop()], 'Content-Length': st.size, 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' }); fs.createReadStream(p).pipe(res); return; }
+    if (st) { res.writeHead(200, { 'Content-Type': TYPES[file.split('.').pop()], 'Content-Length': st.size, 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' }); pipeline(fs.createReadStream(p), res, () => {}); return; } // pipeline: a segment swept before it opens is no uncaught ENOENT, and a client that left closes the file
     if (res.destroyed) return; // the player gave up on this request: do not restart ffmpeg for it
     const se = job.source && sourceState(job.source); // the source's own refusal goes to the player as it is
     if (se) return sendErr(res, se);
@@ -638,7 +639,7 @@ async function segmentOf(res, job, file, n, role, track) {
     if (audioBehind && i >= 15 && videoLately && Math.abs(job.cur - n) > 3) break;
     // before the job's start, swept, far past what it will reach soon, or failed (a few tries): encode from there instead
     const lost = (video && (job.failed || n < job.start || n > job.top + 4 || n < ref - 6 || (!job.proc && !job.done))) || (audioBehind && i >= 40 && !videoLately);
-    if (lost) { if (!canRestart(job)) return sendErr(res, tooMany()); startJob(job, n); ref = n; }
+    if (lost) { if (jobs.get(job.key) !== job) return send(res, 503, 'text/plain', 'job evicted'); if (!canRestart(job)) return sendErr(res, tooMany()); startJob(job, n); ref = n; } // an evicted job restarted here would live outside jobs, never swept
     touch();
     await sleep(200);
   }
@@ -714,7 +715,7 @@ async function run(res, url, base, r) {
   const keys = idx && bounds(idx.keys, min);
   const gopOk = !!keys && durations(keys.map((k) => k.t), parseFloat(pr.format?.duration) || idx.duration).every((x) => x <= MAX_GOP);
   const d = decide(pr, caps, gpu, gopOk);
-  const query = queryOf(caps);
+  const query = queryOf(caps) + (idx === undefined ? '&force=1' : ''); // the index read failed: the playlist is x264, and its URLs keep it so even when the index reads later
   const direct = src ? src.url : `/ts/stream/video?link=${r.hash}&index=${r.index}&play`; // a source's own link: the player gets the original
   const starts = d.copy ? keys.map((k) => k.t) : fixedStarts(d.duration);
   const durs = durations(starts, d.duration);
@@ -747,6 +748,7 @@ async function run(res, url, base, r) {
       for (let i = 0; i < 40 && role !== 'v' && !jobs.has(key) && !res.destroyed; i++) await sleep(100);
       if (res.destroyed) return;
       const job = getJob(src ? base : await ffBase(base), r.hash, r.index, d, caps, role === 'v' ? r.seg : 0, !!gpu, idx, keys, starts);
+      if (!job) return send(res, 503, 'text/plain', 'too many streams', { 'Retry-After': '10' });
       if (role === 's') return subSegment(res, job, r.track, r.seg, d);
       return segment(res, job, r.file, r.seg, role, r.track);
     }
