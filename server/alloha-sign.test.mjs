@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { borthFor, episodeKey, numberSame, mapPlaylist, YB, pickQuality, skipsOf, sourceFor, withDeadline } from './alloha-sign.mjs';
+import { borthFor, episodeKey, numberSame, mapPlaylist, YB, pickQuality, reportOf, skipsOf, sourceFor, withDeadline } from './alloha-sign.mjs';
 
 test('withDeadline: the value in time, a deadline error when late, a late failure stays handled', async () => {
   assert.equal(await withDeadline(Promise.resolve(5), 50), 5);
@@ -112,4 +112,13 @@ test('skipsOf converts bnsi.skipTime to TheIntroDB v4 shape', () => {
   assert.deepStrictEqual(skipsOf(undefined), { intro: [], credits: [] });
   assert.deepStrictEqual(skipsOf(false), { intro: [], credits: [] });
   assert.deepStrictEqual(skipsOf('junk'), { intro: [], credits: [] });
+});
+
+// The player's AA(quality, audioId): track_id is the playing track's audioId. With '1' for every track a film's CDN
+// refused all but the first ~16 s of any other voice (stream_token_invalid, The Odyssey, 2026-12-08).
+test('reportOf names the playing track by its audioId', () => {
+  const m = JSON.parse(reportOf('playback_start', 125.9, '1080', '7', 1700000000000));
+  assert.deepEqual(m, { type: 'playback_start', current_time: 125, resolution: '1080', track_id: '7', speed: 1, subtitle: -1, ts: 1700000000000 });
+  assert.equal(JSON.parse(reportOf('playing', undefined, '720', null, 1)).track_id, '1');
+  assert.equal(JSON.parse(reportOf('playing', undefined, '720', null, 1)).current_time, 0);
 });

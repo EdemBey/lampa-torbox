@@ -25,7 +25,7 @@ unzip -q -p "$DL/node.zip" '*/LICENSE' > "$OUT/bin/LICENSE-node.txt"
 unzip -q -j "$DL/ffmpeg.zip" '*/bin/ffmpeg.exe' '*/bin/ffprobe.exe' -d "$OUT/bin"
 unzip -q -p "$DL/ffmpeg.zip" '*/LICENSE' > "$OUT/bin/LICENSE-ffmpeg.txt"
 tar xzf "$DL/curl.tgz" -C "$OUT/bin" ./curl-impersonate.exe
-tar xzf "$DL/curl.tgz" -O ./LICENSE > "$OUT/bin/LICENSE-curl-impersonate.txt"
+tar xzf "$DL/curl.tgz" -O LICENSE > "$OUT/bin/LICENSE-curl-impersonate.txt"
 cp "$DL/TorrServer.exe" "$OUT/bin/"
 echo 'TorrServer MatriX.152: GPL-3.0, source https://github.com/YouROK/TorrServer' > "$OUT/bin/LICENSE-TorrServer.txt"
 

@@ -66,6 +66,12 @@ export function pickQuality(qualities, want) {
 // they start at, so the heartbeat can report a real position; uris without a preceding
 // #EXTINF (init map, keys, variants of a master) get none. VOD only: a sliding live window
 // would restart at 0 on every refresh.
+// What the player tells its websocket (app.js A0()): track_id is the audioId of the track playing, as AA(quality,
+// audioId) sends it on readyhls and audiochange; '1' when it is unknown.
+export function reportOf(type, pos, q, track, ts) {
+  return JSON.stringify({ type, current_time: Math.floor(pos || 0), resolution: q, track_id: track || '1', speed: 1, subtitle: -1, ts });
+}
+
 export function mapPlaylist(text, playlistUrl, proxy) {
   let start = 0, dur = null;
   return text.split('\n').map((line) => {
