@@ -135,7 +135,7 @@ const hOut = (v, caps) => Math.min(v.height || caps.maxh, caps.maxh); // the pic
 const bitDepth = (v) => Math.max(parseInt(v?.bits_per_raw_sample, 10) || 8, /10|12/.test(v?.pix_fmt || '') || /(^|\s)(10|12)(\s|$)|4:2:2|4:4:4/.test(v?.profile || '') ? 10 : 8);
 const chroma420 = (v) => !/4(22|44)/.test(v?.pix_fmt || '') && !/4:2:2|4:4:4/.test(v?.profile || ''); // browsers decode 4:2:0 only
 
-// Pure: what to do with a probed file for a client with these capabilities. gpu: null, or the server's VAAPI info ({decoders}) when the client asked for it.
+// Pure: what to do with a probed file for a client with these capabilities. gpu: null, or the server's card ({enc, decoders}) when the client asked for it.
 // copyOk: the file is Matroska with usable Cues.
 export function decide(probe, caps, gpu = null, copyOk = false) {
   const streams = probe?.streams || [];
@@ -158,7 +158,7 @@ export function decide(probe, caps, gpu = null, copyOk = false) {
   const copy = !direct && !caps.force && vDec && copyOk && v.codec_name !== 'vp8';
   return {
     direct, copy, subs, duration, adelay: caps.adelay,
-    video: !v ? null : copy ? 'copy' : gpu ? 'vaapi' : 'x264',
+    video: !v ? null : copy ? 'copy' : gpu ? 'gpu' : 'x264',
     // hardware decode where the card has it; 10 bit only for HEVC (Main10), the others are tested at 8 bit
     hwdec: !!v && !!gpu?.decoders?.includes(v.codec_name) && (bits <= 8 || (v.codec_name === 'hevc' && bits <= 10)),
     codec: v?.codec_name,
@@ -190,12 +190,22 @@ export function masterPlaylist(d, query) {
   return out + `#EXT-X-STREAM-INF:BANDWIDTH=${bw},CODECS="${d.vcodec}${d.audio.length ? ',mp4a.40.2' : ''}"${d.copy && d.width ? `,RESOLUTION=${d.width}x${d.height}` : ''}${d.audio.length ? ',AUDIO="a"' : ''}${d.subs.length ? ',SUBTITLES="s"' : ''}\nv.m3u8${q}\n`;
 }
 
-// Pure: ffmpeg arguments for the x264/VAAPI job: the video and every audio track from segment `seg` on, subtitle cues on pipes 3..
-export function ffmpegArgs({ src, dir, seg, d, vaapi }) {
+// The Windows cards' encoders, from frames in system memory (no hardware decode there): forced key frames as IDR, so
+// every HLS segment starts clean (measured on a GTX 1070: 6 s segments, 13x at 1080p).
+// shortcut: NVIDIA only. AMF (AMD) ignores -force_key_frames (10 s segments against a 6 s playlist, measured) and Quick
+// Sync (Intel) is untested: both encode on the CPU until a GOP fix for AMF and a test on an Intel card.
+const WIN_ENC = {
+  h264_nvenc: ['-preset', 'p4', '-rc', 'vbr', '-cq', '23', '-b:v', '0', '-forced-idr', '1', '-profile:v', 'high'],
+};
+
+// Pure: ffmpeg arguments for the x264/GPU job: the video and every audio track from segment `seg` on, subtitle cues on pipes 3..
+// hw: the server's hardware encoder (gpuInfo().enc), or null
+export function ffmpegArgs({ src, dir, seg, d, hw: enc }) {
   const t = seg * SEG;
-  const hw = vaapi && d.video === 'vaapi';
+  const hw = !!enc && d.video === 'gpu' ? enc : null;
+  const vaapi = hw === 'h264_vaapi';
   const a = ['-hide_banner', '-nostdin', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1'];
-  if (hw) a.push(...(d.hwdec ? ['-hwaccel', 'vaapi', '-hwaccel_output_format', 'vaapi', '-hwaccel_device', VAAPI_DEV] : []), '-vaapi_device', VAAPI_DEV);
+  if (vaapi) a.push(...(d.hwdec ? ['-hwaccel', 'vaapi', '-hwaccel_output_format', 'vaapi', '-hwaccel_device', VAAPI_DEV] : []), '-vaapi_device', VAAPI_DEV);
   a.push('-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5');
   if (t) a.push('-ss', String(t));
   a.push('-i', src);
@@ -203,7 +213,8 @@ export function ffmpegArgs({ src, dir, seg, d, vaapi }) {
   if (d.video) {
     const scale = `min(${d.height}\\,ih)`;
     a.push('-map', '0:v:0', '-an', '-sn', '-force_key_frames', `expr:gte(t,n_forced*${SEG})`);
-    if (hw) a.push('-vf', d.hwdec ? `scale_vaapi=w=-2:h=${scale}:format=nv12` : `scale=-2:${scale},format=nv12,hwupload`, '-c:v', 'h264_vaapi', '-qp', '22');
+    if (vaapi) a.push('-vf', d.hwdec ? `scale_vaapi=w=-2:h=${scale}:format=nv12` : `scale=-2:${scale},format=nv12,hwupload`, '-c:v', 'h264_vaapi', '-qp', '22');
+    else if (hw) a.push('-vf', `scale=-2:${scale},format=nv12`, '-c:v', hw, ...WIN_ENC[hw], '-level', d.height > 1080 ? '5.1' : '4.0'); // the level the playlist's CODECS names
     else a.push('-vf', `scale=-2:${scale},format=yuv420p`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-profile:v', 'high', '-level', d.height > 1080 ? '5.1' : '4.0');
     a.push(...hls('v'));
   }
@@ -282,7 +293,8 @@ const tsBase = (base) => base.replace(/\/+$/, '');
 const exists = (p) => fs.promises.stat(p).then((s) => s.isFile() ? s : null, () => null);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// VAAPI as found at startup: the 1-frame encode test, then a tiny clip per codec through the hardware decoder.
+// The card as found at startup: VAAPI (Linux, /dev/dri) by a 1-frame encode test, then a tiny clip per codec through the
+// hardware decoder; on Windows NVENC when it encodes a frame (no hardware decode).
 let gpuP;
 export function gpuInfo() {
   gpuP ??= (async () => {
@@ -291,7 +303,11 @@ export function gpuInfo() {
       p.on('error', () => ok(false));
       p.on('exit', (c) => ok(c === 0));
     });
-    const none = { vaapi: false, decoders: [] };
+    const none = { enc: null, decoders: [] };
+    if (process.platform === 'win32') {
+      for (const enc of Object.keys(WIN_ENC)) if (await run(['-f', 'lavfi', '-i', 'color=black:s=256x256:d=0.2', '-vf', 'format=nv12', '-frames:v', '1', '-c:v', enc, ...WIN_ENC[enc], '-f', 'null', '-'])) return { enc, decoders: [] };
+      return none;
+    }
     if (!fs.existsSync(VAAPI_DEV)) return none;
     if (!(await run(['-vaapi_device', VAAPI_DEV, '-f', 'lavfi', '-i', 'color=black:s=256x256:d=0.2', '-vf', 'format=nv12,hwupload', '-frames:v', '1', '-c:v', 'h264_vaapi', '-f', 'null', '-']))) return none;
     const decoders = [];
@@ -301,8 +317,8 @@ export function gpuInfo() {
       if (await run(['-f', 'lavfi', '-i', 'testsrc=s=256x256:d=0.3', '-pix_fmt', 'yuv420p', '-c:v', enc, f]) && await run(['-hwaccel', 'vaapi', '-hwaccel_output_format', 'vaapi', '-hwaccel_device', VAAPI_DEV, '-i', f, '-f', 'null', '-'])) decoders.push(codec);
       fs.rmSync(f, { force: true });
     }
-    return { vaapi: true, decoders };
-  })().then((r) => { console.log('smart: encoder', r.vaapi ? `h264_vaapi (${VAAPI_DEV}), hardware decode ${r.decoders.join(',') || '-'}` : 'libx264 (cpu), no usable GPU'); return r; });
+    return { enc: 'h264_vaapi', decoders };
+  })().then((r) => { console.log('smart: encoder', r.enc ? `${r.enc}${r.enc === 'h264_vaapi' ? ` (${VAAPI_DEV})` : ''}, hardware decode ${r.decoders.join(',') || '-'}` : 'libx264 (cpu), no usable GPU'); return r; });
   return gpuP;
 }
 
@@ -489,7 +505,7 @@ export function startJob(job, seg) {
   const d = { ...job.d, audio: job.d.audio.filter((a) => job.want.audio.has(a.k)), subs: job.d.subs.filter((x) => job.want.subs.has(x.k)) };
   const nSub = d.subs.length;
   const subFd = (i) => (copy ? 4 + d.audio.length : 3) + i;
-  const proc = spawn('ffmpeg', copy ? copyArgs(d) : ffmpegArgs({ src: srcUrl(job.base, job.hash, job.index), dir: job.dir, seg, d, vaapi: job.vaapi }),
+  const proc = spawn('ffmpeg', copy ? copyArgs(d) : ffmpegArgs({ src: srcUrl(job.base, job.hash, job.index), dir: job.dir, seg, d, hw: job.hw }),
     { stdio: ['pipe', 'pipe', 'pipe', ...Array(copy ? 1 + d.audio.length + nSub : nSub).fill('pipe')] });
   job.proc = proc;
   console.log('smart: start', job.key, 'from', job.starts[seg] + 's', job.d.video || 'audio', 'audio', d.audio.length + '/' + job.d.audio.length, 'subs', nSub + '/' + job.d.subs.length);
@@ -506,7 +522,7 @@ export function startJob(job, seg) {
     console.error('smart: ffmpeg exit', code, err.trim().split('\n').pop());
     if (job.source && sourceState(job.source)) { job.failed = true; job.fails = 0; return; } // the source said no: segment() relays that, and asks again only once the source is usable
     // a hardware path that dies before its first segment is not used again
-    if (job.vaapi && !copy && job.top < seg) { job.vaapi = false; job.d = { ...job.d, video: job.d.video && 'x264' }; startJob(job, seg); } else { job.failed = true; job.fails++; }
+    if (job.hw && !copy && job.top < seg) { job.hw = null; job.d = { ...job.d, video: job.d.video && 'x264' }; startJob(job, seg); } else { job.failed = true; job.fails++; }
   });
   d.subs.forEach((x, i) => {
     let text = '';
@@ -534,14 +550,14 @@ export function startJob(job, seg) {
 
 const jobKey = (hash, index, d, caps) => `${hash}/${index}/${d.video}-${caps.maxh}-${caps.adelay}/${caps.sid}`;
 // keys: the playlist's own segment starts (copy), so the job cuts exactly where the playlist says
-export function getJob(base, hash, index, d, caps, seg, vaapi, idx, keys, starts) {
+export function getJob(base, hash, index, d, caps, seg, hw, idx, keys, starts) {
   const key = jobKey(hash, index, d, caps);
   let job = jobs.get(key);
   if (!job) {
     const mine = [...jobs.values()].filter((j) => j.d.copy === d.copy).sort((a, b) => a.hit - b.hit);
     while (mine.length >= (d.copy ? MAX_COPY : MAX_X264)) { if (Date.now() - mine[0].hit < EVICT_IDLE_MS) return null; dropJob(mine.shift(), 'evicted'); } // all busy: the new viewer waits, jobs do not evict each other in a loop
     const dflt = Math.max(0, d.audio.findIndex((a) => a.def));
-    job = { key, base, hash, index, dir: path.join(ROOT, key.replace(/\//g, '-')), d, vaapi, idx, starts, keys, gen: 0, fails: 0, nStarts: 0, restarts: [], want: { audio: new Set(d.audio.length ? [dflt] : []), subs: new Set() }, source: sources.get(hash), hit: Date.now(), speed: '' };
+    job = { key, base, hash, index, dir: path.join(ROOT, key.replace(/\//g, '-')), d, hw, idx, starts, keys, gen: 0, fails: 0, nStarts: 0, restarts: [], want: { audio: new Set(d.audio.length ? [dflt] : []), subs: new Set() }, source: sources.get(hash), hit: Date.now(), speed: '' };
     jobs.set(key, job);
     startJob(job, seg);
   }
@@ -682,7 +698,7 @@ export function handleSmart(req, res, url, base = process.env.TORRSERVER) {
   if (!url.pathname.startsWith('/smart/')) return false;
   const fail = (e) => { console.error('smart', url.pathname.slice(0, 12), e.message); if (!res.headersSent) sendErr(res, e); else res.destroy(); };
   if (url.pathname === '/smart/caps' && req.method === 'GET') {
-    gpuInfo().then((g) => send(res, 200, 'application/json', JSON.stringify({ gpu: g.vaapi ? 'vaapi' : 'none', encoders: g.vaapi ? ['libx264', 'h264_vaapi'] : ['libx264'], decoders: g.decoders }))).catch((e) => { console.error('smart caps', e.message); if (!res.headersSent) send(res, 200, 'application/json', JSON.stringify({ gpu: 'none', encoders: ['libx264'], decoders: [] })); });
+    gpuInfo().then((g) => send(res, 200, 'application/json', JSON.stringify({ gpu: g.enc ? g.enc.replace('h264_', '') : 'none', encoders: g.enc ? ['libx264', g.enc] : ['libx264'], decoders: g.decoders }))).catch((e) => { console.error('smart caps', e.message); if (!res.headersSent) send(res, 200, 'application/json', JSON.stringify({ gpu: 'none', encoders: ['libx264'], decoders: [] })); });
     return true;
   }
   let m;
@@ -717,7 +733,7 @@ async function run(res, url, base, r) {
   if (src) { await checkSource(src); src.exp = Date.now() + SOURCE_TTL; }
   const [pr, hw] = await Promise.all([probe(base, r.hash, r.index), gpuInfo()]);
   // the card is used only when the client asked for it and the server really has one
-  const gpu = caps.gpu && hw.vaapi ? hw : null;
+  const gpu = caps.gpu && hw.enc ? hw : null;
   const isMkv = /matroska|webm/.test(pr.format?.format_name || '');
   const idx = isMkv && !caps.force ? await indexOf(base, r.hash, r.index) : null;
   // the index's own bound check: copy segments must not get too long, the playlist is built from them
@@ -757,7 +773,7 @@ async function run(res, url, base, r) {
       const role = r.kind === 'vseg' ? 'v' : r.kind === 'aseg' ? 'a' : r.kind === 'init' ? (r.file === 'vinit.mp4' ? 'vinit' : 'ainit') : 's';
       for (let i = 0; i < 40 && role !== 'v' && !jobs.has(key) && !res.destroyed; i++) await sleep(100);
       if (res.destroyed) return;
-      const job = getJob(src ? base : await ffBase(base), r.hash, r.index, d, caps, role === 'v' ? r.seg : 0, !!gpu, idx, keys, starts);
+      const job = getJob(src ? base : await ffBase(base), r.hash, r.index, d, caps, role === 'v' ? r.seg : 0, gpu ? gpu.enc : null, idx, keys, starts);
       if (!job) return send(res, 503, 'text/plain', 'too many streams', { 'Retry-After': '10' });
       if (role === 's') return subSegment(res, job, r.track, r.seg, d);
       return segment(res, job, r.file, r.seg, role, r.track);

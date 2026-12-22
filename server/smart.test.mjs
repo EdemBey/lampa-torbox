@@ -90,7 +90,7 @@ assert.equal(decide(mk('hevc', ['dts'], [], '10'), caps('hevc=1'), null, true).v
 assert.equal(decide(mk('hevc', ['dts'], [], '10'), caps('hevc=1&hevc10=1'), null, true).video, 'copy');
 assert.equal(decide(mk('h264', ['dts', 'aac']), caps('force=1'), null, true).video, 'x264');
 d = decide(mk('hevc', ['dts']), caps('maxh=720'), { decoders: ['hevc'] }, true);
-assert.equal(d.video, 'vaapi'); assert.equal(d.hwdec, true); assert.equal(d.height, 720);
+assert.equal(d.video, 'gpu'); assert.equal(d.hwdec, true); assert.equal(d.height, 720);
 assert.equal(decide(mk('av1', ['dts']), caps(), { decoders: ['hevc'] }, true).hwdec, false);
 assert.equal(decide(mk('hevc', ['dts']), caps('maxh=2160'), null, false).height, 2160);
 assert.equal(decide(mk('hevc', ['dts']), caps(), null, false).height, 1080);
@@ -117,7 +117,7 @@ assert.match(m, /BANDWIDTH=8000000,CODECS="hvc1.1.6.L120.B0,mp4a.40.2",RESOLUTIO
 
 // ffmpeg arguments
 d = decide(mk('hevc', ['dts', 'ac3'], [sub('subrip', 'rus')]), caps(), null, false);
-let a = ffmpegArgs({ src: 'http://t/x', dir: '/tmp/smart/j', seg: 3, d, vaapi: false });
+let a = ffmpegArgs({ src: 'http://t/x', dir: '/tmp/smart/j', seg: 3, d, hw: null });
 assert.equal(a[a.indexOf('-ss') + 1], '18');
 assert.equal(a.filter((x) => x === '-start_number').length, 3);
 assert.ok(a.includes('libx264') && !a.includes('h264_vaapi'));
@@ -126,13 +126,23 @@ assert.equal(a.filter((x) => x === 'aac').length, 2);
 assert.ok(a.includes('pipe:3') && a.includes('webvtt'));
 assert.ok(a.every((x) => typeof x === 'string'));
 const g = decide(mk('hevc', ['dts']), caps('gpu=1&maxh=720'), { decoders: ['hevc'] }, false);
-a = ffmpegArgs({ src: 's', dir: '/d', seg: 0, d: g, vaapi: true });
+a = ffmpegArgs({ src: 's', dir: '/d', seg: 0, d: g, hw: 'h264_vaapi' });
 assert.ok(a.includes('h264_vaapi') && !a.includes('libx264'));
 assert.ok(a.includes('scale_vaapi=w=-2:h=min(720\\,ih):format=nv12'));
 assert.equal(a[a.indexOf('-hwaccel') + 1], 'vaapi');
 assert.ok(!a.includes('-ss'));
-a = ffmpegArgs({ src: 's', dir: '/d', seg: 0, d: decide(mk('av1', ['dts']), caps('gpu=1'), { decoders: ['hevc'] }, false), vaapi: true });
+a = ffmpegArgs({ src: 's', dir: '/d', seg: 0, d: decide(mk('av1', ['dts']), caps('gpu=1'), { decoders: ['hevc'] }, false), hw: 'h264_vaapi' });
 assert.ok(a.includes('h264_vaapi') && !a.includes('-hwaccel') && a.some((x) => /hwupload/.test(x)), 'no hardware decoder: software decode, hardware encode');
+// a Windows card: software decode, frames in nv12 to its encoder, key frames as IDR; no VAAPI device
+for (const [enc, idr] of [['h264_nvenc', '-forced-idr']]) {
+  a = ffmpegArgs({ src: 's', dir: '/d', seg: 0, d: decide(mk('hevc', ['dts']), caps('gpu=1&maxh=720'), { enc, decoders: [] }, false), hw: enc });
+  assert.equal(a[a.indexOf('-c:v') + 1], enc);
+  assert.equal(a[a.indexOf('-vf') + 1], 'scale=-2:min(720\\,ih),format=nv12');
+  assert.equal(a[a.indexOf(idr) + 1], '1');
+  assert.ok(!a.includes('libx264') && !a.includes('-hwaccel') && !a.includes('-vaapi_device') && a.includes('-force_key_frames'), enc);
+}
+// a card the client did not ask for, or a copy job, leaves the card alone
+assert.ok(ffmpegArgs({ src: 's', dir: '/d', seg: 0, d: decide(mk('hevc', ['dts']), caps(), null, false), hw: 'h264_nvenc' }).includes('libx264'));
 a = copyArgs(decide(mk('hevc', ['dts', 'ac3'], [sub('subrip', 'rus')]), caps('hevc=1'), null, true));
 assert.ok(a.includes('copy') && a.includes('hvc1') && a.includes('pipe:3') && a.includes('pipe:4') && a.includes('pipe:5') && a.includes('pipe:6'));
 assert.ok(!copyArgs({ codec: 'h264', audio: [], subs: [] }).includes('hvc1'));
@@ -143,7 +153,7 @@ assert.ok(!copyArgs({ codec: 'h264', audio: [], subs: [] }).includes('hvc1'));
   assert.deepEqual(off(copyArgs(dd)), ['1', '1.5', '1.5']);
   assert.deepEqual(off(copyArgs({ ...dd, adelay: -250 })), ['1', '0.75', '0.75']);
   assert.deepEqual(off(copyArgs({ ...dd, adelay: 0 })), ['1', '1', '1']);
-  const x = ffmpegArgs({ src: 's', dir: '/d', seg: 2, d: decide(mk('hevc', ['dts']), caps('adelay=500'), null, false), vaapi: false });
+  const x = ffmpegArgs({ src: 's', dir: '/d', seg: 2, d: decide(mk('hevc', ['dts']), caps('adelay=500'), null, false), hw: null });
   assert.deepEqual(off(x), ['12', '12.5']);
 }
 assert.match(queryOf(caps('adelay=500&sid=a')), /maxh=1080&adelay=500&sid=a$/);
@@ -157,7 +167,7 @@ assert.deepEqual(parseCues('\n\n00:00:01.500 --> 00:00:03.000\nHi\n\n00:01:00.00
   const res = { writeHead() {}, end(b) { out = b; } };
   assert.equal(handleSmart({ method: 'GET' }, res, new URL('http://x/smart/caps'), 'http://t'), true);
   for (let i = 0; i < 50 && !out; i++) await new Promise((r) => setTimeout(r, 100));
-  assert.equal(JSON.parse(out).gpu, fs.existsSync('/dev/dri/renderD128') ? 'vaapi' : 'none');
+  assert.match(JSON.parse(out).gpu, process.platform === 'win32' ? /^(none|nvenc)$/ : fs.existsSync('/dev/dri/renderD128') ? /^vaapi$/ : /^none$/);
 }
 
 // real Matroska through the index and the cutter (needs ffmpeg on the machine)
