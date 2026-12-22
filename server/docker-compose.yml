@@ -50,6 +50,11 @@ services:
     image: ghcr.io/yourok/torrserver:MatriX.152@sha256:3931b898b70cd30364efaebf1432fe4691237f33279653c534ee68dc1a412d4a
     container_name: alloha-torrserver
     restart: unless-stopped
+    # Peers connect to it here too (the helper sets TorrServer's peers port to 6881 at start), not only it to them;
+    # forward 6881 on the router as well for peers from outside the LAN
+    ports:
+      - "6881:6881/tcp"
+      - "6881:6881/udp"
     volumes:
       # Its settings and torrent list survive a rebuild.
       - torrserver:/opt/ts/config

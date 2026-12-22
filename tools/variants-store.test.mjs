@@ -28,6 +28,8 @@ assert.deepStrictEqual(back.res.rows.map((r) => [r.season, r.voice, r.element.se
   [0, 'OVA dub', '2', 1, '', null, true],
   [1, 'Alloha 4K', '2', 3, '360p ~ 2160p', null, false]
 ]);
+// an unplaced row comes back unplaced (watch_pending), as the live list had it: a kept Kodik row is pinned again
+assert.deepStrictEqual(back.res.rows.map((r) => r.element.watch_pending), [false, true, true]);
 assert.deepStrictEqual(back.res.rows.map((r) => [r.element.quality_base, r.element.quality_tid, r.element.quality_uhd]), [
   [undefined, undefined, undefined],
   [undefined, undefined, undefined],

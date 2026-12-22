@@ -5,6 +5,7 @@
 // residential-looking IPs, so entrypoint.sh sends the traffic through Cloudflare WARP.
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
+import { readFileSync, writeFileSync, renameSync } from 'node:fs';
 import http from 'node:http';
 import { Readable, pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
@@ -13,7 +14,7 @@ import { handleTurbo, ownEmbed } from './turbo.mjs';
 import { handleRezka, isRezkaPath } from './rezka.mjs';
 import { handleTorbox } from './torbox.mjs';
 import { serveStatic } from './static.mjs';
-import { handleTorrserver } from './torrserver.mjs';
+import { handleTorrserver, tsDefaults } from './torrserver.mjs';
 import { handleSmart } from './smart.mjs';
 import { yaniTarget, readCapped } from './yani.mjs';
 
@@ -99,6 +100,23 @@ const SEARCH = 'https://api.alloha.tv/';
 // Alloha's mirror of its API, the same answers by the same token (lampa-native 6990285): asked when api.alloha.tv is
 // blocked on the network (a provider's or an ad filter's block by name).
 const MIRROR = 'https://api.apbugall.org/';
+
+// The token /search asks with: the server's own (ALLOHA_TOKEN), else the one a client sent (online_mod takes it from
+// kinobox's Alloha iframe, LampaX's Alloha.rememberToken), kept in ALLOHA_STATE across restarts as LampaX's
+// AllohaRoute keeps Alloha.setToken (AllohaRoute.java:31, Alloha.java:891-904). keep: a new token to write down.
+export function tokenFor(own, sent, kept) {
+  if (own) return { token: own };
+  const s = /^[0-9a-f]{8,128}$/i.test(String(sent || '')) ? String(sent) : ''; // only what kinobox hands out goes to Alloha's API
+  return s && s !== kept ? { token: s, keep: s } : { token: s || kept || '' };
+}
+const STATE = process.env.ALLOHA_STATE || '';
+let keptToken = '';
+try { keptToken = STATE ? readFileSync(STATE, 'utf8').trim() : ''; } catch { /* none kept yet */ }
+function keepToken(t) {
+  keptToken = t;
+  if (!STATE) return;
+  try { writeFileSync(STATE + '.tmp', t, { mode: 0o600 }); renameSync(STATE + '.tmp', STATE); } catch (e) { console.warn('alloha: token not kept (' + (e.code || 'error') + ')'); } // never the token
+}
 
 // Only Alloha's own JSON ends the walk; a block page comes back 200 as HTML.
 export function isApiAnswer(status, body) { return status === 200 && String(body).startsWith('{'); }
@@ -698,7 +716,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) http.createServer(async 
   try {
     const src = q.get('url');
     if (url.pathname === '/search') {
-      const token = process.env.ALLOHA_TOKEN || '';
+      const t = tokenFor(process.env.ALLOHA_TOKEN || '', q.get('token'), keptToken);
+      if (t.keep) keepToken(t.keep);
+      const token = t.token;
       const query = searchQuery(q);
       if (!query) return send(res, 400, 'bad query');
       // Turbo by the owner's own obrut link too, as LampaX's AllohaRoute answers /search
@@ -857,4 +877,4 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) http.createServer(async 
     console.error(url.pathname, e.message);
     if (!res.headersSent) send(res, 502, e.message); else res.end();
   }
-}).listen(PORT, '0.0.0.0', () => console.log(`alloha helper on :${PORT}`));
+}).listen(PORT, '0.0.0.0', () => { console.log(`alloha helper on :${PORT}`); tsDefaults(); });

@@ -216,3 +216,33 @@ assert.equal(L.delayFromFraction(0.5), 0);
 assert.equal(L.delayFromFraction(0.5076), 150);
 assert.equal(L.delayFromFraction(-3), -10000);
 console.log('ddd-player: ok');
+
+// a smart stream of a TorrServer file: its torrent for the OSD stats
+const si = L.smartInfo('http://h:8790/smart/' + 'a'.repeat(40) + '/3/master.m3u8?h264=1&maxh=1080');
+assert.deepStrictEqual(si, { hash: 'a'.repeat(40), index: 3, base: 'http://h:8790/ts' });
+assert.strictEqual(L.smartInfo('http://h/smart/u/master.m3u8?x=1'), null);
+console.log('smartInfo OK');
+
+// Lampa's own segments: ads stay ads, «intro and other» is the opening in the first half, the ending in the second
+assert.deepStrictEqual(L.fromLampa({ ad: [{ start: 300, end: 330 }], skip: [{ start: 0, end: 90 }, { start: 1350, end: 1440 }], duration_ms: 1440000 }, 1440),
+  [{ type: 'op', start: 0, end: 90 }, { type: 'ad', start: 300, end: 330 }, { type: 'ed', start: 1350, end: 1440 }]);
+assert.deepStrictEqual(L.fromLampa(null, 100), []);
+assert.deepStrictEqual(L.fromLampa({ skip: [{ start: 50, end: 40 }] }, 100), []); // a broken one is dropped
+console.log('fromLampa OK');
+
+// Lampa's adjust: a list made for a 1440 s video on a 1500 s one (Lampa's mapSegment rules, values worked by hand)
+{
+  const segs = { duration_ms: 1440000, ad: [{ start: 600, end: 630 }], skip: [{ start: 0, end: 10 }, { start: 90, end: 180 }, { start: 1350, end: 1440 }] };
+  assert.deepStrictEqual(L.fromLampa(segs, 1500), [
+    { type: 'op', start: 0, end: 10 }, // a logo in the first 30 s stays
+    { type: 'op', start: 140, end: 230 }, // the opening moves by part of the difference (credits longer than it)
+    { type: 'ad', start: 650, end: 680 },
+    { type: 'ed', start: 1392, end: 1500 } // the ending is tied to the file's end
+  ]);
+  // shorter than the reference, or within 2 s of it: as they are
+  assert.deepStrictEqual(L.fromLampa(segs, 1400).map((s) => [s.start, s.end]), [[0, 10], [90, 180], [600, 630], [1350, 1440]]);
+  assert.deepStrictEqual(L.fromLampa(segs, 1441).map((s) => [s.start, s.end]), [[0, 10], [90, 180], [600, 630], [1350, 1440]]);
+  // no reference length: as they are
+  assert.deepStrictEqual(L.fromLampa({ skip: [{ start: 90, end: 180 }] }, 1500), [{ type: 'op', start: 90, end: 180 }]);
+}
+console.log('lampaAdjust OK');

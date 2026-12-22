@@ -602,6 +602,14 @@ process.once('SIGINT', bye);
 const TYPES = { ts: 'video/mp2t', m4s: 'video/mp4', mp4: 'video/mp4' };
 // role: 'v' video segment, 'a' audio segment, 'vinit' / 'ainit' init files. Only a video segment may move the job (a seek); audio waits for what the job makes.
 export async function segment(res, job, file, n, role, track = 0) {
+  if (role !== 'v') return segmentOf(res, job, file, n, role, track);
+  // a video request still waiting counts as the player being there: on a slow source it may wait longer than the
+  // audio's patience, and audio of the position before a seek then took the job back to it (a seek-back loop, 2026-12-21)
+  job.vPending = (job.vPending || 0) + 1;
+  try { return await segmentOf(res, job, file, n, role, track); } finally { job.vPending--; }
+}
+
+async function segmentOf(res, job, file, n, role, track) {
   // a job that keeps failing is left to the idle sweep: the player's retries do not keep it alive
   const touch = () => { if (!(job.failed && job.fails > MAX_FAILS)) job.hit = Date.now(); };
   touch();
@@ -612,7 +620,8 @@ export async function segment(res, job, file, n, role, track = 0) {
   if (video) { job.cur = n; job.vAt = t0; }
   if ((role === 'a' || role === 'ainit') && !addTrack(job, 'audio', track)) return sendErr(res, tooMany());
   const p = path.join(job.dir, file);
-  for (let i = 0; i < 300; i++) {
+  // up to 90 s (the tunnel ends a request at 100 s): a slow torrent makes a segment slowly, and hls.js does not retry a 404
+  for (let i = 0; i < 450; i++) {
     const st = await exists(p);
     if (st) { res.writeHead(200, { 'Content-Type': TYPES[file.split('.').pop()], 'Content-Length': st.size, 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' }); fs.createReadStream(p).pipe(res); return; }
     if (res.destroyed) return; // the player gave up on this request: do not restart ffmpeg for it
@@ -625,7 +634,7 @@ export async function segment(res, job, file, n, role, track = 0) {
     // waits for that (an instant 404 here was fatal for hls.js). Video asked for elsewhere meanwhile: a stale request, 404
     // after ~3 s. No video asked for at all for ~8 s: the audio moves the job itself.
     const audioBehind = role === 'a' && n < job.start;
-    const videoLately = (job.vAt || 0) >= t0 - 1000;
+    const videoLately = (job.vAt || 0) >= t0 - 1000 || job.vPending > 0;
     if (audioBehind && i >= 15 && videoLately && Math.abs(job.cur - n) > 3) break;
     // before the job's start, swept, far past what it will reach soon, or failed (a few tries): encode from there instead
     const lost = (video && (job.failed || n < job.start || n > job.top + 4 || n < ref - 6 || (!job.proc && !job.done))) || (audioBehind && i >= 40 && !videoLately);

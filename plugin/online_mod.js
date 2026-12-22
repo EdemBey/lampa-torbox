@@ -16795,14 +16795,18 @@
           })[0];
           return player && player.iframeUrl;
         };
-        var own = function () {
+        // fallback: what to do when the helper has no Alloha answer (no token of its own, none sent yet)
+        var own = function (fallback) {
           network.clear();
           network.timeout(10000);
           network["native"](server + '/search?' + api + helperToken(), function (json) {
             rememberKinobox(json);
-            if (callback) callback(pick(json));
+            var iframe = pick(json);
+            if (iframe || !fallback) {
+              if (callback) callback(iframe);
+            } else fallback();
           }, function (a, c) {
-            if (error) error(network.errorDecode(a, c));
+            if (fallback) fallback();else if (error) error(network.errorDecode(a, c));
           });
         };
         // with the account token (Settings, or kept from kinobox) Alloha's own API alone, kinobox not asked (LampaX's search)
@@ -16811,12 +16815,18 @@
           var kept = pick(KINOBOX[api]);
           return kept ? callback && callback(kept) : own();
         }
-        kinoboxGet(network, api, function (json) {
-          var iframe = pick(json);
-          if (iframe) {
-            if (callback) callback(iframe);
-          } else own();
-        }, own);
+        // the helper first: it keeps a token (server/.env, or one a device sent), so a new device asks kinobox only when the
+        // helper has none yet; kinobox's token then goes to the helper with the next /search
+        own(function () {
+          kinoboxGet(network, api, function (json) {
+            var iframe = pick(json);
+            if (iframe) {
+              if (callback) callback(iframe);
+            } else own();
+          }, function () {
+            own();
+          });
+        });
       }
       /**
        * Начать поиск
@@ -23119,7 +23129,9 @@
       var s = episodeVariants.all()[key];
       if (!s || typeof s != 'object' || !s.r || s.w !== episodeVariants.rules || Date.now() - (s.t || 0) > 6 * 3600 * 1000) return null;
       var rows = s.r.map(function (r) {
-        var element = { season: r[2], episode: r[3], quality: s.q[r[4]] || '', watch_place: r[5] ? { season: r[5], episode: r[6] } : null, watch_info: r[7] ? { src: 1 } : null };
+        // watch_pending as the live list had it (no place): without it a kept unplaced row (Kodik's) matched no pin, and
+        // the source read «no such episode» on every later visit
+        var element = { season: r[2], episode: r[3], quality: s.q[r[4]] || '', watch_place: r[5] ? { season: r[5], episode: r[6] } : null, watch_pending: !r[5], watch_info: r[7] ? { src: 1 } : null };
         if (r[8] && s.b) {
           element.quality_base = s.b;
           element.quality_tid = r[8];
@@ -23357,10 +23369,11 @@
         if (!row && pick.scan && (scanNext() || want != null && (want = null, scanned = {}, scanNext()))) return;
         if (!row) return fail();
         var rowEntry = rows.filter(function (r) { return r.item === row; })[0];
-        // its place is not proven: the source's own screen asks, a guess would write a wrong watched mark
+        // its place is not proven yet: played from here all the same, as LampaX's WhereScreen.play hands the voice to the
+        // player (1438-1464). Falling back to the source's screen played this same row there at once, and the player's
+        // Back then led to that screen instead of «Где смотреть»
         if (rowEntry && rowEntry.element && rowEntry.element.watch_pending) {
           watch.diag('pv-pending', { b: balancer, pin: pin, es: rowEntry.element.season, ee: rowEntry.element.episode });
-          return fail();
         }
         over = true;
         clearTimeout(timer);
@@ -23500,7 +23513,8 @@
           last = e.target;
           // a focus the screen did not put itself (mouse, touch, remote) ends the first-look focus
           if (!landing) moved = true;
-          scroll.update($(e.target), true);
+          // a TV's source chips sit in the head, outside the scroll: their own row scrolls to the chip
+          if ($.contains(scroll.render()[0], e.target)) scroll.update($(e.target), true);else if (e.target.scrollIntoView) e.target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
         });
         return item;
       };
@@ -23639,10 +23653,22 @@
         if (qBusy >= Q_AT_ONCE) qNext.push(w);else qRun(w);
       };
       // new rows join the remote's navigation without moving the focus
+      // the remote walks the list and, on a TV, the source chips in the head above it (a phone has the head in the list)
+      var collect = function collect() {
+        if (phone) Lampa.Controller.collectionSet(scroll.render());else Lampa.Controller.collectionSet(scroll.render(), colHead);
+      };
+      // the chips and tiles may have been drawn again since the last step: a fresh collection, the focus where it was
+      // (Lampa's collectionSet forgets it)
+      var recollect = function recollect() {
+        var f = (phone ? scroll.render() : scroll.render().add(colHead)).find('.selector.focus')[0];
+        collect();
+        if (f) Navigator.focus(f);
+      };
       var refresh = function refresh() {
-        if (!alive || Lampa.Activity.active().activity !== self.activity || Lampa.Controller.enabled().name !== 'content') return;
-        Lampa.Controller.collectionSet(scroll.render());
-        Lampa.Controller.collectionFocus(last || false, scroll.render());
+        var act = Lampa.Activity.active();
+        if (!alive || !act || act.activity !== self.activity || Lampa.Controller.enabled().name !== 'content') return;
+        collect();
+        Lampa.Controller.collectionFocus(last || scroll.render().find('.selector').filter(':visible')[0] || false, scroll.render());
       };
       // a voice plays without the source's screen; the screen opens when that cannot be done (or no voice is picked)
       var open = function open(b, pick) {
@@ -23807,10 +23833,13 @@
           if (!vFilter || !groups[vFilter]) last = null;
         }
         sourceChips();
+        last = srcs.find('.is-on')[0] || null;
         refresh();
       };
       var sourceChips = function sourceChips() {
         if (!srcs) return;
+        // drawn again on every answer: the chip the remote stands on is found again by its source
+        var keep = last && $.contains(srcs[0], last) ? $(last).data('src') || '' : null;
         srcs.empty();
         var all = focusable($('<div class="online-mod-variants__src selector"></div>').text(L('online_mod_variants_all_sources')));
         all.toggleClass('is-on', !vFilter);
@@ -23822,9 +23851,10 @@
             groups[x].block.show();
           });
           sourceChips();
+          last = srcs.find('.is-on')[0] || null;
           refresh();
         });
-        srcs.append(all);
+        srcs.append(all.data('src', ''));
         // only what found something, the source with the most voices first (the owner's call, 2026-12-11), the user's
         // order among equals; an empty or broken source takes no room
         order.filter(function (n) {
@@ -23837,14 +23867,19 @@
           chip.find('span').text(g.b.title);
           chip.find('b').text(g.found.length);
           chip.toggleClass('is-on', vFilter === n);
-          srcs.append(focusable(chip).addClass('selector'));
+          srcs.append(focusable(chip).addClass('selector').data('src', n));
           chip.on('hover:enter', function () {
             pickSource(n);
           });
         });
         // a chip picked: the folded "not found" list would name every source, not the one asked
         failed.wrap.toggle(!vFilter);
-
+        if (keep != null) {
+          last = srcs.children().filter(function () {
+            return $(this).data('src') === keep;
+          })[0] || all[0];
+          refresh();
+        }
       };
       // a voice's sources, each with the voice's name there and its quality
       var sourcesOf = function sourcesOf(e) {
@@ -23991,6 +24026,8 @@
             landing = false;
           }
         }
+        // the focused tile was drawn again: the remote stays on the same voice (or the list's first item when it is gone)
+        if (keep) refresh();
       };
       // the column's progress, the hero's totals and the «Продолжить» row
       var summary = function summary() {
@@ -24299,6 +24336,31 @@
         });
         return this.render();
       };
+      // Up and Down go to the next line and its first item, whatever column the focus is in (WhereScreen.java:407-428,
+      // lineStart 1166-1188); null when there is no line that way
+      function lineStart(down) {
+        // the tiles and chips are drawn again on every answer: Lampa's Navigator focuses only what its collection holds
+        collect();
+        var all = (phone ? scroll.render() : scroll.render().add(colHead)).find('.selector');
+        // Lampa's own focus mark: not every button (Torrents, Mark as watched) goes through focusable() to set last
+        var f = all.filter('.focus')[0] || (last && document.body.contains(last) ? last : null);
+        if (!f) return all.filter(':visible')[0] || null;
+        var at = f.getBoundingClientRect(), slack = 8, best = null, bestTop = 0, bestLeft = 0;
+        all.each(function () {
+          if (this === f) return;
+          var r = this.getBoundingClientRect();
+          if (!r.width && !r.height) return;
+          if (down ? r.top < at.bottom - slack : r.top > at.top - slack) return;
+          var nearer = !best || (down ? r.top < bestTop - slack : r.top > bestTop + slack);
+          var sameLine = best && Math.abs(r.top - bestTop) <= slack;
+          if (nearer || sameLine && r.left < bestLeft) {
+            best = this;
+            bestTop = r.top;
+            bestLeft = r.left;
+          }
+        });
+        return best;
+      }
       this.start = function () {
         if (Lampa.Activity.active().activity !== this.activity) return;
         Lampa.Background.immediately(Lampa.Utils.cardImgBackgroundBlur(card));
@@ -24322,27 +24384,28 @@
         }
         Lampa.Controller.add('content', {
           toggle: function toggle() {
-            Lampa.Controller.collectionSet(scroll.render());
-            Lampa.Controller.collectionFocus(last || false, scroll.render());
+            collect();
+            Lampa.Controller.collectionFocus(last || scroll.render().find('.selector').filter(':visible')[0] || false, scroll.render());
           },
           up: function up() {
             moved = true;
-            if (Navigator.canmove('up')) Navigator.move('up');else Lampa.Controller.toggle('head');
+            var to = lineStart(false);
+            if (to) Lampa.Controller.collectionFocus(to, scroll.render());else Lampa.Controller.toggle('head');
           },
           down: function down() {
             moved = true;
-            // «Продолжить» is as wide as the tiles under it: Down lands on the first voice, not the one below its middle
-            var first = last === cont[0] && !phone ? vlist.find('.online-mod-variants__vmain').first() : null;
-            if (first && first.length) return Lampa.Controller.collectionFocus(first[0], scroll.render());
-            Navigator.move('down');
+            var to = lineStart(true);
+            if (to) Lampa.Controller.collectionFocus(to, scroll.render());
           },
           left: function left() {
             moved = true;
+            recollect();
             if (Navigator.canmove('left')) Navigator.move('left');else Lampa.Controller.toggle('menu');
           },
           // voice tiles and the bottom buttons sit side by side
           right: function right() {
             moved = true;
+            recollect();
             Navigator.move('right');
           },
           back: function back() {
@@ -24399,7 +24462,8 @@
       '.online-mod-variants__src.is-on b{background:rgba(0,0,0,.14)}',
       '.online-mod-variants__src.is-off{opacity:.35}',
       '.online-mod-variants__src.focus{background:#fff;color:#000}',
-      '.online-mod-variants__src.is-on.focus{background:#ffb020;color:#241700}',
+      // the picked chip under the remote: white as every focus, the orange ring keeps it the picked one
+      '.online-mod-variants__src.is-on.focus{background:#fff;color:#000;box-shadow:inset 0 0 0 .2em #ffb020}',
       '.online-mod-variants__where{font-size:1.6em;font-weight:800}',
       '.online-mod-variants__count{font-size:.85em;opacity:.5;margin-top:.2em}',
       '.online-mod-variants__progress{width:16em;margin-left:2em}',
@@ -24485,7 +24549,8 @@
       '.online-mod-variants--wide .online-mod-variants__srcs{margin:0 0 .5em}',
       '.online-mod-variants--wide .online-mod-variants__src{min-height:0;padding:.7em 1.1em;border-radius:.9em;font-size:1.23em;background:rgba(255,255,255,.06)}',
       '.online-mod-variants--wide .online-mod-variants__src b{margin-left:.6em;padding:0;border-radius:0;background:none;font-size:1em;font-weight:inherit}',
-      '.online-mod-variants--wide .online-mod-variants__src.is-on,.online-mod-variants--wide .online-mod-variants__src.is-on.focus{background:#f0a020}',
+      '.online-mod-variants--wide .online-mod-variants__src.is-on{background:#f0a020}',
+      '.online-mod-variants--wide .online-mod-variants__src.is-on.focus{background:#fff;color:#000}',
       '.online-mod-variants--wide .online-mod-variants__src.is-on b{background:none}',
       '.online-mod-variants--wide .online-mod-variants__src.focus{background:#fff}',
       '.online-mod-variants--wide .online-mod-variants__src.is-off{opacity:.4}',

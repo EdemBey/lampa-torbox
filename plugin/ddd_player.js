@@ -21,7 +21,8 @@
   // @module ddd-logic
   var DddLogic = (function () {
     var L = {};
-    var types = ['op', 'ed', 'recap', 'preview'];
+    // ad: Lampa's own «Рекламные вставки» (data.segments.ad), taken over by DDD (fromLampa)
+    var types = ['op', 'ed', 'recap', 'preview', 'ad'];
     L.types = types;
 
     function clamp(v, lo, hi) {
@@ -36,7 +37,7 @@
       return clamp(base * mult, 500, 60000);
     };
 
-    var typeMap = { op: 'op', 'mixed-op': 'op', ed: 'ed', 'mixed-ed': 'ed', recap: 'recap', preview: 'preview' };
+    var typeMap = { op: 'op', 'mixed-op': 'op', ed: 'ed', 'mixed-ed': 'ed', recap: 'recap', preview: 'preview', ad: 'ad' };
 
     function seg(rawType, start, end) {
       var type = typeMap[String(rawType || '').trim().toLowerCase()];
@@ -49,6 +50,118 @@
     function byStart(a, b) {
       return a.start - b.start;
     }
+
+    // ---- Lampa's own segments (Lampa's player Segments: set, adjust, mapSegment, pruneSkipDuplicates), the same rules ----
+    // A list made for a video of ref seconds (duration_ms) is moved onto this one: a shorter video keeps it as is (cut at
+    // the start), the first 30 s (a logo) stay, the ending is tied to the file's end, the rest moves by the difference
+    function lampaHead(skip) {
+      var head = null;
+      skip.forEach(function (s) { if (!head || (s.start || 0) < (head.start || 0)) head = s; });
+      return head;
+    }
+    function lampaIntro(skip, ref) {
+      var head = null, limit = ref > 0 ? ref * 0.45 : Infinity;
+      skip.forEach(function (s) {
+        var st = s.start || 0;
+        if (st < 30 || st > limit) return;
+        if (!head || st > (head.start || 0)) head = s;
+      });
+      return head || lampaHead(skip);
+    }
+    function lampaTail(skip, ref) {
+      var tail = null, limit = ref > 0 ? ref * 0.55 : Infinity;
+      skip.forEach(function (s) {
+        var st = s.start || 0;
+        if (st < 30 || (ref > 0 && st < limit)) return;
+        if (!tail || (s.end || 0) > (tail.end || 0)) tail = s;
+      });
+      return tail;
+    }
+    function lampaMap(s, duration, ref, isTail, creditRef, tailStart) {
+      var start = s.start || 0, end = s.end || 0;
+      if (!ref || Math.abs(duration - ref) <= 2) return { start: start, end: end };
+      var slack = duration - ref;
+      if (slack < 0) return { start: start, end: end };
+      if (isTail) {
+        var ms = duration - Math.max(1, end - start);
+        if (creditRef > 0 && slack < creditRef) ms -= Math.floor(slack * 0.3);
+        return { start: Math.max(0, Math.min(duration - 1, ms)), end: duration };
+      }
+      if (start < 30) return { start: start, end: end };
+      var width = end - start || 1, base = duration - (ref - start), c;
+      if (slack <= 20 && tailStart > start) {
+        var mapped = Math.max(base, start + Math.floor(start / 45) + (slack <= 10 ? Math.floor(slack * 2) : Math.floor(slack * 0.75)));
+        c = { start: mapped, end: mapped + width };
+      } else {
+        c = { start: base, end: duration - (ref - end) };
+        if (creditRef > 0 && slack < creditRef) {
+          var anchor = start + Math.floor(slack * 0.84);
+          var softened = start + Math.floor(start / 45) + Math.floor(slack * 0.52);
+          c.start = base > anchor ? anchor : base + Math.floor(slack * 0.2);
+          if (slack >= 100 && softened > start && softened < c.start) c.start = softened;
+          c.end = c.start + width;
+        }
+      }
+      c.start = Math.max(0, Math.min(duration, c.start));
+      c.end = Math.max(c.start + 1, Math.min(duration, c.end));
+      return c;
+    }
+    function lampaKeepEarly(s, list) {
+      var st = s.start || 0, en = s.end || 0;
+      if (st >= 30) return true;
+      for (var i = 0; i < list.length; i++) {
+        var os = list[i].start || 0;
+        if (os < 30) continue;
+        if ((en > os && st < (list[i].end || 0)) || en > os + 15) return false;
+      }
+      return true;
+    }
+    function lampaKeep(s, list, anchor, ref) {
+      if (!lampaKeepEarly(s, list)) return false;
+      return (s.end || 0) >= ref - 60 || (s.start || 0) >= anchor - 1 || (s.end || 0) <= anchor + 15;
+    }
+    // data.segments ({ad, skip, duration_ms} or a bare duration_ms) on a video of duration s, as Lampa's adjust leaves them
+    L.lampaAdjust = function (obj, duration) {
+      var ref = 0, origin = { ad: [], skip: [] };
+      var ms = function (v) { v = parseFloat(v); return isNaN(v) || v <= 0 ? 0 : v / 1000; };
+      if (typeof obj === 'number' || (typeof obj === 'string' && obj && !isNaN(parseFloat(obj)))) ref = ms(obj);
+      else if (obj && typeof obj === 'object') {
+        Object.keys(obj).forEach(function (k) {
+          if (k === 'duration_ms') ref = ms(obj[k]);
+          else if (Array.isArray(obj[k])) origin[k] = obj[k].map(function (x) { return { start: parseFloat(x && x.start), end: parseFloat(x && x.end) }; });
+        });
+      }
+      if (!(duration > 0) || !ref) return origin;
+      var tail = lampaTail(origin.skip, ref);
+      var creditRef = tail ? Math.max(0, (tail.end || 0) - (tail.start || 0)) : 0;
+      var tailStart = tail ? tail.start || 0 : 0;
+      var tailAtRef = tail && Math.abs((tail.end || 0) - ref) <= 15 && (tail.start || 0) >= ref - Math.max(creditRef, 60) - 15;
+      var out = {};
+      Object.keys(origin).forEach(function (k) {
+        out[k] = origin[k].map(function (x) { return lampaMap(x, duration, ref, tailAtRef && x === tail, creditRef, tailStart); });
+      });
+      var intro = out.skip && out.skip.length ? lampaIntro(out.skip, ref) : null;
+      if (intro) {
+        var anchor = intro.start || 0;
+        out.skip = out.skip.filter(function (x) { return lampaKeep(x, out.skip, anchor, ref); });
+      }
+      return out;
+    };
+
+    // Lampa's own segments as DDD's: ad stays ad; skip («intro and other») is the opening in the first half of the video,
+    // the ending in the second
+    L.fromLampa = function (obj, duration) {
+      var adj = L.lampaAdjust(obj, duration), out = [];
+      (adj.ad || []).forEach(function (o) {
+        var s = seg('ad', o.start, o.end);
+        if (s) out.push(s);
+      });
+      (adj.skip || []).forEach(function (o) {
+        var s = seg(duration > 0 && (o.start + o.end) / 2 > duration / 2 ? 'ed' : 'op', o.start, o.end);
+        if (s) out.push(s);
+      });
+      return out.sort(byStart);
+    };
 
     // [{type,startTime,endTime}] (YummyAnime, Kodik) or [{type,start,end}] (Lampa)
     L.parseInline = function (arr) {
@@ -196,8 +309,6 @@
       return { ms: ms, sec: sec, rem: ms - sec * 1000 };
     };
 
-    // The seek-bar mark colour of a segment type
-    L.colors = { op: '#ffc400', ed: '#e53935', recap: '#1e88e5', preview: '#8e24aa' };
 
     // und/ext/none count as no language: such tracks only match each other (DDD 97b949c)
     function lang(t) {
@@ -243,6 +354,12 @@
       if (at < 0 || !h) return null;
       var idx = /[?&]index=(\d+)/.exec(url);
       return { hash: decodeURIComponent(h[1]), index: idx ? parseInt(idx[1], 10) : 0, base: url.slice(0, at) };
+    };
+
+    // The page's smart stream of a TorrServer file (/smart/<hash>/<index>/master.m3u8): the torrent behind it, for its stats
+    L.smartInfo = function (url) {
+      var m = /^(.*)\/smart\/([0-9a-f]{40})\/(\d+)\/master\.m3u8(\?|$)/.exec(String(url || ''));
+      return m ? { hash: m[2], index: parseInt(m[3], 10), base: m[1] + '/ts' } : null;
     };
 
     // TorrServer "get" answer -> speed (B/s), peers, % of the file (read bytes over the file's length)
@@ -525,6 +642,7 @@
   var aniCache = {};
   var chapters = []; // from TorrServer's ffprobe: [{start, title}]
   var extSegs = []; // segments from the balancers, AniSkip, TheIntroDB
+  var lampaSegs = null; // Lampa's own data.segments of the playing item ({ad, skip}), taken in onCreate
   var strip = null;
   var sub2 = null;
   var subList = [];
@@ -668,6 +786,32 @@
     ddd_s: ['с', 's'],
     ddd_h: ['ч', 'h'],
     ddd_peers: ['пиры', 'peers'],
+    lx_m_voice: ['Озвучка', 'Voice'],
+    lx_m_quality: ['Качество', 'Quality'],
+    lx_m_smart: ['Перекодирование', 'Transcoding'],
+    lx_m_smart_mode: ['Режим', 'Mode'],
+    lx_m_smart_maxh: ['Предел качества при перекодировании', 'Transcoding quality limit'],
+    lx_smart_auto: ['Авто: только если нужно', 'Auto: only when needed'],
+    lx_smart_force: ['Всегда перекодировать', 'Always transcode'],
+    lx_smart_direct: ['Без перекодирования', 'Never transcode'],
+    lx_m_torrent: ['Торрент', 'Torrent'],
+    lx_m_torrent_none: ['Статистики пока нет', 'No stats yet'],
+    lx_m_segments: ['Сегменты', 'Segments'],
+    lx_m_segments_d: ['Опенинги, титры, реклама: автопропуск и цвета', 'Openings, endings, ads: auto-skip and colours'],
+    lx_color: ['Цвет', 'Colour'],
+    ddd_color_op: ['Цвет: опенинг', 'Colour: opening'],
+    ddd_color_ed: ['Цвет: эндинг', 'Colour: ending'],
+    ddd_color_recap: ['Цвет: пересказ', 'Colour: recap'],
+    ddd_color_preview: ['Цвет: превью', 'Colour: preview'],
+    ddd_color_ad: ['Цвет: реклама', 'Colour: ads'],
+    ddd_auto_ad: ['Автопропуск рекламы', 'Auto-skip ads'],
+    ddd_skip_ad: ['Пропустить рекламу', 'Skip the ad'],
+    ddd_ch_ad: ['Реклама', 'Ad'],
+    lx_red: ['Красный', 'Red'],
+    lx_blue: ['Синий', 'Blue'],
+    lx_purple: ['Фиолетовый', 'Purple'],
+    lx_on: ['Вкл', 'On'],
+    lx_off: ['Выкл', 'Off'],
     ddd_buffer: ['буфер', 'buffer']
   };
 
@@ -769,7 +913,7 @@
       line.append($('<div class="player-panel__timeline-segment ddd-mark"></div>').css({
         left: a / dur * 100 + '%',
         width: (b - a) / dur * 100 + '%',
-        background: DddLogic.colors[s.type],
+        background: segColor(s.type),
         opacity: 0.75
       }));
     });
@@ -795,9 +939,10 @@
     if (!item || !v || !(v.duration > 0)) return;
     var mine = ++token;
     if (!flag('ddd_skip', true)) return rebuildSegs();
+    var fromLampa = DddLogic.fromLampa(lampaSegs, v.duration);
     resolveSegments(item, v.duration, function (list) {
       if (mine !== token) return;
-      extSegs = list;
+      extSegs = DddLogic.combine(list, fromLampa);
       rebuildSegs();
     });
   }
@@ -815,6 +960,7 @@
     });
     try {
       xhr.open('GET', tsBase(info) + '/ffp/' + info.hash + '/' + info.index);
+      tsAuth(xhr);
       xhr.send();
     } catch (e) {}
   }
@@ -822,7 +968,7 @@
   function chapterList() {
     var v = video();
     var titles = {};
-    ['op', 'ed', 'recap', 'preview', 'episode'].forEach(function (k) { titles[k] = t('ddd_ch_' + k); });
+    ['op', 'ed', 'recap', 'preview', 'ad', 'episode'].forEach(function (k) { titles[k] = t('ddd_ch_' + k); });
     return DddLogic.mergeChapters(chapters, segs, (v && v.duration) || 0, titles);
   }
 
@@ -862,7 +1008,7 @@
       } else skipBtn.hide();
       var delays = {};
       DddLogic.types.forEach(function (ty) {
-        var v = store('ddd_auto_' + ty, 'off');
+        var v = store('ddd_auto_' + ty, AUTO_DEF[ty] || 'off');
         delays[ty] = v === 'off' ? null : parseFloat(v) || 0;
       });
       var auto = DddLogic.autoSkip(segs, pos, skipped, delays);
@@ -901,7 +1047,7 @@
     var bar = strip.find('.ddd-strip__bar').empty();
     var pct = function (x) { return Math.max(0, Math.min(100, x / dur * 100)) + '%'; };
     segs.forEach(function (s) {
-      bar.append($('<i class="ddd-strip__band"></i>').css({ left: pct(s.start), width: (Math.min(dur, s.end) - Math.min(dur, s.start)) / dur * 100 + '%', background: DddLogic.colors[s.type] }));
+      bar.append($('<i class="ddd-strip__band"></i>').css({ left: pct(s.start), width: (Math.min(dur, s.end) - Math.min(dur, s.start)) / dur * 100 + '%', background: segColor(s.type) }));
     });
     ticksOf(dur).forEach(function (c) {
       bar.append($('<i class="ddd-strip__tick"></i>').css({ left: pct(c.start) }));
@@ -1117,7 +1263,7 @@
     if (!url || work.voiceovers) return null;
     if (DddLogic.isSmart(url)) return 'smart';
     var info = DddLogic.streamInfo(url);
-    return info && tsBase(info).indexOf(location.origin) === 0 ? 'direct' : null;
+    return info && helperBase() && tsBase(info).indexOf(helperBase()) === 0 ? 'direct' : null;
   }
 
   function audioDelayMs(item) {
@@ -1142,7 +1288,8 @@
       ac3: can('audio/mp4; codecs="ac-3"'),
       eac3: can('audio/mp4; codecs="ec-3"'),
       mkv: !!document.createElement('video').canPlayType('video/x-matroska'),
-      gpu: flag('torbox_smart_gpu', false)
+      gpu: flag('torbox_smart_gpu', false),
+      force: store('lx_smart_mode', 'auto') === 'force'
     };
     return Object.keys(caps).filter(function (k) { return caps[k]; }).map(function (k) { return k + '=1'; }).join('&')
       + '&maxh=' + (parseInt(store('torbox_smart_maxh', '1080'), 10) || 1080) + '&sid=' + Math.random().toString(36).slice(2, 10);
@@ -1155,11 +1302,129 @@
     var kind = audioDelayKind();
     var v = video();
     if (!kind || !v) return false;
-    var url = kind === 'smart' ? DddLogic.smartUrl(work.url, ms) : ms ? DddLogic.smartFromDirect(location.origin, DddLogic.streamInfo(work.url), ms, smartCaps()) : '';
+    var url = kind === 'smart' ? DddLogic.smartUrl(work.url, ms) : ms ? DddLogic.smartFromDirect(helperBase(), DddLogic.streamInfo(work.url), ms, smartCaps()) : '';
     if (!url) return false;
     seekAfter = v.currentTime;
     Lampa.PlayerPanel.listener.send('quality', { name: 'adelay', url: url });
     return true;
+  }
+
+  // ---- the player's «Settings» menu: a LampaX part after Lampa's own items (Lampa builds it in one function, no hook) ----
+
+  // DDD's band colours (SkipSegmentsLogic.BAND_COLORS) and each type's default (defaultColorIndex)
+  var SEG_COLORS = ['#ffc400', '#ffffff', '#e53935', '#43a047', '#1e88e5', '#8e24aa']; // not COLORS: the subtitle colours below are
+  var COLOR_DEF = { op: '0', ed: '2', recap: '4', preview: '5', ad: '3' };
+  // auto-skip off by default (DDD), but ads at once, as Lampa skipped them («Рекламные вставки: автопропуск»)
+  var AUTO_DEF = { ad: '0' };
+  function segColor(type) {
+    return SEG_COLORS[parseInt(store('ddd_color_' + type, COLOR_DEF[type] || '0'), 10)] || SEG_COLORS[0];
+  }
+
+  function reopenSettings() {
+    setTimeout(function () { $('.player-panel__settings').trigger('hover:enter'); }, 50);
+  }
+
+  // a list of choices for one setting; a pick and Back return to the menu it was opened from (parent), not the top one
+  function choose(title, name, def, values, after, parent) {
+    var cur = String(store(name, def));
+    var up = function () { setTimeout(parent || reopenSettings, 50); };
+    Lampa.Select.show({
+      title: title,
+      items: values.map(function (v) { return { title: v[1], value: v[0], selected: v[0] === cur }; }),
+      onSelect: function (a) {
+        Lampa.Storage.set(name, a.value);
+        if (after) after(a.value);
+        up();
+      },
+      onBack: up
+    });
+  }
+
+  function subMenuOf(title, items) {
+    Lampa.Select.show({ title: title, items: items, onBack: reopenSettings });
+  }
+
+  // The playing TorrServer file again at the same position, as the transcoding mode now says (as applyAudioDelay switches)
+  function reloadSmart() {
+    var v = video();
+    var info = work && (DddLogic.smartInfo(work.url) || DddLogic.streamInfo(work.url));
+    if (!v || !info) return;
+    var direct = store('lx_smart_mode', 'auto') === 'direct';
+    var url = direct ? tsBase(info) + '/stream/video?link=' + info.hash + '&index=' + info.index + '&play'
+      : DddLogic.smartFromDirect(helperBase(), info, audioDelayMs(), smartCaps());
+    seekAfter = v.currentTime;
+    Lampa.PlayerPanel.listener.send('quality', { name: 'lx', url: url });
+  }
+
+  function smartMenu() {
+    subMenuOf(t('lx_m_smart'), [
+      { title: t('lx_m_smart_mode'), subtitle: t('lx_smart_' + store('lx_smart_mode', 'auto')), onSelect: function () {
+        choose(t('lx_m_smart_mode'), 'lx_smart_mode', 'auto', [['auto', t('lx_smart_auto')], ['force', t('lx_smart_force')], ['direct', t('lx_smart_direct')]], reloadSmart, smartMenu);
+      } },
+      { title: t('lx_m_smart_maxh'), subtitle: store('torbox_smart_maxh', '1080') + 'p', onSelect: function () {
+        choose(t('lx_m_smart_maxh'), 'torbox_smart_maxh', '1080', [['2160', '2160p'], ['1440', '1440p'], ['1080', '1080p'], ['720', '720p'], ['480', '480p']], function () {
+          if (store('lx_smart_mode', 'auto') !== 'direct') reloadSmart();
+        }, smartMenu);
+      } }
+    ]);
+  }
+
+  function torrentMenu() {
+    var yes = function (name, def) { return flag(name, def) ? t('lx_on') : t('lx_off'); };
+    var toggle = function (name, def) { return function () { Lampa.Storage.set(name, !flag(name, def)); setTimeout(torrentMenu, 50); }; };
+    subMenuOf(t('lx_m_torrent'), [
+      { title: tsText || t('lx_m_torrent_none'), noenter: true, ghost: !tsText },
+      { title: t('ddd_osd_torrent'), subtitle: yes('ddd_osd_torrent', true), onSelect: toggle('ddd_osd_torrent', true) },
+      { title: t('ddd_torrent_wait'), subtitle: yes('ddd_torrent_wait', true), onSelect: toggle('ddd_torrent_wait', true) }
+    ]);
+  }
+
+  function segmentsMenu() {
+    var delays = [['off', t('ddd_off')], ['0', t('ddd_now')]].concat([1, 2, 3, 5, 10].map(function (n) { return [String(n), n + ' ' + t('ddd_s')]; }));
+    var colors = [t('ddd_yellow'), t('ddd_white'), t('lx_red'), t('ddd_green'), t('lx_blue'), t('lx_purple')].map(function (c, i) { return [String(i), c]; });
+    var items = [{ title: t('ddd_marks'), subtitle: flag('ddd_marks', true) ? t('lx_on') : t('lx_off'), onSelect: function () {
+      Lampa.Storage.set('ddd_marks', !flag('ddd_marks', true));
+      drawMarks();
+      setTimeout(segmentsMenu, 50);
+    } }];
+    DddLogic.types.forEach(function (ty) {
+      var d = String(store('ddd_auto_' + ty, AUTO_DEF[ty] || 'off')); // Lampa may hand a stored '0' back as 0
+      items.push({ title: t('ddd_auto_' + ty), subtitle: d === 'off' ? t('ddd_off') : d === '0' ? t('ddd_now') : d + ' ' + t('ddd_s'), onSelect: function () {
+        choose(t('ddd_auto_' + ty), 'ddd_auto_' + ty, AUTO_DEF[ty] || 'off', delays, null, segmentsMenu);
+      } });
+      items.push({ title: t('lx_color') + ': ' + t('ddd_ch_' + ty), subtitle: colors[parseInt(store('ddd_color_' + ty, COLOR_DEF[ty]), 10)][1], onSelect: function () {
+        choose(t('lx_color') + ': ' + t('ddd_ch_' + ty), 'ddd_color_' + ty, COLOR_DEF[ty], colors, drawMarks, segmentsMenu);
+      } });
+    });
+    subMenuOf(t('lx_m_segments'), items);
+  }
+
+  function extendSettings(params) {
+    var tracks = $('.player-panel__tracks'), quality = $('.player-panel__quality');
+    var info = work && (DddLogic.smartInfo(work.url) || DddLogic.streamInfo(work.url));
+    var add = [{ title: 'LampaX', separator: true }];
+    if (tracks.length && !tracks.hasClass('hide')) add.push({ title: t('lx_m_voice'), onSelect: function () { tracks.trigger('hover:enter'); } });
+    if (quality.length && !quality.hasClass('hide')) add.push({ title: t('lx_m_quality'), subtitle: quality.text().trim(), onSelect: function () { quality.trigger('hover:enter'); } });
+    if (audioDelayKind()) add.push({ title: t('ddd_audio_delay'), subtitle: DddLogic.delayFormat(audioDelayMs(), delayUnits()), onSelect: function () { openDelay('audio'); } });
+    if (info) {
+      add.push({ title: t('lx_m_smart'), subtitle: t('lx_smart_' + store('lx_smart_mode', 'auto')), onSelect: smartMenu });
+      add.push({ title: t('lx_m_torrent'), subtitle: tsText, onSelect: torrentMenu });
+    }
+    add.push({ title: t('lx_m_segments'), subtitle: t('lx_m_segments_d'), onSelect: segmentsMenu });
+    // Lampa's own «Сегменты» (ads / intro and other) is this one now: DDD takes its segments (onCreate)
+    params.items = params.items.filter(function (it) { return it.method !== 'segments'; }).concat(add);
+  }
+
+  function hookSettings() {
+    if (!Lampa.Select || Lampa.Select.lxHooked) return;
+    var show = Lampa.Select.show;
+    Lampa.Select.lxHooked = true;
+    Lampa.Select.show = function (params) {
+      try {
+        if (params && params.items && Lampa.Player.opened() && params.title === Lampa.Lang.translate('title_settings')) extendSettings(params);
+      } catch (e) {}
+      return show.apply(this, arguments);
+    };
   }
 
   // The first item of the voice menu: the delay, or why there is none
@@ -1551,6 +1816,19 @@
     osd.html(lines.join(''));
   }
 
+  // The LampaX helper (/ts, /smart): Settings → Alloha's server address, the page's own in the Docker image; a TV app's
+  // page is file://, so its origin never is the helper
+  function helperBase() {
+    var s = String(store('online_mod_alloha_server', '') || '').trim().replace(/\/+$/, '');
+    return s && !/^https?:\/\//i.test(s) ? 'http://' + s : s;
+  }
+
+  // Lampa's TorrServer login, sent as Lampa sends it (a TorrServer with a password answers 401 without it)
+  function tsAuth(xhr) {
+    if (!flag('torrserver_auth', false)) return;
+    xhr.setRequestHeader('Authorization', 'Basic ' + btoa(unescape(encodeURIComponent(store('torrserver_login', '') + ':' + Lampa.Storage.value('torrserver_password', '')))));
+  }
+
   function tsBase(info) {
     var two = store('torrserver_use_link', 'one') === 'two';
     var u = String(store(two ? 'torrserver_url_two' : 'torrserver_url', '') || store(two ? 'torrserver_url' : 'torrserver_url_two', '') || '').replace(/\/+$/, '');
@@ -1600,13 +1878,14 @@
   }
 
   var pollTorrent = guard(function () {
-    var info = work && DddLogic.streamInfo(work.url);
+    var info = work && (DddLogic.streamInfo(work.url) || DddLogic.smartInfo(work.url));
     if (!info || tsBusy || !(flag('ddd_osd_torrent', true) || !pre.done)) return;
     tsBusy = true;
     var mine = token;
     var xhr = new XMLHttpRequest();
     xhr.open('POST', tsBase(info) + '/torrents');
     xhr.setRequestHeader('Content-Type', 'application/json');
+    tsAuth(xhr);
     xhr.timeout = 4000;
     var finish = function (ok) {
       tsBusy = false;
@@ -1683,6 +1962,10 @@
   // A new episode from a smart playlist keeps the title's audio delay
   var onCreate = guard(function (e) {
     var data = e && e.data;
+    // Lampa's own segments go to DDD, the one system that draws and skips them; Lampa reads data.segments on 'start',
+    // after this, so taking them off here leaves its own skipping with nothing
+    lampaSegs = data && data.segments && typeof data.segments === 'object' && flag('ddd_skip', true) ? data.segments : null;
+    if (lampaSegs) delete data.segments;
     if (!data || !DddLogic.isSmart(data.url)) return;
     var ms = audioDelayMs(data);
     if (ms || /adelay=/.test(data.url)) data.url = DddLogic.smartUrl(data.url, ms);
@@ -1788,7 +2071,11 @@
     trig('ddd_aniskip', true);
     trig('ddd_introdb', true);
     DddLogic.types.forEach(function (ty) {
-      pick('ddd_auto_' + ty, 'off', autoDelays);
+      pick('ddd_auto_' + ty, AUTO_DEF[ty] || 'off', autoDelays);
+    });
+    var colorNames = [t('ddd_yellow'), t('ddd_white'), t('lx_red'), t('ddd_green'), t('lx_blue'), t('lx_purple')];
+    DddLogic.types.forEach(function (ty) {
+      pick('ddd_color_' + ty, COLOR_DEF[ty], colorNames.map(function (c, i) { return [String(i), c]; }));
     });
 
     title('ddd_sec_audio');
@@ -1827,6 +2114,7 @@
     addLang();
     addSettings();
     applyStyle();
+    hookSettings();
     Lampa.Player.listener.follow('create', onCreate);
     Lampa.Player.listener.follow('start', onStart);
     Lampa.Player.listener.follow('destroy', onDestroy);

@@ -25,8 +25,10 @@ const buf = fs.readFileSync(file);
 // https://cdn.test/f.mkv is this file, with ranges; https://link.test/x redirects to it
 const real = globalThis.fetch;
 let cdnHits = 0;
+let slow = 0; // ms each CDN read waits: a torrent that gives its data slowly
 globalThis.fetch = async (u, o) => {
   u = String(u);
+  if (slow && u.startsWith('https://cdn.test/')) await new Promise((r) => setTimeout(r, slow));
   if (u.startsWith('https://link.test/')) return new Response(null, { status: 302, headers: { Location: 'https://cdn.test/f.mkv' } });
   if (!u.startsWith('https://cdn.test/')) return real(u, o);
   cdnHits++;
@@ -92,6 +94,21 @@ assert.equal(linkAsks, 0, 'later restarts read the cached CDN URL');
   const [a, v] = await Promise.all([pa, get('v2.m4s')]);
   assert.deepEqual([a[0], v[0]], [200, 200], 'seek back, audio first');
   assert.equal(job.start, 2);
+}
+
+// a resume on a slow source: the video far ahead waits longer than the audio's patience, and the audio of the position
+// the player left (asked before the seek) must not take the job back there (2.085 s / 107.858 s loop, 2026-12-21)
+{
+  job.restarts = []; // the steps above used the restarts of this 30 s
+  slow = 12000;
+  const pv = get('v9.m4s');
+  await new Promise((r) => setTimeout(r, 1500));
+  const pa = get('a0_1.m4s');
+  const a = await pa;
+  assert.equal(a[0], 404, 'the stale audio gives up');
+  assert.equal(job.start, 9, 'the job stays at the video, started at ' + job.start);
+  slow = 0;
+  assert.equal((await pv)[0], 200);
 }
 
 killAll(); server.close(); fs.rmSync(dir, { recursive: true, force: true });

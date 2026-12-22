@@ -693,7 +693,7 @@
     return parseFloat(p[p.length === 16 ? 12 : 4]) || 0;
   }
 
-  function bbBuild() {
+  function bbBuild(line) {
     var H = window.innerHeight, head = (bbQ('.head') || {}).offsetHeight || 66;
     var fs = parseFloat(window.getComputedStyle(document.body).fontSize) || 17, z = bbSize(H, fs, perCk(fs)), rows = z.rows;
     var act = bbQ('.activity--active');
@@ -707,8 +707,14 @@
     // the rows area ends right after one (shrunk) row, so the next row's title never peeks in at any window height;
     // it runs to the window's bottom edge: a gap there cut the year and a title's second line off the cards
     // rows differ by a few px (caption lines): take the shortest, so a taller row loses only its last blank pixels to the fade
+    // the focused row decides: rows of other card kinds differ by a hundred px (387 against 484 on a TV), and the shortest
+    // one put the taller rows' titles into the fade; bbOnFocus builds again when the focus reaches a row of another height
     var lines = bb.on ? document.querySelectorAll('.activity--active .items-line') : [], m = 0, h = H - rows;
-    for (var i = 0; i < lines.length && i < 8; i++) if (lines[i].offsetHeight && (!m || lines[i].offsetHeight < m)) m = lines[i].offsetHeight;
+    var fl = line || (bb.on ? bbQ('.activity--active .items-line .card.focus') : null);
+    fl = fl && fl.closest('.items-line');
+    if (fl && fl.offsetHeight) m = fl.offsetHeight;
+    else for (var i = 0; i < lines.length && i < 8; i++) if (lines[i].offsetHeight && (!m || lines[i].offsetHeight < m)) m = lines[i].offsetHeight;
+    bb.lineH = m;
     if (m) h = Math.min(h, m + z.tail);
     h = Math.max(80, h);
     var B = 'body.lampa-theme--billboard ';
@@ -851,6 +857,8 @@
     var card = el.closest('.items-line .card'), d = card && card.card_data;
     if (!d || d === bb.last) return;
     bb.last = d;
+    var ln = card.closest('.items-line');
+    if (ln && ln.offsetHeight && ln.offsetHeight !== bb.lineH) bbBuild(ln); // the card has no .focus class yet here
     clearTimeout(bb.timer);
     bb.timer = setTimeout(function () {
       bb.root.classList.add('lampa-bb--out');
@@ -966,6 +974,9 @@
 
   apply();
   addSettingSoon();
+  // the film's own backdrop at 1280 px behind the billboard, as the TV app shows it (lampa-defaults.js does the same in the
+  // Docker image): Lampa's default «simple» is a 200 px blur, next to nothing on a TV app without that file; a choice stays
+  try { if (localStorage.getItem('background_type') === null && window.Lampa && Lampa.Storage) Lampa.Storage.set('background_type', 'poster'); } catch (e) {}
 
   if (window.Lampa) {
     if (window.appready) ready();
