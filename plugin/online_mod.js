@@ -2980,7 +2980,7 @@
     // Without a scheme the helper URL would be relative and requests would go to the Lampa host.
     function helperServer() {
       var s = ((Lampa.Storage.get('online_mod_alloha_server', '') || '') + '').replace(/^\s+|\s+$/g, '').replace(/\/+$/, '');
-      return s && !/^https?:\/\//i.test(s) ? 'https://' + s : s;
+      return s && !/^https?:\/\//i.test(s) ? 'http://' + s : s;
     }
 
     // The user's own Alloha token (the server's ALLOHA_TOKEN): the helper's /search asks Alloha's own API with it.
