@@ -2009,7 +2009,7 @@
         var settle = function settle(response) {
           var waiting = pending[path];
           delete pending[path];
-          cache[path] = response || false;
+          if (response) cache[path] = response;
           waiting.forEach(function (cb) {
             if (response) cb[0](response);else cb[1]();
           });
@@ -6238,7 +6238,7 @@
       Lampa.Storage.set('online_mod_rezka2_cookie', merged);
     }
 
-    function anubisSolve(challenge) {
+    function anubisSolve(challenge, done) {
       var data = challenge.randomData;
       var difficulty = challenge.difficulty;
       var bytes = Math.floor(difficulty / 2);
@@ -6247,59 +6247,65 @@
       var started = Date.now();
       var nonce = 0;
       var limit = 6000000;
+      var sliceSize = 20000;
       var hash = '';
 
       while (zerosPrefix.length < bytes * 2) zerosPrefix += '0';
 
-      while (nonce < limit) {
-        hash = anubisSha256Hex(data + nonce);
+      function slice() {
+        var end = Math.min(nonce + sliceSize, limit);
 
-        if (hash.slice(0, bytes * 2) === zerosPrefix && (!odd || hash.charAt(bytes * 2) === '0')) {
-          break;
+        while (nonce < end) {
+          hash = anubisSha256Hex(data + nonce);
+
+          if (hash.slice(0, bytes * 2) === zerosPrefix && (!odd || hash.charAt(bytes * 2) === '0')) {
+            done({ hash: hash, nonce: nonce, elapsed: Date.now() - started });
+            return;
+          }
+
+          nonce++;
         }
 
-        nonce++;
+        if (nonce < limit) setTimeout(slice, 0); else done({ hash: hash, nonce: nonce, elapsed: Date.now() - started });
       }
 
-      return {
-        hash: hash,
-        nonce: nonce,
-        elapsed: Date.now() - started
-      };
+      setTimeout(slice, 0);
     }
 
     function anubisPass(network, requestedUrl, response, challenge, headers, success, error) {
       var verification = anubisCookieFromHeaders(response.headers, 'techaro.lol-anubis-cookie-verification');
-      var solved = anubisSolve(challenge);
-      var origin = (String(requestedUrl).match(/^https?:\/\/[^\/]+/) || [''])[0];
-      var passUrl = origin + (challenge.basePrefix || '') + '/.within.website/x/cmd/anubis/api/pass-challenge'
-        + '?id=' + encodeURIComponent(challenge.id)
-        + '&response=' + encodeURIComponent(solved.hash)
-        + '&nonce=' + solved.nonce
-        + '&redir=' + encodeURIComponent(requestedUrl)
-        + '&elapsedTime=' + solved.elapsed;
 
-      var passHeaders = {};
-      for (var key in headers) {
-        if (Object.prototype.hasOwnProperty.call(headers, key)) passHeaders[key] = headers[key];
-      }
+      anubisSolve(challenge, function (solved) {
+        var origin = (String(requestedUrl).match(/^https?:\/\/[^\/]+/) || [''])[0];
+        var passUrl = origin + (challenge.basePrefix || '') + '/.within.website/x/cmd/anubis/api/pass-challenge'
+          + '?id=' + encodeURIComponent(challenge.id)
+          + '&response=' + encodeURIComponent(solved.hash)
+          + '&nonce=' + solved.nonce
+          + '&redir=' + encodeURIComponent(requestedUrl)
+          + '&elapsedTime=' + solved.elapsed;
 
-      var cookie = (headers && headers.Cookie) || Lampa.Storage.get('online_mod_rezka2_cookie', '') || '';
-      if (verification) cookie = cookie ? verification + '; ' + cookie : verification;
-      if (cookie) passHeaders.Cookie = cookie;
+        var passHeaders = {};
+        for (var key in headers) {
+          if (Object.prototype.hasOwnProperty.call(headers, key)) passHeaders[key] = headers[key];
+        }
 
-      network.clear();
-      network.timeout(15000);
-      network['native'](passUrl, function (res) {
-        var auth = anubisCookieFromHeaders(anubisNormalize(res).headers, 'techaro.lol-anubis-auth');
-        if (auth) anubisStoreCookie(auth, headers);
-        success(!!auth);
-      }, function () {
-        if (error) error();
-      }, false, {
-        dataType: 'text',
-        headers: passHeaders,
-        returnHeaders: true
+        var cookie = (headers && headers.Cookie) || Lampa.Storage.get('online_mod_rezka2_cookie', '') || '';
+        if (verification) cookie = cookie ? verification + '; ' + cookie : verification;
+        if (cookie) passHeaders.Cookie = cookie;
+
+        network.clear();
+        network.timeout(15000);
+        network['native'](passUrl, function (res) {
+          var auth = anubisCookieFromHeaders(anubisNormalize(res).headers, 'techaro.lol-anubis-auth');
+          if (auth) anubisStoreCookie(auth, headers);
+          success(!!auth);
+        }, function () {
+          if (error) error();
+        }, false, {
+          dataType: 'text',
+          headers: passHeaders,
+          returnHeaders: true
+        });
       });
     }
 

@@ -148,17 +148,25 @@ const prepared = function (api, list) {
   assert.strictEqual(list[0].anime_segments, undefined);
 }
 
-// d6) a failed fetch is remembered: the second prepare() is done at once, no new request
+// d6) a failed fetch is not cached: the next prepare() asks again; a successful answer is cached
 {
   const { api, state } = load({}, animeCard);
   const list = [{ url: 'u1', anime_skip: api.skipOf({ episode: 1 }) }];
   await prepared(api, list);
+  assert.strictEqual(state.calls, 1);
+  assert.strictEqual(list[0].anime_segments, undefined);
+  await prepared(api, list);
+  assert.strictEqual(state.calls, 2);
+  assert.strictEqual(list[0].anime_segments, undefined);
+}
+{
+  const { api, state } = load({ '/anime?limit=1&kp_ids=1': [{ anime_id: 5, anime_url: 'x', remote_ids: { myanimelist_id: 9 } }] }, animeCard);
+  const list = [{ url: 'u1', anime_skip: api.skipOf({ episode: 2 }) }];
+  await prepared(api, list);
   const calls = state.calls;
-  assert.strictEqual(calls, 1);
-  let done = 0;
-  api.animeSkip.prepare(list, function () { done++; });
-  assert.strictEqual(done, 1);
+  await prepared(api, list);
   assert.strictEqual(state.calls, calls);
+  assert.deepStrictEqual(list[0].anime_segments, { aniskip: aniskips(9, 2) });
 }
 
 // g) regular TV series: TheIntroDB (+ IntroDB with an IMDb id) urls, no request, done at once
