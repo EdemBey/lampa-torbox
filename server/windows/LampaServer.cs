@@ -55,8 +55,14 @@ static class LampaServer
             : Path.Combine(dir, "data");
         Directory.CreateDirectory(Path.Combine(data, "torrserver"));
         string settings = Path.Combine(data, "settings.txt");
-        if (!File.Exists(settings))
-            File.WriteAllText(settings, string.Join("\r\n", new[] {
+        string[] torbox = {
+                "# Ключ API TorBox (torbox.app → Settings → API Key): его сразу получит Lampa на каждом устройстве, открытая",
+                "# с адреса этого сервера (браузер, Media Station X). Ключ, введённый в Lampa вручную, важнее этого.",
+                "# Прочитать его может любой, кто открывает сервер: все в домашней сети.",
+                "#TORBOX_KEY=",
+                "",
+        };
+        string fresh = string.Join("\r\n", new[] {
                 "# Настройки сервера Lampa. Строка с # в начале не действует: уберите #, впишите значение после =,",
                 "# сохраните и перезапустите сервер (значок у часов → Выход, затем ярлык Lampa).",
                 "",
@@ -67,13 +73,16 @@ static class LampaServer
                 "#TURBO_DOMAIN=",
                 "#TURBO_ID=",
                 "",
-                "# Ключ API TorBox (torbox.app → Settings → API Key): его сразу получит Lampa на каждом устройстве, открытая",
-                "# с адреса этого сервера (браузер, Media Station X). Ключ, введённый в Lampa вручную, важнее этого.",
-                "# Прочитать его может любой, кто открывает сервер: все в домашней сети.",
-                "#TORBOX_KEY=",
-                "",
+            }.Concat(torbox).Concat(new[] {
                 "# Вход в HDrezka и токен Filmix вводятся в самой Lampa: Настройки → online_mod.",
                 "" }));
+        string had = File.Exists(settings) ? File.ReadAllText(settings) : null;
+        // the first versions' short English template, untouched: the explained one instead; a file with the owner's own
+        // values keeps them and only gets the TorBox key's lines it lacks
+        if (had == null || had.Replace("\r", "").Trim() == "# Tokens, if you have them: remove the # and put the value after =\n#ALLOHA_TOKEN=\n#TURBO_DOMAIN=\n#TURBO_ID=")
+            File.WriteAllText(settings, fresh);
+        else if (!had.Contains("TORBOX_KEY"))
+            File.AppendAllText(settings, "\r\n" + string.Join("\r\n", torbox));
         log = Path.Combine(data, "server.log");
         // shared: the menu opens it in Notepad while the server writes
         logw = new StreamWriter(new FileStream(log, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)) { AutoFlush = true };

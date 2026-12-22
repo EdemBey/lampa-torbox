@@ -77,10 +77,15 @@ jobs:
           Expand-Archive lampa-server-windows.zip -DestinationPath $env:RUNNER_TEMP
           $dir = "$env:RUNNER_TEMP\lampa-server"
           function check($what, $cond) { if (-not $cond) { Get-Content "$dir\data\server.log" -EA 0; throw "failed: $what" }; "ok: $what" }
+          # the first versions' template, left untouched: replaced by the explained one, with the TorBox key's line
+          New-Item "$dir\data" -ItemType Directory | Out-Null
+          [IO.File]::WriteAllText("$dir\data\settings.txt", "# Tokens, if you have them: remove the # and put the value after =`r`n#ALLOHA_TOKEN=`r`n#TURBO_DOMAIN=`r`n#TURBO_ID=`r`n")
           Start-Process "$dir\LampaServer.exe" -ArgumentList '/autostart'
           $ok = $false
           for ($i = 0; $i -lt 60 -and -not $ok; $i++) { Start-Sleep 2; try { $ok = (Invoke-WebRequest http://127.0.0.1:8790/ -UseBasicParsing).Content -match 'defaults\.js' } catch {} }
           check 'Lampa at :8790' $ok
+          $set = Get-Content "$dir\data\settings.txt" -Raw -Encoding utf8
+          check 'an old untouched settings.txt becomes the explained one' ($set -match '#TORBOX_KEY=' -and $set -match 'Настройки сервера Lampa' -and $set -notmatch 'Tokens, if you have them')
           check 'the log has this PC''s address with the port' ((Get-Content "$dir\data\server.log" -Raw) -match 'http://\d+\.\d+\.\d+\.\d+:8790')
           $procs = @(Get-Process node, TorrServer -EA 0 | ? { $_.Path -like "$dir\*" })
           check 'node and TorrServer run, without windows' ($procs.Count -eq 2 -and -not ($procs | ? MainWindowHandle -ne 0))
