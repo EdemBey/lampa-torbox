@@ -6,6 +6,10 @@ import fs from 'node:fs';
 const root = new URL('..', import.meta.url);
 const read = (p) => fs.readFileSync(new URL(p, root), 'utf8');
 
+// Written in ES2015+ on purpose: one SyntaxError on an old engine (webOS/Tizen ≤ 6, WebView < 80) would stop the whole bundle,
+// so these go in as a string to eval inside try/catch and only they are lost there. Everything else must stay ES5 (tools/build-ultra.test.mjs).
+const modern = ['torbox-lampa-plugin.js'];
+
 // Entries are "file.js" / "https://…" or { src, about }; about is a note for people only.
 const list = JSON.parse(read('plugin/ultra.json')).plugins.map((e) => (typeof e === 'string' ? e : e.src));
 const parts = list.map((name) => {
@@ -15,6 +19,11 @@ const parts = list.map((name) => {
   }
   const code = read('plugin/' + name).replace(/\s+$/, '');
   if (!code) throw new Error('empty plugin: ' + name);
+  if (modern.includes(name)) {
+    // JSON.stringify leaves U+2028/9 raw, which is a SyntaxError in a string literal before ES2019.
+    const lit = JSON.stringify(code + '\n//# sourceURL=' + name).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+    return `\n;/* ---- ${name} (guarded) ---- */\ntry { (0, eval)(${lit}); } catch (e) { if (window.console) console.log('LampaX ultra: ${name} not run', e); }\n`;
+  }
   // The leading ; keeps a plugin starting with ( or [ from being read as a call on the one before.
   return `\n;/* ---- ${name} ---- */\n${code}\n`;
 });
