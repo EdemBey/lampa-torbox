@@ -6224,7 +6224,8 @@
       Lampa.Storage.set('online_mod_rezka2_cookie', merged);
     }
 
-    function anubisSolve(challenge, done) {
+    // alive(): false stops the search between slices and calls done(null)
+    function anubisSolve(challenge, done, alive) {
       var data = challenge.randomData;
       var difficulty = challenge.difficulty;
       var bytes = Math.floor(difficulty / 2);
@@ -6239,6 +6240,7 @@
       while (zerosPrefix.length < bytes * 2) zerosPrefix += '0';
 
       function slice() {
+        if (alive && !alive()) return done(null);
         var end = Math.min(nonce + sliceSize, limit);
 
         while (nonce < end) {
@@ -6260,8 +6262,18 @@
 
     function anubisPass(network, requestedUrl, response, challenge, headers, success, error) {
       var verification = anubisCookieFromHeaders(response.headers, 'techaro.lol-anubis-cookie-verification');
+      // the solve spans timers: a clear() meanwhile (the screen closed, or another request on this shared network)
+      // ends it, so its pass request neither cancels the new one nor answers a destroyed source
+      var live = true;
+      var clear = network.clear;
+      network.clear = function () {
+        live = false;
+        return clear.apply(this, arguments);
+      };
 
       anubisSolve(challenge, function (solved) {
+        network.clear = clear;
+        if (!solved || !live) return;
         var origin = (String(requestedUrl).match(/^https?:\/\/[^\/]+/) || [''])[0];
         var passUrl = origin + (challenge.basePrefix || '') + '/.within.website/x/cmd/anubis/api/pass-challenge'
           + '?id=' + encodeURIComponent(challenge.id)
@@ -6292,6 +6304,8 @@
           headers: passHeaders,
           returnHeaders: true
         });
+      }, function () {
+        return live;
       });
     }
 

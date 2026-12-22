@@ -1074,17 +1074,10 @@ try {
         new RegExp(`\\b0?${season}x0?${episode}\\b`, 'i'),
         new RegExp(`(?:серия|эпизод)[\\s._-]*0?${episode}(?!\\d)`, 'i'),
         new RegExp(`\\b0?${episode}\\s*(?:серия|эпизод)`, 'i'),
-        // the number ends the name, before its extension: "Season 2 - 02.mkv" is episode 2, not the "2" of its season
-        new RegExp(`(?:^|${sep})0?${episode}(?!\\d|[.,]\\d)(?:\\.[a-z0-9]{2,4})?$`, 'i'),
-        // the lookahead keeps "2.0", "02.5" and "1080"/"x265" from matching
-        new RegExp(`(?:^|${sep})0?${episode}(?!\\d|[.,]\\d)(?:${sep}|$)`, 'i'),
+        // the lookahead keeps "2.0" and "1080"/"x265" from matching
+        new RegExp(`(?:^|${sep})0?${episode}(?![\\d.,])(?:${sep}|$)`, 'i'),
       ];
-      // the most specific pattern wins across all the files, not the first file any pattern fits
-      for (const re of patterns) {
-        const hit = files.find((f) => re.test(baseOf(f)));
-        if (hit) return hit;
-      }
-      return null;
+      return files.find((f) => patterns.some((re) => re.test(baseOf(f)))) || null;
     };
     return {
       leafOf,

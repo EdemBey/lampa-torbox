@@ -42,4 +42,40 @@ const anubisSolve = new Function('setTimeout', src.slice(from, to) + '\nreturn a
   assert.strictEqual(timers.length, 1);
 }
 
+// alive() false: the search stops at the next slice and reports null
+{
+  let alive = true;
+  const result = await new Promise(function (resolve) {
+    anubisSolve({ randomData: 'anubis-test-16', difficulty: 4 }, resolve, function () { return alive; });
+    alive = false;
+  });
+  assert.strictEqual(result, null);
+}
+
+// anubisPass: a clear() on the network during the solve (screen closed, or another request) sends no pass request
+{
+  const passFrom = src.indexOf('    function anubisPass(');
+  const passTo = src.indexOf('    // With returnHeaders the Android bridge');
+  const anubisPass = new Function('anubisSolve', 'anubisCookieFromHeaders', 'Lampa', src.slice(passFrom, passTo) + '\nreturn anubisPass;')(
+    function (c, done, alive) { setTimeout(function () { done(alive() ? { hash: 'h', nonce: 1, elapsed: 0 } : null); }, 5); },
+    function () { return ''; },
+    { Storage: { get: function () { return ''; } } }
+  );
+  const net = () => {
+    const n = { sent: 0, cleared: 0 };
+    n.clear = function () { n.cleared++; };
+    n.timeout = function () {};
+    n['native'] = function () { n.sent++; };
+    return n;
+  };
+  const closed = net();
+  anubisPass(closed, 'https://x/y', { headers: {} }, { id: 'i' }, {}, assert.fail, assert.fail);
+  closed.clear();
+  const open = net();
+  anubisPass(open, 'https://x/y', { headers: {} }, { id: 'i' }, {}, assert.fail, assert.fail);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.strictEqual(closed.sent, 0, 'cleared during the solve: no pass request');
+  assert.strictEqual(open.sent, 1, 'not cleared: the pass request goes out');
+}
+
 console.log('anubis-solve OK');
