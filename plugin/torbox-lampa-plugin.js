@@ -1065,6 +1065,21 @@ try {
       }
       return null;
     };
+    // The season a file's own folder names ("Season 2/", "S02/", "2 сезон/"); 0: none, or several ("S01-S03/")
+    // (TorBoxRows.folderSeason)
+    const folderSeason = (path) => {
+      const parts = String(path || '').split('/');
+      if (parts.length < 2) return 0;
+      const re = /(?:^|[^a-zа-яё0-9])(?:season|сезон|s)[\s._-]*(\d{1,3})(?!\d)|(?:^|[^a-zа-яё0-9])(\d{1,3})[\s._-]*(?:season|сезон)/gi;
+      let found = 0;
+      let m;
+      while ((m = re.exec(parts[parts.length - 2]))) {
+        const n = parseInt(m[1] || m[2], 10);
+        if (found && found !== n) return 0;
+        found = n;
+      }
+      return found;
+    };
     // File of a season pack whose name carries this episode (S01E02, 1x02, "_-_02_", "Серия 2"), TorBoxRows.java:466-478
     const matchEpisode = (files, season, episode) => {
       if (!season || !episode) return null;
@@ -1074,14 +1089,21 @@ try {
         new RegExp(`\\b0?${season}x0?${episode}\\b`, 'i'),
         new RegExp(`(?:серия|эпизод)[\\s._-]*0?${episode}(?!\\d)`, 'i'),
         new RegExp(`\\b0?${episode}\\s*(?:серия|эпизод)`, 'i'),
-        // a bare number, not the season's ("Season 2 - 01"), not 2.0, 02.5 or 1080/x265; "02.mkv" is episode 2
-        new RegExp(`(?:^|${sep})0?${episode}(?!\\d|[.,]\\d)(?:${sep}|$)`, 'i'),
+        // a bare number, not the season's ("Season 2 - 01"), not 2.0, 02.5 or 1080/x265; "02.mkv" and "02v2" are episode 2
+        new RegExp(`(?:^|${sep})0?${episode}(?:v\\d)?(?!\\d|[.,]\\d)(?:${sep}|$)`, 'i'),
       ];
       const seasonWord = /(?:season|сезон)[\s._]*\d+/gi;
+      // folders tell seasons apart only when the pack has several ("Season 1/", "Season 2/"): one root folder ("S2",
+      // "S01-04") filters nothing, its numbering may not be the card's
+      const byFolder = new Set(files.map((f) => folderSeason(f && f.name))).size > 1;
       // the most specific pattern across all the files: a later S01E02 beats an earlier bare 02 (TorBoxRows.matchEpisode)
       for (let i = 0; i < patterns.length; i++) {
         const last = i === patterns.length - 1;
-        const hit = files.find((f) => patterns[i].test(last ? baseOf(f).replace(seasonWord, ' ') : baseOf(f)));
+        const hit = files.find((f) => {
+          const folder = folderSeason(f && f.name);
+          if (byFolder && folder && folder !== season) return false; // "Season 1/02.mkv" is not season 2's
+          return patterns[i].test(last ? baseOf(f).replace(seasonWord, ' ') : baseOf(f));
+        });
         if (hit) return hit;
       }
       return null;

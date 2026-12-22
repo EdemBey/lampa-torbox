@@ -74,6 +74,16 @@ assert.strictEqual(idOf(['Show - 020.mkv', 'Show - 02.5.mkv', 'Show - 02.mkv'], 
 assert.strictEqual(idOf(['Show - 02 - extra.mkv', 'Show.S01E02.mkv'], 1, 2), 2, 'SxxEyy beats a bare number');
 assert.strictEqual(idOf(['[Grp] Show - 02 [1080p].mkv', 'Extras/NCOP 02.mkv'], 1, 2), 1, 'the episode, not the opening');
 assert.strictEqual(idOf(['[E] Slime 2nd Season - 01 [1080p].mkv', '[E] Slime 2nd Season - 02 [1080p].mkv'], 2, 2), 2, 'the episode after a season word and a dash');
+assert.strictEqual(idOf(['[G] Show - 01v2.mkv', '[G] Show - 02v2.mkv'], 1, 2), 2, 'a v2 re-release');
+// the file's own folder names its season: another season's 02 is not this one's (TorBoxRows.folderSeason)
+const seasons = ['Show/Season 1/02.mkv', 'Show/Season 2/02.mkv'];
+assert.strictEqual(idOf(seasons, 2, 2), 2, "Season 2's folder");
+assert.strictEqual(idOf(seasons, 1, 2), 1);
+assert.strictEqual(idOf(seasons, 3, 2), null, 'no folder of season 3');
+assert.strictEqual(idOf(['Show/S01/02.mkv', 'Show/2 сезон/02.mkv'], 2, 2), 2);
+assert.strictEqual(idOf(['Show.S01-S03/02.mkv'], 2, 2), 1, 'a folder of several seasons names none');
+assert.strictEqual(idOf(['Show.S01-04/Show.S03E04.mkv', 'Show.S01-04/Show.S03E05.mkv'], 3, 5), 2, 'one root folder filters nothing');
+assert.strictEqual(idOf(['Show S2/Show S2 - 01.mkv', 'Show S2/Show S2 - 02.mkv'], 1, 2), 2, 'a sequel the card numbers as season 1');
 
 // Functions of the plugin's search, run on their own with stubs
 const fn = (name) => {
