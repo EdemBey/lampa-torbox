@@ -34,4 +34,18 @@ fs.writeFileSync(path.join(dir, 'msx', 'start.json'), '{"parameter":"content:{PR
   assert.equal(j.items[0].action, 'link:http://192.168.1.50:8790/?msx=1');
   assert.equal(serveStatic({ method: 'GET', headers: { host: 'evil"},"x":"' } }, res(), '/msx/start.json', dir), false);
 }
+// a client that leaves mid-file closes the file (pipe left the handle open)
+{
+  const { Writable } = await import('node:stream');
+  fs.writeFileSync(path.join(dir, 'big.bin'), Buffer.alloc(8e6));
+  const orig = fs.createReadStream; let opened;
+  fs.createReadStream = (...a) => (opened = orig(...a));
+  const r = new Writable({ highWaterMark: 16384, write() {} }); r.writeHead = () => {}; r.on('error', () => {});
+  assert.ok(serveStatic({ method: 'GET', headers: {} }, r, '/big.bin', dir));
+  await new Promise((k) => setTimeout(k, 50));
+  r.destroy();
+  await new Promise((k) => setTimeout(k, 100));
+  fs.createReadStream = orig;
+  assert.equal(opened.destroyed, true);
+}
 console.log('static OK');

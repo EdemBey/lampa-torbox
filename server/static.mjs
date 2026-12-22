@@ -2,6 +2,7 @@
 // gives Lampa, the plugins and this helper together. Without LAMPA_DIR nothing is served here.
 import fs from 'node:fs';
 import path from 'node:path';
+import { pipeline } from 'node:stream';
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -49,6 +50,6 @@ export function serveStatic(req, res, pathname, dir = process.env.LAMPA_DIR) {
     'Cache-Control': 'no-cache',
   });
   if (req.method === 'HEAD') res.end();
-  else fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
+  else pipeline(fs.createReadStream(file), res, () => {}); // closes the file when the client leaves, destroys res on a read error
   return true;
 }
