@@ -1,5 +1,5 @@
 import assert from 'node:assert';
-import { torrserverTarget, bodyAllowed, mergeSets, defaultsFor } from './torrserver.mjs';
+import { torrserverTarget, bodyAllowed, mergeSets, defaultsFor, handleTorrserver } from './torrserver.mjs';
 
 const B = 'http://torrserver:8090';
 assert.equal(torrserverTarget(B, '/ts/echo'), 'http://torrserver:8090/echo');
@@ -13,6 +13,12 @@ assert.equal(torrserverTarget(B, '/ts/shutdown'), null);
 assert.equal(torrserverTarget(B, '/ts/torrent/upload'), null);
 assert.equal(torrserverTarget(B, '/ts'), null);
 assert.equal(torrserverTarget(B, '/ts/streamx'), null);
+assert.equal(torrserverTarget(B, '/ts/gst'), null);
+// a GET with an http link is refused before TorrServer fetches it
+let denied = {};
+const res = { writeHead(code) { denied.code = code; }, end(msg) { denied.msg = msg; }, on() {} };
+assert.equal(handleTorrserver({ method: 'GET', headers: {} }, res, new URL('http://x/ts/stream?link=http://192.168.1.1/x.torrent'), 'http://127.0.0.1:1'), true);
+assert.equal(denied.code, 403);
 console.log('torrserver paths OK');
 
 assert.equal(bodyAllowed('/torrents', '{"action":"add","link":"magnet:?xt=urn:btih:dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c"}'), true);

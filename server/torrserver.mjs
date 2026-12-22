@@ -4,7 +4,7 @@ import http from 'node:http';
 import { readBody } from './body.mjs';
 
 // Only what Lampa's TorrServer client and the player use; no shutdown, uploads or settings changes from the public address.
-const PATHS = /^\/(echo|torrents|stream|play|viewed|cache|gst|ffp|settings)(\/|$)/;
+const PATHS = /^\/(echo|torrents|stream|play|viewed|cache|ffp|settings)(\/|$)/;
 
 // The upstream URL for a request path, or null when the path is not ours (or not allowed).
 export function torrserverTarget(base, pathname, search = '') {
@@ -47,14 +47,18 @@ export function defaultsFor(cur) {
   return Object.keys(out).length ? { ...cur, ...out } : null;
 }
 
-// A POST body TorrServer may act on: settings read, or set through mergeSets; a torrent added only from a magnet or a hash, never an http(s)
-// URL, which TorrServer would fetch itself (anything on the LAN, through the public tunnel).
+// A link TorrServer may fetch: a magnet or a 40-hex hash, never an http(s)/file URL (anything on the LAN, through the public tunnel).
+export function linkAllowed(v) {
+  return /^magnet:\?/i.test(String(v || '')) || /^[0-9a-f]{40}$/i.test(String(v || ''));
+}
+
+// A POST body TorrServer may act on: settings read, or set through mergeSets; a torrent added only from a magnet or a hash.
 export function bodyAllowed(rest, body) {
   let j;
   try { j = JSON.parse(String(body || '')); } catch { return false; }
   if (!j || typeof j !== 'object') return false;
   if (rest.startsWith('/settings')) return j.action === 'get' || (j.action === 'set' && !!j.sets && typeof j.sets === 'object');
-  if (rest.startsWith('/torrents') && j.action === 'add') return /^magnet:\?/i.test(String(j.link || '')) || /^[0-9a-f]{40}$/i.test(String(j.link || ''));
+  if (rest.startsWith('/torrents') && j.action === 'add') return linkAllowed(j.link);
   return true;
 }
 
@@ -101,7 +105,11 @@ export function handleTorrserver(req, res, url, base = process.env.TORRSERVER) {
     res.on('close', () => up.destroy());
     up.end(body);
   };
-  if (req.method !== 'POST') { forward(); return true; }
+  if (req.method !== 'POST') {
+    if (url.searchParams.getAll('link').some((v) => !linkAllowed(v))) { deny(403, 'not allowed'); return true; }
+    forward();
+    return true;
+  }
   readBody(req).then(async (body) => {
     if (!body) return deny(413, 'too large');
     if (!bodyAllowed(rest, body)) return deny(403, 'not allowed');
