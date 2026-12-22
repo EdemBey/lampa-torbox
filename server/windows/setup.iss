@@ -78,17 +78,9 @@ Name: "{userstartup}\Lampa Server"; Filename: "{app}\LampaServer.exe"; Parameter
 Name: "{autoprograms}\{cm:Settings}"; Filename: "{win}\notepad.exe"; Parameters: """{localappdata}\Lampa Server\settings.txt"""
 
 [Run]
-; Port 8790 for the local network only (LocalSubnet), on every profile: a home Wi-Fi is often marked Public
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Lampa Server"""; Flags: runhidden
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Lampa Server"" dir=in action=allow protocol=TCP localport=8790 remoteip=localsubnet program=""{app}\bin\node.exe"" profile=any"; Flags: runhidden
-; TorrServer's peers port (6881, server/torrserver.mjs): torrent peers come from anywhere; its web port listens on 127.0.0.1 only
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Lampa Server TorrServer"""; Flags: runhidden
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Lampa Server TorrServer"" dir=in action=allow program=""{app}\bin\TorrServer.exe"" profile=any"; Flags: runhidden
 Filename: "{app}\LampaServer.exe"; WorkingDir: "{app}"; Description: "{cm:StartNow}"; Flags: postinstall nowait runasoriginaluser skipifsilent
 
 [UninstallRun]
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Lampa Server"""; Flags: runhidden; RunOnceId: "fw"
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Lampa Server TorrServer"""; Flags: runhidden; RunOnceId: "fwts"
 ; the tray program asked to stop (its job ends node, TorrServer and ffmpeg), then whatever of this folder still runs
 Filename: "{app}\LampaServer.exe"; Parameters: "/exit"; Flags: runhidden waituntilterminated; RunOnceId: "exit"
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-nop -c ""Start-Sleep 2; Get-Process LampaServer,node,TorrServer,ffmpeg -EA 0 | ? {{ $_.Path -like '{app}\*' } | Stop-Process -Force"""; Flags: runhidden; RunOnceId: "stop"
@@ -96,3 +88,63 @@ Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-nop -c ""
 [UninstallDelete]
 ; the installed copy's own leftovers; the user's settings and torrents in %LOCALAPPDATA% stay
 Type: filesandordirs; Name: "{app}"
+
+[Code]
+// Firewall rules through Windows' own firewall API (HNetCfg) inside Setup: no netsh child, which a PC short of desktop
+// heap fails to start (0xC0000142, an error box per rule; seen 2026-12-22)
+procedure FwRemove(Name: String);
+var
+  Policy: Variant;
+  I: Integer;
+begin
+  try
+    Policy := CreateOleObject('HNetCfg.FwPolicy2');
+    for I := 1 to 5 do Policy.Rules.Remove(Name); // duplicates too; a missing name is no error
+  except
+    Log('firewall: ' + GetExceptionMessage);
+  end;
+end;
+
+procedure FwAdd(Name, App, Ports, Remote: String; Protocol: Integer);
+var
+  Policy, Rule: Variant;
+begin
+  try
+    Policy := CreateOleObject('HNetCfg.FwPolicy2');
+    Rule := CreateOleObject('HNetCfg.FWRule');
+    Rule.Name := Name;
+    Rule.ApplicationName := App;
+    Rule.Protocol := Protocol; // before the ports: a port needs TCP or UDP
+    if Ports <> '' then Rule.LocalPorts := Ports;
+    if Remote <> '' then Rule.RemoteAddresses := Remote;
+    Rule.Direction := 1; // inbound
+    Rule.Action := 1; // allow
+    Rule.Profiles := 2147483647; // all: a home Wi-Fi is often marked Public
+    Rule.Enabled := True;
+    Policy.Rules.Add(Rule);
+  except
+    Log('firewall: ' + GetExceptionMessage);
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+  begin
+    FwRemove('Lampa Server');
+    FwRemove('Lampa Server TorrServer');
+    // the server's port for the local network only
+    FwAdd('Lampa Server', ExpandConstant('{app}\bin\node.exe'), '8790', 'LocalSubnet', 6);
+    // TorrServer's peers (6881, server/torrserver.mjs) come from anywhere; its web port listens on 127.0.0.1 only
+    FwAdd('Lampa Server TorrServer', ExpandConstant('{app}\bin\TorrServer.exe'), '', '', 256);
+  end;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+  begin
+    FwRemove('Lampa Server');
+    FwRemove('Lampa Server TorrServer');
+  end;
+end;
