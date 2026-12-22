@@ -24,29 +24,29 @@
 
     // === СТИЛІ ДЛЯ МІТОК СЕЗОНУ ===
     var style = document.createElement('style');
-    style.textContent = `
-    /* Fork: the badge is text in the year's line ("2026 · S1 ✓"), as LampaX draws it: on the poster it covered the score */
-    .card--season-complete,
-    .card--season-progress {
-        display: inline;
-        font-weight: 700;
-        white-space: nowrap;
-        opacity: 0;
-        transition: opacity 0.22s ease-in-out;
-    }
-    .card--season-complete { color: #4cd98f; }
-    .card--season-progress { color: #ffc107; }
-    .card--season-complete div,
-    .card--season-progress div { display: inline; }
-    .card__age--has .card--season-complete:before,
-    .card__age--has .card--season-progress:before {
-        content: " \u00b7 ";
-        font-weight: 400;
-        color: rgba(255,255,255,.55);
-    }
-    .card--season-complete.show,
-    .card--season-progress.show { opacity: 1; }
-    `;
+    style.textContent = "\n" +
+        "    /* Fork: the badge is text in the year's line (\"2026 · S1 ✓\"), as LampaX draws it: on the poster it covered the score */\n" +
+        "    .card--season-complete,\n" +
+        "    .card--season-progress {\n" +
+        "        display: inline;\n" +
+        "        font-weight: 700;\n" +
+        "        white-space: nowrap;\n" +
+        "        opacity: 0;\n" +
+        "        transition: opacity 0.22s ease-in-out;\n" +
+        "    }\n" +
+        "    .card--season-complete { color: #4cd98f; }\n" +
+        "    .card--season-progress { color: #ffc107; }\n" +
+        "    .card--season-complete div,\n" +
+        "    .card--season-progress div { display: inline; }\n" +
+        "    .card__age--has .card--season-complete:before,\n" +
+        "    .card__age--has .card--season-progress:before {\n" +
+        "        content: \" \u00b7 \";\n" +
+        "        font-weight: 400;\n" +
+        "        color: rgba(255,255,255,.55);\n" +
+        "    }\n" +
+        "    .card--season-complete.show,\n" +
+        "    .card--season-progress.show { opacity: 1; }\n" +
+        "    ";
     // Додаємо стилі до головної частини документа
     document.head.appendChild(style);
 
@@ -184,7 +184,7 @@
                 }
                 // Виконання HTTP запиту до TMDB API
                 fetch(url)
-                    .then(response => response.json())  // Перетворюємо відповідь в JSON
+                    .then(function(response) { return response.json(); })  // Перетворюємо відповідь в JSON
                     .then(function(data) {
                         // Перевірка на помилку від API
                         if (data.success === false) throw new Error(data.status_message);
@@ -220,9 +220,9 @@
         var lastEpisode = tmdbData.last_episode_to_air;
         
         // Пошук поточного сезону (сезони з номером > 0, щоб виключити спеціальні сезони)
-        var currentSeason = tmdbData.seasons.find(s => 
-            s.season_number === lastEpisode.season_number && s.season_number > 0
-        );
+        var currentSeason = tmdbData.seasons.find(function(s) {
+            return s.season_number === lastEpisode.season_number && s.season_number > 0;
+        });
         
         // Якщо сезон не знайдено
         if (!currentSeason) return false;
@@ -273,7 +273,7 @@
         badge.className = badgeClass + (loading ? ' loading' : '');
         
         // Встановлюємо HTML вміст мітки
-        badge.innerHTML = `<div>${content}</div>`;
+        badge.innerHTML = '<div>' + content + '</div>';
         
         // Повертаємо створений елемент
         return badge;
@@ -286,16 +286,16 @@
      */
     function adjustBadgePosition(cardEl, badge) {
         // Знаходимо мітку якості відео в картці
-        let quality = cardEl.querySelector('.card__quality');
+        var quality = cardEl.querySelector('.card__quality');
         
         if (quality && badge) {
             // ВИПАДОК 1: Є мітка якості - розміщуємо мітку сезону вище неї
             
             // Отримуємо фактичну висоту мітки якості
-            let qHeight = quality.offsetHeight; 
+            var qHeight = quality.offsetHeight; 
             
             // Отримуємо значення нижнього відступу мітки якості з CSS
-            let qBottom = parseFloat(getComputedStyle(quality).bottom) || 0; 
+            var qBottom = parseFloat(getComputedStyle(quality).bottom) || 0; 
             
             // Встановлюємо позицію мітки сезону (вище мітки якості)
             badge.style.bottom = (qHeight + qBottom) + 'px';
@@ -329,7 +329,7 @@
         mutations.forEach(function(mutation) {
             
             // Перевіряємо додані вузли (нові мітки якості)
-            mutation.addedNodes?.forEach(function(node) {
+            Array.prototype.forEach.call(mutation.addedNodes || [], function(node) {
                 // Перевіряємо, чи додано мітку якості
                 if (node.classList && node.classList.contains('card__quality')) {
                     // Знаходимо батьківську картку для цієї мітки якості
@@ -337,7 +337,7 @@
                     if (cardEl) {
                         // Оновлюємо позицію мітки сезону при додаванні мітки якості
                         // Використовуємо затримку для гарантії що DOM оновився
-                        setTimeout(() => {
+                        setTimeout(function() {
                             updateBadgePositions(cardEl);
                         }, 100);
                     }
@@ -345,13 +345,13 @@
             });
             
             // Перевіряємо видалені вузли (видалені мітки якості)
-            mutation.removedNodes?.forEach(function(node) {
+            Array.prototype.forEach.call(mutation.removedNodes || [], function(node) {
                 if (node.classList && node.classList.contains('card__quality')) {
                     // Знаходимо батьківську картку для видаленої мітки якості
                     var cardEl = node.closest('.card');
                     if (cardEl) {
                         // Оновлюємо позицію мітки сезону при видаленні мітки якості
-                        setTimeout(() => {
+                        setTimeout(function() {
                             updateBadgePositions(cardEl);
                         }, 100);
                     }
@@ -371,7 +371,7 @@
         // Перевірка: чи готові дані картки (якщо ні - відкладаємо обробку)
         if (!cardEl.card_data) {
             // Викликаємо функцію знову через requestAnimationFrame
-            requestAnimationFrame(() => addSeasonBadge(cardEl));
+            requestAnimationFrame(function() { addSeasonBadge(cardEl); });
             return;
         }
 
@@ -431,10 +431,10 @@
                     
                     if (isComplete) {
                         // ДЛЯ ЗАВЕРШЕНИХ СЕЗОНІВ: "S1 ✓" (зелена мітка)
-                        content = `S${progressInfo.seasonNumber} ✓`;
+                        content = 'S' + progressInfo.seasonNumber + ' ✓';
                     } else {
                         // ДЛЯ НЕЗАВЕРШЕНИХ СЕЗОНІВ: "S1 5/10" (жовта мітка з прогресом)
-                        content = `S${progressInfo.seasonNumber} ${progressInfo.airedEpisodes}/${progressInfo.totalEpisodes}`;
+                        content = 'S' + progressInfo.seasonNumber + ' ' + progressInfo.airedEpisodes + '/' + progressInfo.totalEpisodes;
                     }
                     
                     // Оновлюємо мітку з правильним класом та вмістом
@@ -445,7 +445,7 @@
                     adjustBadgePosition(cardEl, badge);
 
                     // Затримка для плавного показу мітки
-                    setTimeout(() => {
+                    setTimeout(function() {
                         // Додаємо клас для плавного показу
                         badge.classList.add('show');
                         
@@ -474,7 +474,7 @@
         // Перебираємо всі знайдені зміни
         mutations.forEach(function(mutation) {
             // Перебираємо всі додані вузли
-            mutation.addedNodes?.forEach(function(node) {
+            Array.prototype.forEach.call(mutation.addedNodes || [], function(node) {
                 // Перевірка, що це HTML-елемент (не текстовий вузол)
                 if (node.nodeType !== 1) return;
 
@@ -516,7 +516,7 @@
 
         if (containers.length > 0) {
             // Підключення спостерігача до кожного знайденого контейнера
-            containers.forEach(container => {
+            containers.forEach(function(container) {
                 try {
                     observer.observe(container, {
                         childList: true,    // Спостереження за додаванням/видаленням дітей
@@ -535,9 +535,9 @@
         }
 
         // Обробка вже існуючих карток на сторінці
-        document.querySelectorAll('.card:not([data-season-processed])').forEach((card, index) => {
+        document.querySelectorAll('.card:not([data-season-processed])').forEach(function(card, index) {
             // Затримка для уникнення одночасного завантаження великої кількості карток
-            setTimeout(() => addSeasonBadge(card), index * 300);
+            setTimeout(function() { addSeasonBadge(card); }, index * 300);
         });
     }
 

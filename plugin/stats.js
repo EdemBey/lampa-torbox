@@ -176,7 +176,8 @@
         };
     }
 
-    function analyzeMovies(json, year, ignoreSeries = true) {
+    function analyzeMovies(json, year, ignoreSeries) {
+        if (ignoreSeries === undefined) ignoreSeries = true;
         console.log('Stats', 'Starting to analyze movies data...', json, year, ignoreSeries);
         
         // ignore series
@@ -468,7 +469,7 @@
             field: {
                 name: "Удалить кэш",
             },
-            onChange: () => {
+            onChange: function () {
                 Lampa.Storage.set("stats_movies_watched", {});
                 Lampa.Storage.set("stats_gists", {});
                 Lampa.Noty.show("Данные плагина Статистика удалены");
@@ -483,7 +484,7 @@
             field: {
                 name: "JSON",
             },
-            onChange: () => {
+            onChange: function () {
                 var stats = Lampa.Storage.get("stats_movies_watched");
                 if (!stats) {
                     Lampa.Noty.show("Отсутствуют данные для отображения статистики");
@@ -492,13 +493,13 @@
                     var result_str = JSON.stringify(result, null, 2);
                     console.log("Stats", "Here is the result", result);
 
-                    let modal = $('<div class="about"><div class="about__rules"><pre>' + result_str + "</pre></div></div>");
+                    var modal = $('<div class="about"><div class="about__rules"><pre>' + result_str + "</pre></div></div>");
 
                     Lampa.Modal.open({
                         title: "Статистика " + currentYear,
                         html: modal,
                         size: "medium",
-                        onBack: () => {
+                        onBack: function () {
                             Lampa.Modal.close();
                             Lampa.Controller.toggle("settings_component");
                         },
@@ -515,7 +516,7 @@
             field: {
                 name: "Создать кнопку в шапке",
             },
-            onChange: () => {
+            onChange: function () {
                 addHeadButton();
             }
         });
@@ -659,7 +660,7 @@
                     name: result["watchedMovies"].count,
                     description: getNumEnding(result["watchedMovies"].count, ["фильм просмотрен", "фильма просмотрено", "фильмов просмотрено"]),
                 },
-                onChange: () => {
+                onChange: function () {
                     Lampa.Activity.push({
                         url: '',
                         title: 'Просмотренные фильмы',
@@ -684,7 +685,7 @@
                     name: result["moviesWithReactions"],
                     description: getNumEnding(result["moviesWithReactions"].count, ["фильм", "фильма", "фильмов"]) + " с оценкой",
                 },
-                onChange: () => {
+                onChange: function () {
                     Lampa.Activity.push({
                         url: '',
                         title: 'Фильмы с оценкой',
@@ -708,7 +709,7 @@
                     name: result["unwatchedMovies"].count,
                     description: getNumEnding(result["unwatchedMovies"].count, ["фильм недосмотрен", "фильма недосмотрено", "фильмов недосмотрено"]),
                 },
-                onChange: () => {
+                onChange: function () {
                     Lampa.Activity.push({
                         url: '',
                         title: 'Недосмотренные фильмы',
@@ -733,7 +734,7 @@
                     name: result["cardsViewedOnly"].count,
                     description: getNumEnding(result["cardsViewedOnly"].count, ["карточка фильма просмотрена", "карточки фильмов просмотрено", "карточек фильмов просмотрено"]),
                 },
-                onChange: () => {
+                onChange: function () {
                     Lampa.Activity.push({
                         url: '',
                         title: 'Просмотренные карточки',
@@ -879,7 +880,7 @@
             name: manifest.version,
             description: "версия"
         },
-        onChange: () => {
+        onChange: function () {
             enableDebugModeCounter++;
             if (enableDebugModeCounter == 7) {
                 statsDebug = Lampa.Storage.get("stats_debug", false);
@@ -935,13 +936,13 @@
                             title: 'Итоги ' + statsYear + ' года с Лампой',
                             html: modal,
                             size: 'medium',
-                            onBack: () => {
+                            onBack: function () {
                                 Lampa.Modal.close();
                             },
                         });
 
                         try {
-                            Lampa.Utils.copyTextToClipboard(url, () => {});
+                            Lampa.Utils.copyTextToClipboard(url, function () {});
                             Lampa.Noty.show("Ссылка на итоги года скопирована в буфер обмена");
                         } catch (e) {}
 
@@ -956,7 +957,7 @@
                             title: 'Итоги ' + statsYear + ' года с Лампой',
                             html: modal,
                             size: 'medium',
-                            onBack: () => {
+                            onBack: function () {
                                 Lampa.Modal.close();
                             },
                         });
@@ -1001,7 +1002,7 @@
                             // https://docs.github.com/en/rest/gists/gists
                             network.silent(
                                 "https://script.google.com/macros/s/AKfycbzl5IO19WUeydXOkCU7g9ghgLyxRAL1XhLkTCqHxvBOxheiEY9Sy8Qdev45l_TM65z_0g/exec", // moved to external script to hide github token
-                                (data) => {
+                                function (data) {
                                     // success
                                     // {
                                     //   "url": "https://api.github.com/gists/3a96be52ad8cb0daf1189fd2b08de883",
@@ -1017,7 +1018,7 @@
 
                                         updateLoader(intervalId, url);
                                         try {
-                                            Lampa.Utils.copyTextToClipboard(url, () => {});
+                                            Lampa.Utils.copyTextToClipboard(url, function () {});
                                             Lampa.Noty.show("Ссылка на итоги года скопирована в буфер обмена");
                                         } catch (e) {}
 
@@ -1033,7 +1034,7 @@
                                         updateLoader(intervalId, "не удалось загрузить данные в Gist");
                                     }
                                 },
-                                (data) => {
+                                function (data) {
                                     // error
                                     console.log("Stats", "Failed to create gist", data);
                                     updateLoader(intervalId, "не удалось загрузить данные в Gist");
