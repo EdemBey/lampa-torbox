@@ -16239,7 +16239,7 @@
       this.extendChoice = function (saved) {
         Lampa.Arrays.extend(choice, saved, true);
         // a save of before the season id was kept holds an index into the list as it was ordered then (season 0 first)
-        if (saved && saved.season_id === undefined) choice.legacy_season = +saved.season || 0;
+        if (saved && saved.season_id === undefined && saved.season !== undefined) choice.legacy_season = +saved.season || 0;
       };
       /**
        * Сброс фильтра
@@ -17626,8 +17626,8 @@
             getJson(server + '/search?' + api + helperToken() + helperTurbo(), function (json) {
               rememberKinobox(json);
               var embed = pick(json);
-              embed ? load(embed) : none();
-            }, none);
+              embed ? load(embed) : (next || none)();
+            }, next || none);
           };
           // api.kinobox.tv: the API onomovie.ru showed (it no longer answers); browsers only, with the page's Referer
           // with the user's own obrut domain and id (Settings, or kept from kinobox) kinobox is not asked
