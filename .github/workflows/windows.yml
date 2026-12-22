@@ -88,6 +88,7 @@ jobs:
           $ts = $false
           for ($i = 0; $i -lt 15 -and -not $ts; $i++) { Start-Sleep 2; try { $ts = (Invoke-WebRequest http://127.0.0.1:8790/ts/echo -UseBasicParsing).Content -match 'MatriX' } catch {} }
           check 'TorrServer through /ts' $ts
+          check 'TorrServer finds ffprobe' (-not ((Get-Content "$dir\data\server.log" -Raw) -match 'ffprobe and avprobe not found'))
           check 'TorrServer not on the network' (-not (Get-NetTCPConnection -LocalPort 8090 -State Listen -EA 0 | ? LocalAddress -ne '127.0.0.1'))
           & "$dir\bin\ffmpeg.exe" -hide_banner -f lavfi -i testsrc=s=256x256:d=0.3 -c:v libx264 -f null - ; check 'ffmpeg with libx264' ($LASTEXITCODE -eq 0)
           & "$dir\bin\curl-impersonate.exe" --impersonate chrome152 -sS -o NUL https://www.google.com/ ; check 'curl-impersonate' ($LASTEXITCODE -eq 0)

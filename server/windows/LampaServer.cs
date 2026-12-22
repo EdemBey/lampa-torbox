@@ -130,7 +130,6 @@ static class LampaServer
         var psi = Info(Path.Combine(dir, "bin", "node.exe"),
             "\"--env-file-if-exists=" + Path.Combine(data, "settings.txt") + "\" \"" + Path.Combine(dir, "app", "alloha.mjs") + "\"");
         var env = psi.EnvironmentVariables;
-        env["PATH"] = Path.Combine(dir, "bin") + ";" + env["PATH"];
         env["PORT"] = Port.ToString();
         env["LAMPA_DIR"] = Path.Combine(dir, "lampa");
         env["CURL_IMPERSONATE"] = Path.Combine(dir, "bin", "curl-impersonate.exe");
@@ -162,12 +161,15 @@ static class LampaServer
 
     static ProcessStartInfo Info(string exe, string args)
     {
-        return new ProcessStartInfo(exe, args)
+        var psi = new ProcessStartInfo(exe, args)
         {
             WorkingDirectory = dir, UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardOutput = true, RedirectStandardError = true,
             StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
         };
+        // ffmpeg and ffprobe for node (smart stream) and TorrServer (its /ffp, which the smart stream asks)
+        psi.EnvironmentVariables["PATH"] = Path.Combine(dir, "bin") + ";" + psi.EnvironmentVariables["PATH"];
+        return psi;
     }
 
     static Process Run(string exe, string args, ProcessStartInfo psi)
