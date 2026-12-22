@@ -1997,7 +1997,6 @@
      * the YummyAnime timings of its own upload ({segments}). Alloha: the helper's /skips url ({url}), only; replaces TheIntroDB. Regular TV series: TheIntroDB/IntroDB urls ({url}).
      */
     var animeSkip = {
-      api: 'https://api.yani.tv', // the browser's direct path (its CORS lets the Lang header through); yummyani.js' yani_ask handles the rest
       cache: {},
       pending: {},
       get: function get(path, ok, fail) {
@@ -2014,22 +2013,9 @@
             if (response) cb[0](response);else cb[1]();
           });
         };
-        var api = this.api;
-        // the live API: yummyani.js' ask goes through the helper where api.yani.tv is blocked
-        var live = function live() {
-          (typeof window !== 'undefined' && window.yani_ask || function (p, ok, bad) {
-            var net = new Lampa.Reguest();
-            net.timeout(5000);
-            net.silent(api + p, ok, bad);
-          })(path, function (json) {
-            settle(json && json.response);
-          }, function () {
-            settle();
-          });
-        };
-        // yummyani.js's static mirror of the API answers first when that plugin is loaded
+        // YummyAnime's data comes only from yummyani.js's static mirror: without that plugin, or without the title in it, there is no answer
         var mirror = typeof window !== 'undefined' && window.YummyAnime && window.YummyAnime.mirrorGet;
-        mirror ? mirror(path, settle, live) : live();
+        mirror ? mirror(path, settle, settle) : settle();
       },
       isAnime: function isAnime(card, skip) {
         if (skip && (skip.shikimori || skip.mal)) return true;
