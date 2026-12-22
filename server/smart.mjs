@@ -482,7 +482,7 @@ export function startJob(job, seg) {
   fs.rmSync(job.dir, { recursive: true, force: true, maxRetries: 5 });
   fs.mkdirSync(job.dir, { recursive: true });
   job.failed = false;
-  job.start = seg; job.cur = seg; job.done = false; job.paused = false; job.top = seg - 1; job.cues = {}; job.nStarts++; job.lastStart = ++tick;
+  job.start = seg; job.cur = seg; job.done = false; job.paused = false; job.feed = null; job.top = seg - 1; job.cues = {}; job.nStarts++; job.lastStart = ++tick;
   const gen = ++job.gen;
   const copy = job.d.copy;
   // only the audio and subtitle tracks a player asked for are made (15 AAC encodes and 10 WebVTT streams for nobody would slow every start)
@@ -523,7 +523,9 @@ export function startJob(job, seg) {
     // an error page piped into ffmpeg only ends in "End of file": the status is what matters (the source's state is already noted)
     if (r.status !== 206 && r.status !== 200) { r.body?.cancel(); console.error('smart: source answered', r.status); job.failed = true; job.fails++; proc.kill('SIGKILL'); return; }
     proc.stdin.write(job.idx.header);
-    Readable.fromWeb(r.body).on('error', () => {}).pipe(proc.stdin);
+    // pipe() never ends stdin on a source error: ffmpeg would wait for input forever
+    job.feed = Readable.fromWeb(r.body).on('error', () => { if (alive()) proc.kill('SIGKILL'); });
+    job.feed.pipe(proc.stdin);
   }).catch(() => { if (alive()) { job.failed = true; job.fails++; } });
   const cutter = (stream, prefix, timescale, tol, shift = 0) => cut(stream, { dir: job.dir, prefix, timescale, starts: job.starts, from: seg, tol, alive, tag: '.' + gen, shift, onSeg: prefix === 'v' ? (k) => { job.top = Math.max(job.top, k); } : undefined }).catch((e) => console.error('smart: cut', e.message));
   cutter(proc.stdio[3], 'v', 90000, 0.02);
@@ -584,9 +586,14 @@ function sweep() {
       if (n < job.cur - 6) fs.rm(path.join(job.dir, f), () => {});
       else if (n > job.cur) { try { aheadBytes += fs.statSync(path.join(job.dir, f)).size; } catch { /* just renamed */ } }
     }
-    // shortcut: Windows has no SIGSTOP (kill() throws), so ffmpeg runs ahead into SMART_DIR there; pause it with a suspend tool if disks fill
-    if (!job.proc || process.platform === 'win32') continue;
+    if (!job.proc) continue;
     const ahead = (!job.d.copy && job.top > job.cur + AHEAD) || aheadBytes > Math.min(AHEAD_BYTES, BUDGET / 2 / jobs.size);
+    // Windows has no SIGSTOP (kill() throws): a copy job is held at its input, which node feeds.
+    // shortcut: an x264 job there runs ahead at encode speed into SMART_DIR (start.cmd empties it); suspend it if disks fill
+    if (process.platform === 'win32') {
+      if (job.feed && ahead !== job.paused) { if (ahead) job.feed.unpipe(job.proc.stdin); else job.feed.pipe(job.proc.stdin); job.paused = ahead; }
+      continue;
+    }
     if (ahead && !job.paused) { job.proc.kill('SIGSTOP'); job.paused = true; }
     else if (!ahead && job.paused) { job.proc.kill('SIGCONT'); job.paused = false; }
   }

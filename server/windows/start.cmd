@@ -19,6 +19,12 @@ powershell -nop -c "if (Get-NetTCPConnection -LocalPort 8790 -State Listen -EA 0
   exit /b 1
 )
 if not exist data\torrserver mkdir data\torrserver
+if not exist data\settings.txt (
+  echo # Tokens, if you have them: remove the # and put the value after =
+  echo #ALLOHA_TOKEN=
+  echo #TURBO_DOMAIN=
+  echo #TURBO_ID=
+) > data\settings.txt
 rem what an earlier run left: a closed window does not always let it clean up
 if exist "%SMART_DIR%" rd /s /q "%SMART_DIR%"
 
