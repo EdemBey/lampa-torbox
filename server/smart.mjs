@@ -478,7 +478,8 @@ export function killAll() { for (const j of [...jobs.values()]) dropJob(j, 'shut
 
 export function startJob(job, seg) {
   stopJob(job);
-  fs.rmSync(job.dir, { recursive: true, force: true });
+  // retries: on Windows the killed ffmpeg may still hold its files for a moment
+  fs.rmSync(job.dir, { recursive: true, force: true, maxRetries: 5 });
   fs.mkdirSync(job.dir, { recursive: true });
   job.failed = false;
   job.start = seg; job.cur = seg; job.done = false; job.paused = false; job.top = seg - 1; job.cues = {}; job.nStarts++; job.lastStart = ++tick;
@@ -583,7 +584,8 @@ function sweep() {
       if (n < job.cur - 6) fs.rm(path.join(job.dir, f), () => {});
       else if (n > job.cur) { try { aheadBytes += fs.statSync(path.join(job.dir, f)).size; } catch { /* just renamed */ } }
     }
-    if (!job.proc) continue;
+    // shortcut: Windows has no SIGSTOP (kill() throws), so ffmpeg runs ahead into SMART_DIR there; pause it with a suspend tool if disks fill
+    if (!job.proc || process.platform === 'win32') continue;
     const ahead = (!job.d.copy && job.top > job.cur + AHEAD) || aheadBytes > Math.min(AHEAD_BYTES, BUDGET / 2 / jobs.size);
     if (ahead && !job.paused) { job.proc.kill('SIGSTOP'); job.paused = true; }
     else if (!ahead && job.paused) { job.proc.kill('SIGCONT'); job.paused = false; }
@@ -599,6 +601,7 @@ function arm() {
 const bye = () => { killAll(); process.exit(0); };
 process.once('SIGTERM', bye);
 process.once('SIGINT', bye);
+process.once('SIGHUP', bye); // Windows: the console window was closed
 
 const TYPES = { ts: 'video/mp2t', m4s: 'video/mp4', mp4: 'video/mp4' };
 // role: 'v' video segment, 'a' audio segment, 'vinit' / 'ainit' init files. Only a video segment may move the job (a seek); audio waits for what the job makes.

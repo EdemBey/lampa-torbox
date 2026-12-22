@@ -1,0 +1,88 @@
+# The portable Windows server (tools/build-windows.sh): built on Linux, started on a real Windows runner, then published
+# as https://github.com/EdemBey/lampa-torbox/releases/download/windows/lampa-server-windows.zip
+name: Windows zip
+
+on:
+  push:
+    branches: [master]
+    paths: ['server/**', 'plugin/**', 'tools/build-ultra.mjs', 'tools/build-windows.sh', '.github/workflows/windows.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Not cancelled by the next push (it waits instead): --clobber deletes the old zip before the new one is up.
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: sh tools/build-windows.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zip
+          path: dist/lampa-server-windows.zip
+          compression-level: 0
+
+  # Starts the zip the way a user does (start.cmd) and checks that Lampa, the plugins, TorrServer behind the helper,
+  # ffmpeg and curl-impersonate all answer.
+  smoke:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: zip
+      - shell: pwsh
+        run: |
+          Expand-Archive lampa-server-windows.zip -DestinationPath $env:RUNNER_TEMP
+          $dir = "$env:RUNNER_TEMP\lampa-server"
+          New-Item "$env:RUNNER_TEMP\in.txt" -ItemType File | Out-Null
+          $p = Start-Process cmd -ArgumentList '/c', 'start.cmd' -WorkingDirectory $dir -PassThru -RedirectStandardInput "$env:RUNNER_TEMP\in.txt" -RedirectStandardOutput "$env:RUNNER_TEMP\out.txt" -RedirectStandardError "$env:RUNNER_TEMP\err.txt"
+          $ok = $false
+          for ($i = 0; $i -lt 60 -and -not $ok; $i++) { Start-Sleep 2; try { $ok = (Invoke-WebRequest http://127.0.0.1:8790/ -UseBasicParsing).Content -match 'defaults\.js' } catch {} }
+          function check($what, $cond) { if (-not $cond) { Get-Content "$env:RUNNER_TEMP\out.txt", "$env:RUNNER_TEMP\err.txt" -EA 0; throw "failed: $what" }; "ok: $what" }
+          check 'Lampa at :8790' $ok
+          check 'ultra.js' ((Invoke-WebRequest http://127.0.0.1:8790/ultra.js -UseBasicParsing).StatusCode -eq 200)
+          $ts = $false
+          for ($i = 0; $i -lt 15 -and -not $ts; $i++) { Start-Sleep 2; try { $ts = (Invoke-WebRequest http://127.0.0.1:8790/ts/echo -UseBasicParsing).Content -match 'MatriX' } catch {} }
+          check 'TorrServer through /ts' $ts
+          check 'TorrServer not on the network' (-not (Get-NetTCPConnection -LocalPort 8090 -State Listen -EA 0 | ? LocalAddress -ne '127.0.0.1'))
+          & "$dir\bin\ffmpeg.exe" -hide_banner -f lavfi -i testsrc=s=256x256:d=0.3 -c:v libx264 -f null - ; check 'ffmpeg with libx264' ($LASTEXITCODE -eq 0)
+          & "$dir\bin\curl-impersonate.exe" --impersonate chrome152 -sS -o NUL https://www.google.com/ ; check 'curl-impersonate' ($LASTEXITCODE -eq 0)
+          $second = Start-Process cmd -ArgumentList '/c', 'start.cmd' -WorkingDirectory $dir -PassThru -Wait -RedirectStandardInput "$env:RUNNER_TEMP\in.txt" -RedirectStandardOutput "$env:RUNNER_TEMP\out2.txt"
+          check 'a second start.cmd refuses and leaves the first running' ($second.ExitCode -eq 1 -and (Invoke-WebRequest http://127.0.0.1:8790/ts/echo -UseBasicParsing).Content -match 'MatriX')
+          Stop-Process -Id $p.Id -Force -EA 0
+          Get-Process node, TorrServer -EA 0 | Stop-Process -Force
+      # the smart stream's own tests, with the zip's ffmpeg: spawn, paths and temp files on Windows
+      - shell: pwsh
+        run: |
+          $env:PATH = "$env:RUNNER_TEMP\lampa-server\bin;$env:PATH"
+          node.exe server/smart.test.mjs
+
+  release:
+    needs: smoke
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: zip
+      # one fixed release, its zip replaced on every build: the download link never changes
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view windows -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create windows -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title 'Сервер для Windows без установки' --notes 'Скачайте lampa-server-windows.zip, распакуйте и запустите start.cmd. Файл здесь пересобирается с каждым изменением сервера: чтобы обновиться, скачайте его снова и замените папку (папку data оставьте: в ней настройки и data\settings.txt).'
+          gh release upload windows lampa-server-windows.zip -R "$GITHUB_REPOSITORY" --clobber
