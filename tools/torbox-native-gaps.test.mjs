@@ -60,6 +60,21 @@ assert.strictEqual(c.behaviorHints.filename, undefined);
 const [d] = R.cometStreams([{ name: 'c', description: '📄 Rel\n💾 1.0 GB 🔎 X', behaviorHints: { filename: 'Rel.mkv' } }]);
 assert.strictEqual(d.behaviorHints.filename, 'Rel.mkv');
 
+// Pack file picker, as TorBoxRows.matchEpisode: the most specific pattern across all files; "Season 2" is not episode 2;
+// "02.mkv" is episode 2, "020" and "02.5" are not
+const idOf = (names, s, e) => {
+  const r = P.episode(names.map((n, i) => f(i + 1, n, 1)), s, e, '');
+  return r && r.id;
+};
+const anime = ['[G] Show Season 2 - 01.mkv', '[G] Show Season 2 - 02.mkv', '[G] Show Season 2 - 03.mkv'];
+assert.strictEqual(idOf(anime, 2, 2), 2, 'the 2 of Season 2 is not the episode');
+assert.strictEqual(idOf(anime, 2, 1), 1);
+assert.strictEqual(idOf(['Show - 01.mkv', 'Show - 02.mkv'], 1, 2), 2, 'a number before the extension');
+assert.strictEqual(idOf(['Show - 020.mkv', 'Show - 02.5.mkv', 'Show - 02.mkv'], 1, 2), 3, 'not 020, not 02.5');
+assert.strictEqual(idOf(['Show - 02 - extra.mkv', 'Show.S01E02.mkv'], 1, 2), 2, 'SxxEyy beats a bare number');
+assert.strictEqual(idOf(['[Grp] Show - 02 [1080p].mkv', 'Extras/NCOP 02.mkv'], 1, 2), 1, 'the episode, not the opening');
+assert.strictEqual(idOf(['[E] Slime 2nd Season - 01 [1080p].mkv', '[E] Slime 2nd Season - 02 [1080p].mkv'], 2, 2), 2, 'the episode after a season word and a dash');
+
 // Functions of the plugin's search, run on their own with stubs
 const fn = (name) => {
   const m = new RegExp('^( *)(?:async )?function ' + name + '\\(', 'm').exec(src);

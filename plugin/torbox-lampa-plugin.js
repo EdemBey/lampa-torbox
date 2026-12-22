@@ -1074,10 +1074,17 @@ try {
         new RegExp(`\\b0?${season}x0?${episode}\\b`, 'i'),
         new RegExp(`(?:серия|эпизод)[\\s._-]*0?${episode}(?!\\d)`, 'i'),
         new RegExp(`\\b0?${episode}\\s*(?:серия|эпизод)`, 'i'),
-        // the lookahead keeps "2.0" and "1080"/"x265" from matching
-        new RegExp(`(?:^|${sep})0?${episode}(?![\\d.,])(?:${sep}|$)`, 'i'),
+        // a bare number, not the season's ("Season 2 - 01"), not 2.0, 02.5 or 1080/x265; "02.mkv" is episode 2
+        new RegExp(`(?:^|${sep})0?${episode}(?!\\d|[.,]\\d)(?:${sep}|$)`, 'i'),
       ];
-      return files.find((f) => patterns.some((re) => re.test(baseOf(f)))) || null;
+      const seasonWord = /(?:season|сезон)[\s._]*\d+/gi;
+      // the most specific pattern across all the files: a later S01E02 beats an earlier bare 02 (TorBoxRows.matchEpisode)
+      for (let i = 0; i < patterns.length; i++) {
+        const last = i === patterns.length - 1;
+        const hit = files.find((f) => patterns[i].test(last ? baseOf(f).replace(seasonWord, ' ') : baseOf(f)));
+        if (hit) return hit;
+      }
+      return null;
     };
     return {
       leafOf,
