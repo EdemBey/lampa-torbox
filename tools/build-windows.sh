@@ -47,6 +47,7 @@ cp server/alloha.mjs server/alloha-sign.mjs server/body.mjs server/turbo.mjs ser
   server/static.mjs server/torrserver.mjs server/smart.mjs server/yani.mjs server/warp-check.mjs "$OUT/app/"
 # Windows wants CRLF in a .cmd file
 sed 's/$/\r/' server/windows/start.cmd > "$OUT/start.cmd"
+cp server/windows/lampa.ico "$OUT/"
 
 (cd dist && zip -qr -9 lampa-server-windows.zip lampa-server)
 ls -l dist/lampa-server-windows.zip
