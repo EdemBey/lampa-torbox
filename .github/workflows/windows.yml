@@ -54,6 +54,7 @@ jobs:
           for ($i = 0; $i -lt 60 -and -not $ok; $i++) { Start-Sleep 2; try { $ok = (Invoke-WebRequest http://127.0.0.1:8790/ -UseBasicParsing).Content -match 'defaults\.js' } catch {} }
           function check($what, $cond) { if (-not $cond) { Get-Content "$env:RUNNER_TEMP\out.txt", "$env:RUNNER_TEMP\err.txt" -EA 0; throw "failed: $what" }; "ok: $what" }
           check 'Lampa at :8790' $ok
+          check 'the window shows this PC''s address with the port' ((Get-Content "$env:RUNNER_TEMP\out.txt" -Raw) -match 'http://\d+\.\d+\.\d+\.\d+:8790')
           check 'ultra.js' ((Invoke-WebRequest http://127.0.0.1:8790/ultra.js -UseBasicParsing).StatusCode -eq 200)
           $ts = $false
           for ($i = 0; $i -lt 15 -and -not $ts; $i++) { Start-Sleep 2; try { $ts = (Invoke-WebRequest http://127.0.0.1:8790/ts/echo -UseBasicParsing).Content -match 'MatriX' } catch {} }

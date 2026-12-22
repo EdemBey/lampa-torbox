@@ -36,13 +36,19 @@ start "" /b bin\TorrServer.exe -i 127.0.0.1 -p 8090 -d "%DATA%\torrserver" -l "%
 rem Lampa in the browser once the server answers
 if /i not "%~1"=="/autostart" start "" /b powershell -nop -c "for ($i = 0; $i -lt 60; $i++) { try { (New-Object Net.Sockets.TcpClient '127.0.0.1', 8790).Close(); Start-Process 'http://localhost:8790'; break } catch { Start-Sleep 1 } }"
 
-echo Lampa запускается. Если Windows спросит про доступ к сети - нажмите «Разрешить» (частные сети), иначе телевизор и телефон его не увидят.
+rem This PC's address on the home network: the one on the interface of the best default route
+set "IP="
+for /f "delims=" %%i in ('powershell -nop -c "$r = Get-NetRoute -DestinationPrefix 0.0.0.0/0 -EA 0 | Sort RouteMetric | Select -First 1; if ($r) { Get-NetIPAddress -InterfaceIndex $r.InterfaceIndex -AddressFamily IPv4 -EA 0 | Select -First 1 -Expand IPAddress }"') do set "IP=%%i"
 echo.
-echo   На этом компьютере:            http://localhost:8790
-echo   С телефона или телевизора:     http://АДРЕС:8790, где АДРЕС - строка IPv4 вида 192.168.x.x (адреса 172.x не подходят):
-ipconfig | findstr /c:"IPv4"
-echo   В Media Station X (Start Parameter) - тот же адрес без http://, например 192.168.1.50:8790
-echo   Токены Alloha и Turbo, если нужны: %DATA%\settings.txt
+if defined IP (
+  echo   Lampa:                         http://%IP%:8790
+  echo   Media Station X ^(Start Parameter^): %IP%:8790
+) else (
+  echo   Lampa: http://АДРЕС:8790, АДРЕС - строка IPv4 ниже
+  ipconfig | findstr /c:"IPv4"
+)
+echo   Токены Alloha и Turbo:          "%DATA%\settings.txt"
+if not exist "%~dp0installed.txt" echo   Если Windows спросит про доступ к сети, нажмите «Разрешить», иначе телевизор и телефон сервер не увидят.
 echo.
 echo Пока это окно открыто, сервер работает. Закройте окно, чтобы остановить.
 echo.
