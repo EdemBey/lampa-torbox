@@ -67,8 +67,12 @@ static class LampaServer
                 "#TURBO_DOMAIN=",
                 "#TURBO_ID=",
                 "",
-                "# Ключ TorBox, вход в HDrezka и токен Filmix вводятся не здесь, а в самой Lampa:",
-                "# Настройки → TorBox и Настройки → online_mod. Lampa хранит их в браузере каждого устройства.",
+                "# Ключ API TorBox (torbox.app → Settings → API Key): его сразу получит Lampa на каждом устройстве, открытая",
+                "# с адреса этого сервера (браузер, Media Station X). Ключ, введённый в Lampa вручную, важнее этого.",
+                "# Прочитать его может любой, кто открывает сервер: все в домашней сети.",
+                "#TORBOX_KEY=",
+                "",
+                "# Вход в HDrezka и токен Filmix вводятся в самой Lampa: Настройки → online_mod.",
                 "" }));
         log = Path.Combine(data, "server.log");
         // shared: the menu opens it in Notepad while the server writes

@@ -48,4 +48,31 @@ fs.writeFileSync(path.join(dir, 'msx', 'start.json'), '{"parameter":"content:{PR
   fs.createReadStream = orig;
   assert.equal(opened.destroyed, true);
 }
+// TORBOX_KEY goes ahead of defaults.js, and defaults.js stores it as the TorBox plugin does, never over a key the user typed
+{
+  fs.copyFileSync(new URL('./lampa-defaults.js', import.meta.url), path.join(dir, 'defaults.js'));
+  // with a key the page is the answer's body; without one the file is streamed as is, so the file is the page
+  const get = () => { let body = ''; const r = { ...res(), end(b) { body = b || ''; } }; serveStatic({ method: 'GET', headers: {} }, r, '/defaults.js', dir); return body || fs.readFileSync(path.join(dir, 'defaults.js'), 'utf8'); };
+  assert.ok(!get().includes('LX_TORBOX_KEY ='), 'no key, no line');
+  process.env.TORBOX_KEY = ' tb-key-1 ';
+  const page = (store) => {
+    const ls = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } };
+    const win = {};
+    new Function('window', 'localStorage', 'location', 'navigator', 'sessionStorage', 'history', 'btoa', 'matchMedia', get())(
+      win, ls, { origin: 'http://192.168.1.50:8790', search: '', href: '' }, { maxTouchPoints: 0 }, ls, {}, btoa, null);
+    return store;
+  };
+  const b64 = (t) => Buffer.from(t).toString('base64');
+  assert.equal(page({}).torbox_api_key_b64, b64('tb-key-1'), 'an empty device gets the server key, trimmed');
+  assert.equal(page({ torbox_api_key_b64: b64('mine') }).torbox_api_key_b64, b64('mine'), 'a typed key stays');
+  process.env.TORBOX_KEY = 'tb-key-2';
+  assert.equal(page({ torbox_api_key_b64: b64('tb-key-1'), lx_torbox_server: b64('tb-key-1') }).torbox_api_key_b64, b64('tb-key-2'), 'a new server key replaces the one it gave');
+  process.env.TORBOX_KEY = 'кл\u2028юч';
+  const odd = page({});
+  assert.equal(odd.torbox_api_key_b64, undefined, 'a key that is not letters, digits and dashes is not served');
+  assert.equal(odd.player_hls_method, 'hlsjs', 'and the other defaults still run');
+  delete process.env.TORBOX_KEY;
+  assert.equal(page({ torbox_api_key_b64: b64('tb-key-2'), lx_torbox_server: b64('tb-key-2') }).torbox_api_key_b64, undefined, 'taken off the server, the key it gave goes');
+  assert.equal(page({ torbox_api_key_b64: b64('mine'), lx_torbox_server: b64('tb-key-2') }).torbox_api_key_b64, b64('mine'), 'a typed key stays then too');
+}
 console.log('static OK');

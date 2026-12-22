@@ -26,6 +26,8 @@ services:
       # The owner's own Turbo (obrut) link, as LampaX's Settings → Turbo domain and id: in .env too.
       TURBO_DOMAIN: ${TURBO_DOMAIN:-}
       TURBO_ID: ${TURBO_ID:-}
+      # The owner's TorBox key: every device that opens Lampa from this server's address gets it in Settings → TorBox (one typed there wins).
+      TORBOX_KEY: ${TORBOX_KEY:-}
       # Torrents with no TorBox key: Lampa reaches TorrServer through this helper at /ts.
       TORRSERVER: http://torrserver:8090
     volumes:

@@ -46,6 +46,18 @@
     localStorage.setItem('torrserver_url_two', '');
     localStorage.setItem('torrserver_use_link', 'one');
   }
+  // The server's TorBox key (TORBOX_KEY, put ahead of this file by server/static.mjs), in the TorBox plugin's own form
+  // (torbox_api_key_b64): it replaces a key it gave before, never one the user typed in Settings → TorBox; taken off the
+  // server, the key it gave goes from the device too
+  var given = localStorage.getItem('lx_torbox_server') || '';
+  var mine = localStorage.getItem('torbox_api_key_b64') || '';
+  if (window.LX_TORBOX_KEY) {
+    var b64 = btoa(window.LX_TORBOX_KEY);
+    if (!mine || mine === given) { localStorage.setItem('torbox_api_key_b64', b64); localStorage.setItem('lx_torbox_server', b64); }
+  } else if (given) {
+    if (mine === given) localStorage.removeItem('torbox_api_key_b64');
+    localStorage.removeItem('lx_torbox_server');
+  }
   // Lampa's default hands HLS to the browser's own player, which fails on the helper's playlists; hls.js plays them.
   set('player_hls_method', 'hlsjs');
   // the film's own backdrop at 1280 px behind the billboard, as the TV app shows it; Lampa's default «simple» is a 200 px blur

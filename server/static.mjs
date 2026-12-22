@@ -43,6 +43,16 @@ export function serveStatic(req, res, pathname, dir = process.env.LAMPA_DIR) {
     res.end(req.method === 'HEAD' ? undefined : body);
     return true;
   }
+  // The owner's TorBox key (TORBOX_KEY: server/.env, or settings.txt on Windows) goes ahead of the first-start defaults, so
+  // every device gets it without typing; whoever can open this server can read it, the tunnel's address included
+  // Only a key of letters, digits and dashes: anything else (a stray paste) would make the page's btoa throw.
+  const key = String(process.env.TORBOX_KEY || '').trim();
+  if (rel === '/defaults.js' && /^[A-Za-z0-9-]+$/.test(key)) {
+    const body = 'window.LX_TORBOX_KEY = ' + JSON.stringify(key) + ';\n' + fs.readFileSync(file, 'utf8');
+    res.writeHead(200, { 'Content-Type': TYPES['.js'], 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-store' });
+    res.end(req.method === 'HEAD' ? undefined : body);
+    return true;
+  }
   res.writeHead(200, {
     'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream',
     'Content-Length': stat.size,
