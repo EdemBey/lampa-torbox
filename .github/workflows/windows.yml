@@ -160,3 +160,5 @@ jobs:
           gh release view windows -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create windows -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title 'Сервер для Windows' --notes "$notes"
           gh release edit windows -R "$GITHUB_REPOSITORY" --title 'Сервер для Windows' --notes "$notes"
           gh release upload windows lampa-server-windows.zip LampaServer-Setup.exe -R "$GITHUB_REPOSITORY" --clobber
+          # the tag follows too, so the release's «Source code» archives are this build's code, not the first one's
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/windows" -f sha="$GITHUB_SHA" -F force=true >/dev/null
