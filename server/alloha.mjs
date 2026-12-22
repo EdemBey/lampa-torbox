@@ -47,7 +47,8 @@ function cfetch(url, { method = 'GET', headers = {}, body, signal } = {}) {
   const args = ['--impersonate', IMPERSONATE, '--compressed', '-g', '-sS', '-i', '--suppress-connect-headers', '-X', method];
   for (const [k, v] of Object.entries(headers)) if (v != null) args.push('-H', v === '' ? `${k}:` : `${k}: ${v}`);
   if (body != null) args.push('--data-binary', '@-');
-  args.push(url);
+  // The href curl sees is the one the allow-list checked: raw, `host\@evil` is a different host to curl than to WHATWG.
+  args.push(new URL(url).href);
   return new Promise((ok, bad) => {
     const child = spawn(CURL, args, { stdio: [body != null ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
     let err = '', head = Buffer.alloc(0), done = false;
@@ -481,12 +482,12 @@ export function recoverOnce(key, s) {
     s.info.guard = await signGuard(s.info.src, s.info.origin, s.info.id);
     dropSession(s);
     try {
-      await sessionFor(s.info.src, s.q);
+      await sessionFor(s.src, s.q);
       console.log('recover: guard renewed, socket reopened');
     } catch (e) {
       // The session id died with its socket, and only a fresh /bnsi hands out a usable one.
       infos.delete(key);
-      await sessionFor(s.info.src, s.q);
+      await sessionFor(s.src, s.q);
       console.log('recover: episode re-resolved');
     }
   })().then(
@@ -690,6 +691,17 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) http.createServer(async 
   let url;
   try { url = new URL(req.url, 'http://x'); }
   catch { return send(res, 400, 'bad path'); }
+  // Before every early handler below, so a cross-origin preflight for /ts or /smart gets the same answer as any path.
+  if (req.method === 'OPTIONS') {
+    // Chrome asks before a public page (lampa.mx) may call a LAN address.
+    res.writeHead(204, {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      'Access-Control-Allow-Headers': req.headers['access-control-request-headers'] || '*',
+      'Access-Control-Allow-Private-Network': 'true',
+    });
+    return res.end();
+  }
   // The bundled web Lampa (Docker image only); its files are not logged, a page load asks for dozens.
   if (serveStatic(req, res, url.pathname)) return;
   // TorrServer's streams (Docker image only): a video asks for many ranges, so these are not logged either.
@@ -703,16 +715,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) http.createServer(async 
   const host = /^[a-z0-9.:[\]-]+$/i.test(req.headers.host || '') ? req.headers.host : '127.0.0.1:' + PORT;
   const base = `${proto}://${host}`;
   if (url.pathname !== '/s') console.log(new Date().toISOString().slice(11, 19), req.method, isRezkaPath(url.pathname) ? '/rezka' : url.pathname, q.get('q') || '');
-  if (req.method === 'OPTIONS') {
-    // Chrome asks before a public page (lampa.mx) may call a LAN address.
-    res.writeHead(204, {
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-      'Access-Control-Allow-Headers': req.headers['access-control-request-headers'] || '*',
-      'Access-Control-Allow-Private-Network': 'true',
-    });
-    return res.end();
-  }
   try {
     const src = q.get('url');
     if (url.pathname === '/search') {

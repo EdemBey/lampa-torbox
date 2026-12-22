@@ -1,6 +1,25 @@
 import assert from 'node:assert';
-// No curl at this path, so signing fails at once, the way a refused renewal does.
-process.env.CURL_IMPERSONATE = '/nonexistent/curl-impersonate';
+import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawn } from 'node:child_process';
+import net from 'node:net';
+// A stand-in curl: logs the url it was handed (always the last argument), refuses host x.* the way a failed
+// renewal does, signs /sarn and /vorf for any other host, and answers 404 for the player page.
+const dir = mkdtempSync(join(tmpdir(), 'alloha-test-'));
+const fake = join(dir, 'curl');
+const log = join(dir, 'urls');
+writeFileSync(log, '');
+writeFileSync(fake, `#!/usr/bin/env node
+const u = process.argv[process.argv.length - 1];
+require('fs').appendFileSync(${JSON.stringify(log)}, u + '\\n');
+if (/^https:\\/\\/x\\./.test(u)) { console.error('refused'); process.exit(1); }
+const out = (s, b) => process.stdout.write('HTTP/1.1 ' + s + '\\r\\n\\r\\n' + b);
+if (/\\/sarn$/.test(u)) out('200 OK', '{"nonce":"n","uap":"u","challenge":"c"}');
+else if (/\\/vorf$/.test(u)) out('200 OK', '{"token":"g"}');
+else out('404 Not Found', '');
+`, { mode: 0o755 });
+process.env.CURL_IMPERSONATE = fake;
 const { recoverOnce, searchQuery, searchAnswer, isApiAnswer, trackOf, tokenFor } = await import('./alloha.mjs');
 
 // the server's own token wins; else a sent one is used and kept, then the kept one when none is sent
@@ -37,6 +56,34 @@ const s = { info: { src: 'https://x.stravers.live/e/1', origin: 'https://x.strav
 await assert.rejects(recoverOnce('k', s));
 // ...and it must not start the quiet window: the next try signs again instead of passing as recovered.
 await assert.rejects(recoverOnce('k', s));
+
+// Recovery re-signs with the session's own voice: info.src is whichever voice resolved the episode first.
+const pages = () => readFileSync(log, 'utf8').split('\n').filter((u) => u && !/\/(sarn|vorf)$/.test(u));
+const voiceA = 'https://y.stravers.live/e?token_movie=m&token=t&audio=A';
+const voiceB = voiceA.replace('audio=A', 'audio=B');
+await assert.rejects(recoverOnce('k2', { src: voiceB, q: '1080', info: { src: voiceA, origin: 'https://y.stravers.live', id: '1' } }));
+assert.deepStrictEqual(pages(), [voiceB]);
+
+// curl is handed the url the allow-list checked: WHATWG turns the backslash into a slash, so the host stays stravers.live.
+const evil = 'https://y.stravers.live\\@192.168.1.1:8443/admin?token_movie=z&token=t';
+await assert.rejects(recoverOnce('k3', { src: evil, q: '1080', info: { src: evil, origin: 'https://y.stravers.live', id: '1' } }));
+const sent = pages().pop();
+assert.strictEqual(sent, new URL(evil).href);
+assert.strictEqual(new URL(sent).hostname, 'y.stravers.live');
+assert.ok(!sent.includes('\\'));
+
+// A CORS preflight is answered for every path, /ts and /smart (early handlers that proxy) included.
+const port = await new Promise((ok) => { const n = net.createServer().listen(0, () => { const p = n.address().port; n.close(() => ok(p)); }); });
+const child = spawn(process.execPath, [new URL('./alloha.mjs', import.meta.url).pathname], { env: { ...process.env, PORT: String(port), TORRSERVER: '' }, stdio: ['ignore', 'pipe', 'inherit'] });
+await new Promise((ok) => child.stdout.once('data', ok));
+try {
+for (const path of ['/ts/torrents', '/smart/source', '/qualities']) {
+  const r = await fetch(`http://127.0.0.1:${port}${path}`, { method: 'OPTIONS', headers: { 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type' } });
+  assert.strictEqual(r.status, 204, path);
+  assert.strictEqual(r.headers.get('access-control-allow-origin'), '*', path);
+  assert.strictEqual(r.headers.get('access-control-allow-headers'), 'content-type', path);
+}
+} finally { child.kill(); }
 console.log('alloha ok');
 // The file's housekeeping timer would keep the test process alive.
 process.exit(0);
