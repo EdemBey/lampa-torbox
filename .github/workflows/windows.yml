@@ -94,6 +94,7 @@ jobs:
           $app = "$env:ProgramFiles\Lampa Server"
           check 'files in Program Files' ((Test-Path "$app\bin\node.exe") -and (Test-Path "$app\bin\ffmpeg.exe") -and (Test-Path "$app\installed.txt"))
           check 'firewall rule' ((Get-NetFirewallRule -DisplayName 'Lampa Server' -EA 0 | Get-NetFirewallAddressFilter).RemoteAddress -contains 'LocalSubnet')
+          check 'firewall rule for TorrServer peers' ((Get-NetFirewallRule -DisplayName 'Lampa Server TorrServer' -EA 0 | Get-NetFirewallApplicationFilter).Program -like '*TorrServer.exe')
           check 'start menu and autostart shortcuts' ((Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Lampa.lnk") -and (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup\Lampa Server.lnk"))
           New-Item "$env:RUNNER_TEMP\in.txt" -ItemType File | Out-Null
           $p = Start-Process cmd -ArgumentList '/c', "`"$app\start.cmd`"", '/autostart' -WorkingDirectory $app -PassThru -RedirectStandardInput "$env:RUNNER_TEMP\in.txt" -RedirectStandardOutput "$env:RUNNER_TEMP\out.txt"
@@ -105,7 +106,7 @@ jobs:
           # uninstalled while it runs, as a user would: the uninstaller stops it
           $u = Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
           for ($n = 0; $n -lt 15 -and (Test-Path $app); $n++) { Start-Sleep 2 }
-          check 'uninstalls a running server: processes, folder and firewall rule gone, settings kept' (-not (Get-Process node, TorrServer -EA 0 | ? Path -like "$app\*") -and $u.ExitCode -eq 0 -and -not (Test-Path $app) -and -not (Get-NetFirewallRule -DisplayName 'Lampa Server' -EA 0) -and (Test-Path "$env:LOCALAPPDATA\Lampa Server\settings.txt"))
+          check 'uninstalls a running server: processes, folder and firewall rule gone, settings kept' (-not (Get-Process node, TorrServer -EA 0 | ? Path -like "$app\*") -and $u.ExitCode -eq 0 -and -not (Test-Path $app) -and -not (Get-NetFirewallRule -DisplayName 'Lampa Server*' -EA 0) -and (Test-Path "$env:LOCALAPPDATA\Lampa Server\settings.txt"))
       - uses: actions/upload-artifact@v4
         with:
           name: setup

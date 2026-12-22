@@ -75,10 +75,14 @@ Name: "{autoprograms}\{cm:Settings}"; Filename: "{win}\notepad.exe"; Parameters:
 ; Port 8790 for the local network only (LocalSubnet), on every profile: a home Wi-Fi is often marked Public
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Lampa Server"""; Flags: runhidden
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Lampa Server"" dir=in action=allow protocol=TCP localport=8790 remoteip=localsubnet program=""{app}\bin\node.exe"" profile=any"; Flags: runhidden
+; TorrServer's peers port (6881, server/torrserver.mjs): torrent peers come from anywhere; its web port listens on 127.0.0.1 only
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Lampa Server TorrServer"""; Flags: runhidden
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Lampa Server TorrServer"" dir=in action=allow program=""{app}\bin\TorrServer.exe"" profile=any"; Flags: runhidden
 Filename: "{app}\start.cmd"; WorkingDir: "{app}"; Description: "{cm:StartNow}"; Flags: postinstall nowait shellexec runasoriginaluser skipifsilent
 
 [UninstallRun]
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Lampa Server"""; Flags: runhidden; RunOnceId: "fw"
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Lampa Server TorrServer"""; Flags: runhidden; RunOnceId: "fwts"
 ; the server window first (else it waits at its pause with the folder as its current directory, and the folder stays)
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-nop -c ""Get-CimInstance Win32_Process | ? {{ $_.Name -eq 'cmd.exe' -and $_.CommandLine -like '*{app}\start.cmd*' } | % {{ Stop-Process -Id $_.ProcessId -Force }; Get-Process node,TorrServer,ffmpeg -EA 0 | ? {{ $_.Path -like '{app}\*' } | Stop-Process -Force"""; Flags: runhidden; RunOnceId: "stop"
 
