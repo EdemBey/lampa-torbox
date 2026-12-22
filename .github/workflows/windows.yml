@@ -1,5 +1,6 @@
-# The Windows server: the portable zip (tools/build-windows.sh, built on Linux) and its installer (server/windows/setup.iss),
-# both started on a real Windows runner, then published to the release «windows»:
+# The Windows server: the folder of tools/build-windows.sh (built on Linux) gets LampaServer.exe (server/windows/LampaServer.cs,
+# the tray program, compiled on Windows), then becomes the portable zip and the installer (server/windows/setup.iss). Both are
+# started on a real Windows runner, then published to the release «windows»:
 # https://github.com/EdemBey/lampa-torbox/releases/download/windows/lampa-server-windows.zip and …/LampaServer-Setup.exe
 name: Windows
 
@@ -12,7 +13,7 @@ on:
 permissions:
   contents: read
 
-# Not cancelled by the next push (it waits instead): --clobber deletes the old zip before the new one is up.
+# Not cancelled by the next push (it waits instead): --clobber deletes the old files before the new ones are up.
 concurrency:
   group: windows-${{ github.ref }}
   cancel-in-progress: false
@@ -28,13 +29,11 @@ jobs:
       - run: sh tools/build-windows.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: zip
+          name: folder
           path: dist/lampa-server-windows.zip
           compression-level: 0
 
-  # Starts the zip the way a user does (start.cmd) and checks that Lampa, the plugins, TorrServer behind the helper,
-  # ffmpeg and curl-impersonate all answer.
-  smoke:
+  package:
     needs: build
     runs-on: windows-latest
     steps:
@@ -43,18 +42,48 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: zip
+          name: folder
+          path: folder
+      - shell: pwsh
+        run: |
+          Expand-Archive folder\lampa-server-windows.zip -DestinationPath out
+          # the C# compiler of the .NET Framework every Windows has
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /optimize /target:winexe /win32icon:server\windows\lampa.ico /out:out\lampa-server\LampaServer.exe server\windows\LampaServer.cs
+          if ($LASTEXITCODE) { throw 'csc failed' }
+          New-Item dist -ItemType Directory | Out-Null
+          Compress-Archive out\lampa-server dist\lampa-server-windows.zip
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DSrc=$PWD\out\lampa-server" "/DVersion=1.1.${{ github.run_number }}" /O"$PWD\dist" server\windows\setup.iss
+          if ($LASTEXITCODE) { throw 'ISCC failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*
+          compression-level: 0
+
+  # The zip the way a user runs it: LampaServer.exe, then Lampa, the plugins, TorrServer behind the helper, ffmpeg,
+  # curl-impersonate, a second start and /exit.
+  smoke:
+    needs: package
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
       - shell: pwsh
         run: |
           Expand-Archive lampa-server-windows.zip -DestinationPath $env:RUNNER_TEMP
           $dir = "$env:RUNNER_TEMP\lampa-server"
-          New-Item "$env:RUNNER_TEMP\in.txt" -ItemType File | Out-Null
-          $p = Start-Process cmd -ArgumentList '/c', 'start.cmd', '/autostart' -WorkingDirectory $dir -PassThru -RedirectStandardInput "$env:RUNNER_TEMP\in.txt" -RedirectStandardOutput "$env:RUNNER_TEMP\out.txt" -RedirectStandardError "$env:RUNNER_TEMP\err.txt"
+          function check($what, $cond) { if (-not $cond) { Get-Content "$dir\data\server.log" -EA 0; throw "failed: $what" }; "ok: $what" }
+          Start-Process "$dir\LampaServer.exe" -ArgumentList '/autostart'
           $ok = $false
           for ($i = 0; $i -lt 60 -and -not $ok; $i++) { Start-Sleep 2; try { $ok = (Invoke-WebRequest http://127.0.0.1:8790/ -UseBasicParsing).Content -match 'defaults\.js' } catch {} }
-          function check($what, $cond) { if (-not $cond) { Get-Content "$env:RUNNER_TEMP\out.txt", "$env:RUNNER_TEMP\err.txt" -EA 0; throw "failed: $what" }; "ok: $what" }
           check 'Lampa at :8790' $ok
-          check 'the window shows this PC''s address with the port' ((Get-Content "$env:RUNNER_TEMP\out.txt" -Raw) -match 'http://\d+\.\d+\.\d+\.\d+:8790')
+          check 'the log has this PC''s address with the port' ((Get-Content "$dir\data\server.log" -Raw) -match 'http://\d+\.\d+\.\d+\.\d+:8790')
+          $procs = @(Get-Process node, TorrServer -EA 0 | ? { $_.Path -like "$dir\*" })
+          check 'node and TorrServer run, without windows' ($procs.Count -eq 2 -and -not ($procs | ? MainWindowHandle -ne 0))
           check 'ultra.js' ((Invoke-WebRequest http://127.0.0.1:8790/ultra.js -UseBasicParsing).StatusCode -eq 200)
           $ts = $false
           for ($i = 0; $i -lt 15 -and -not $ts; $i++) { Start-Sleep 2; try { $ts = (Invoke-WebRequest http://127.0.0.1:8790/ts/echo -UseBasicParsing).Content -match 'MatriX' } catch {} }
@@ -62,56 +91,47 @@ jobs:
           check 'TorrServer not on the network' (-not (Get-NetTCPConnection -LocalPort 8090 -State Listen -EA 0 | ? LocalAddress -ne '127.0.0.1'))
           & "$dir\bin\ffmpeg.exe" -hide_banner -f lavfi -i testsrc=s=256x256:d=0.3 -c:v libx264 -f null - ; check 'ffmpeg with libx264' ($LASTEXITCODE -eq 0)
           & "$dir\bin\curl-impersonate.exe" --impersonate chrome152 -sS -o NUL https://www.google.com/ ; check 'curl-impersonate' ($LASTEXITCODE -eq 0)
-          $second = Start-Process cmd -ArgumentList '/c', 'start.cmd', '/autostart' -WorkingDirectory $dir -PassThru -Wait -RedirectStandardInput "$env:RUNNER_TEMP\in.txt" -RedirectStandardOutput "$env:RUNNER_TEMP\out2.txt"
-          check 'a second start.cmd refuses and leaves the first running' ($second.ExitCode -eq 1 -and (Invoke-WebRequest http://127.0.0.1:8790/ts/echo -UseBasicParsing).Content -match 'MatriX')
-          Stop-Process -Id $p.Id -Force -EA 0
-          Get-Process node, TorrServer -EA 0 | Stop-Process -Force
+          Start-Process "$dir\LampaServer.exe" -ArgumentList '/autostart' -Wait
+          check 'a second start leaves the first running' ((@(Get-Process LampaServer -EA 0).Count -eq 1) -and (Invoke-WebRequest http://127.0.0.1:8790/ts/echo -UseBasicParsing).Content -match 'MatriX')
+          Start-Process "$dir\LampaServer.exe" -ArgumentList '/exit' -Wait
+          $gone = $false
+          for ($i = 0; $i -lt 15 -and -not $gone; $i++) { Start-Sleep 1; $gone = -not (Get-Process LampaServer, node, TorrServer -EA 0 | ? { $_.Path -like "$dir\*" }) }
+          check '/exit stops it, node and TorrServer included' $gone
       # the smart stream's own tests, with the zip's ffmpeg: spawn, paths and temp files on Windows
       - shell: pwsh
         run: |
           $env:PATH = "$env:RUNNER_TEMP\lampa-server\bin;$env:PATH"
           node.exe server/smart.test.mjs
 
-  # The installer: built from the same folder, installed silently, started, checked, uninstalled.
+  # The installer: installed silently, started, checked, uninstalled while it runs.
   installer:
-    needs: build
+    needs: package
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: zip
+          name: windows
       - shell: pwsh
         run: |
-          Expand-Archive lampa-server-windows.zip -DestinationPath $env:RUNNER_TEMP
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DSrc=$env:RUNNER_TEMP\lampa-server" "/DVersion=1.0.${{ github.run_number }}" /O"$env:GITHUB_WORKSPACE" server\windows\setup.iss
-          if ($LASTEXITCODE) { throw "ISCC failed" }
           function check($what, $cond) { if (-not $cond) { throw "failed: $what" }; "ok: $what" }
           $i = Start-Process .\LampaServer-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS=desktop,autostart', "/LOG=$env:RUNNER_TEMP\setup.log" -Wait -PassThru
           check 'installs' ($i.ExitCode -eq 0)
           $app = "$env:ProgramFiles\Lampa Server"
-          check 'files in Program Files' ((Test-Path "$app\bin\node.exe") -and (Test-Path "$app\bin\ffmpeg.exe") -and (Test-Path "$app\installed.txt"))
+          check 'files in Program Files' ((Test-Path "$app\LampaServer.exe") -and (Test-Path "$app\bin\node.exe") -and (Test-Path "$app\bin\ffmpeg.exe") -and (Test-Path "$app\installed.txt"))
           check 'firewall rule' ((Get-NetFirewallRule -DisplayName 'Lampa Server' -EA 0 | Get-NetFirewallAddressFilter).RemoteAddress -contains 'LocalSubnet')
           check 'firewall rule for TorrServer peers' ((Get-NetFirewallRule -DisplayName 'Lampa Server TorrServer' -EA 0 | Get-NetFirewallApplicationFilter).Program -like '*TorrServer.exe')
-          check 'start menu and autostart shortcuts' ((Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Lampa.lnk") -and (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup\Lampa Server.lnk"))
-          New-Item "$env:RUNNER_TEMP\in.txt" -ItemType File | Out-Null
-          $p = Start-Process cmd -ArgumentList '/c', "`"$app\start.cmd`"", '/autostart' -WorkingDirectory $app -PassThru -RedirectStandardInput "$env:RUNNER_TEMP\in.txt" -RedirectStandardOutput "$env:RUNNER_TEMP\out.txt"
+          $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut("$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup\Lampa Server.lnk")
+          check 'shortcuts: Start menu, and autostart with /autostart' ((Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Lampa.lnk") -and $lnk.TargetPath -like '*LampaServer.exe' -and $lnk.Arguments -eq '/autostart')
+          Start-Process "$app\LampaServer.exe" -ArgumentList '/autostart'
           $ok = $false
           for ($n = 0; $n -lt 60 -and -not $ok; $n++) { Start-Sleep 2; try { $ok = (Invoke-WebRequest http://127.0.0.1:8790/ts/echo -UseBasicParsing).Content -match 'MatriX' } catch {} }
-          if (-not $ok) { Get-Content "$env:RUNNER_TEMP\out.txt" -EA 0 }
+          if (-not $ok) { Get-Content "$env:LOCALAPPDATA\Lampa Server\server.log" -EA 0 }
           check 'the installed server answers, TorrServer included' $ok
-          check 'settings in the user profile, not Program Files' ((Test-Path "$env:LOCALAPPDATA\Lampa Server\settings.txt") -and -not (Test-Path "$app\data"))
+          check 'settings and log in the user profile, not Program Files' ((Test-Path "$env:LOCALAPPDATA\Lampa Server\settings.txt") -and (Test-Path "$env:LOCALAPPDATA\Lampa Server\server.log") -and -not (Test-Path "$app\data"))
           # uninstalled while it runs, as a user would: the uninstaller stops it
           $u = Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
           for ($n = 0; $n -lt 15 -and (Test-Path $app); $n++) { Start-Sleep 2 }
-          check 'uninstalls a running server: processes, folder and firewall rule gone, settings kept' (-not (Get-Process node, TorrServer -EA 0 | ? Path -like "$app\*") -and $u.ExitCode -eq 0 -and -not (Test-Path $app) -and -not (Get-NetFirewallRule -DisplayName 'Lampa Server*' -EA 0) -and (Test-Path "$env:LOCALAPPDATA\Lampa Server\settings.txt"))
-      - uses: actions/upload-artifact@v4
-        with:
-          name: setup
-          path: LampaServer-Setup.exe
-          compression-level: 0
+          check 'uninstalls a running server: processes, folder and firewall rules gone, settings kept' (-not (Get-Process LampaServer, node, TorrServer -EA 0 | ? Path -like "$app\*") -and $u.ExitCode -eq 0 -and -not (Test-Path $app) -and -not (Get-NetFirewallRule -DisplayName 'Lampa Server*' -EA 0) -and (Test-Path "$env:LOCALAPPDATA\Lampa Server\settings.txt"))
 
   release:
     needs: [smoke, installer]
@@ -122,12 +142,12 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          merge-multiple: true
-      # one fixed release, its zip replaced on every build: the download link never changes
+          name: windows
+      # one fixed release, its files replaced on every build: the download links never change
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          notes='LampaServer-Setup.exe — установщик: Далее, Далее, Готово; ярлык «Lampa», запуск вместе с Windows, доступ из домашней сети без вопросов файрвола. lampa-server-windows.zip — то же без установки: распакуйте и запустите start.cmd. Оба пересобираются с каждым изменением сервера; Windows может предупредить «Windows защитила ваш компьютер»: «Подробнее» → «Выполнить в любом случае».'
+          notes='LampaServer-Setup.exe — установщик: Далее, Готово; значок Lampa в трее у часов с адресом для браузера и Media Station X, запуск вместе с Windows, доступ из домашней сети без вопросов файрвола. lampa-server-windows.zip — то же без установки: распакуйте и запустите LampaServer.exe. Оба пересобираются с каждым изменением сервера; Windows может предупредить «Windows защитила ваш компьютер»: «Подробнее» → «Выполнить в любом случае».'
           gh release view windows -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create windows -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title 'Сервер для Windows' --notes "$notes"
           gh release edit windows -R "$GITHUB_REPOSITORY" --title 'Сервер для Windows' --notes "$notes"
           gh release upload windows lampa-server-windows.zip LampaServer-Setup.exe -R "$GITHUB_REPOSITORY" --clobber

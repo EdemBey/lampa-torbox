@@ -589,7 +589,7 @@ function sweep() {
     if (!job.proc) continue;
     const ahead = (!job.d.copy && job.top > job.cur + AHEAD) || aheadBytes > Math.min(AHEAD_BYTES, BUDGET / 2 / jobs.size);
     // Windows has no SIGSTOP (kill() throws): a copy job is held at its input, which node feeds.
-    // shortcut: an x264 job there runs ahead at encode speed into SMART_DIR (start.cmd empties it); suspend it if disks fill
+    // shortcut: an x264 job there runs ahead at encode speed into SMART_DIR (LampaServer.exe empties it at start); suspend it if disks fill
     if (process.platform === 'win32') {
       if (job.feed && ahead !== job.paused) { if (ahead) job.feed.unpipe(job.proc.stdin); else job.feed.pipe(job.proc.stdin); job.paused = ahead; }
       continue;

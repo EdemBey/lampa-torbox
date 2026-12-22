@@ -45,8 +45,8 @@ cp server/lampa-defaults.js "$OUT/lampa/defaults.js"
 # the helper: the same files the Dockerfile copies
 cp server/alloha.mjs server/alloha-sign.mjs server/body.mjs server/turbo.mjs server/rezka.mjs server/torbox.mjs \
   server/static.mjs server/torrserver.mjs server/smart.mjs server/yani.mjs server/warp-check.mjs "$OUT/app/"
-# Windows wants CRLF in a .cmd file
-sed 's/$/\r/' server/windows/start.cmd > "$OUT/start.cmd"
+# LampaServer.exe (server/windows/LampaServer.cs, the tray program that starts all this) is compiled on Windows:
+# .github/workflows/windows.yml adds it to this folder before the zip and the installer are made
 cp server/windows/lampa.ico "$OUT/"
 
 (cd dist && zip -qr -9 lampa-server-windows.zip lampa-server)
