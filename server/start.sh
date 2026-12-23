@@ -1,6 +1,6 @@
 #!/bin/sh
 # Starts (or updates) the server: the published image (ghcr.io/edembey/lampax-web) when it can be pulled, a local build
-# otherwise; with an Intel/AMD GPU (/dev/dri) the GPU image is built here and the GPU passed through. Then it waits for
+# otherwise; with an Intel/AMD GPU (/dev/dri) or an NVIDIA one the GPU image is built here and the GPU passed through. Then it waits for
 # the server and prints the addresses to open, in the browser and in Media Station X.
 set -e
 cd "$(dirname "$0")"
@@ -22,13 +22,19 @@ if ! docker compose version >/dev/null 2>&1; then
   exit 1
 fi
 
-if [ -e /dev/dri/renderD128 ]; then
+# The NVIDIA driver makes a /dev/dri node too, but VAAPI cannot encode on it: that one is not for the first branch.
+# nvidia-smi can be there without a card it may use, hence -L; and the card can still be refused to a container
+# (no NVIDIA Container Toolkit): then the server starts on the CPU.
+if [ -e /dev/dri/renderD128 ] && [ "$(cat /sys/class/drm/renderD128/device/vendor 2>/dev/null)" != 0x10de ]; then
   RENDER_GID=$(stat -c %g /dev/dri/renderD128)
   export RENDER_GID
   echo "start.sh: GPU /dev/dri/renderD128 found (group $RENDER_GID), video is encoded on it"
   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build "$@"
+elif nvidia-smi -L >/dev/null 2>&1 && echo "start.sh: NVIDIA GPU found, giving it to the container" \
+  && docker compose -f docker-compose.yml -f docker-compose.nvidia.yml up -d --build "$@"; then
+  :
 else
-  echo "start.sh: no /dev/dri, video is encoded on the CPU"
+  echo "start.sh: no GPU a container can use, video is encoded on the CPU (an NVIDIA card needs the NVIDIA Container Toolkit)"
   if docker compose pull alloha; then
     docker compose up -d "$@"
   else

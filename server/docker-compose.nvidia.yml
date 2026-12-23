@@ -1,0 +1,17 @@
+# NVIDIA GPU for the smart stream's encoder (NVENC); start.sh adds this file when the host's nvidia-smi sees a card.
+# Needs the NVIDIA Container Toolkit on Linux; Docker Desktop on Windows (WSL2) has its own.
+# By hand: docker compose -f docker-compose.yml -f docker-compose.nvidia.yml up -d --build
+services:
+  alloha:
+    # the same image as docker-compose.gpu.yml: Debian's ffmpeg has NVENC too
+    image: lampax-web:gpu
+    build:
+      target: gpu
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              # video brings libnvidia-encode, compute brings libcuda: NVENC opens both
+              capabilities: [gpu, video, compute, utility]

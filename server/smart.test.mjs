@@ -3,7 +3,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { queryOf, parsePath, decide, capsFrom, mediaPlaylist, masterPlaylist, durations, fixedStarts, ffmpegArgs, copyArgs, codecString, parseCues, allowedUrl, registerSource, fetchSource, sourceState, jobs, mkvIndex, NoIndex, bounds, cut, gpuInfo, handleSmart, getJob, startJob, killAll, segment, subSegment } from './smart.mjs';
+import { queryOf, parsePath, decide, capsFrom, mediaPlaylist, masterPlaylist, durations, fixedStarts, ffmpegArgs, copyArgs, codecString, parseCues, allowedUrl, registerSource, fetchSource, findEncoder, sourceState, jobs, mkvIndex, NoIndex, bounds, cut, gpuInfo, handleSmart, getJob, startJob, killAll, segment, subSegment } from './smart.mjs';
 import { Readable } from 'node:stream';
 
 const H = 'a'.repeat(40);
@@ -296,6 +296,14 @@ await assert.rejects(cut(Readable.from([Buffer.from([0, 0, 0, 1, 0x6d, 0x64, 0x6
   assert.deepEqual(calls.map((c) => c.split('/')[2]), ['cdn.test', 'link.test', 'cdn.test'], 'a dead CDN URL is resolved once more, then the link is dead');
   assert.equal(sourceState(srcObj).status, 410);
   globalThis.fetch = real;
+}
+// the encoder: VAAPI first when its device is there, NVENC when that fails or there is none, else the CPU
+{
+  const pick = async (vaapi, works) => { const asked = []; const enc = await findEncoder(vaapi, async (a) => { const e = a[a.indexOf('-c:v') + 1]; asked.push(e); return works.includes(e); }); return [enc, asked.join()]; };
+  assert.deepEqual(await pick(true, ['h264_vaapi', 'h264_nvenc']), ['h264_vaapi', 'h264_vaapi']);
+  assert.deepEqual(await pick(true, ['h264_nvenc']), ['h264_nvenc', 'h264_vaapi,h264_nvenc']);
+  assert.deepEqual(await pick(false, ['h264_nvenc']), ['h264_nvenc', 'h264_nvenc']);
+  assert.deepEqual(await pick(true, []), [null, 'h264_vaapi,h264_nvenc']);
 }
 await gpuInfo();
 console.log('smart OK');

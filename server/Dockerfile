@@ -64,7 +64,7 @@ HEALTHCHECK --interval=60s --timeout=5s --start-period=30s --retries=3 \
   CMD ["node", "-e", "fetch('http://127.0.0.1:'+process.env.PORT,{method:'OPTIONS'}).then(r=>process.exit(r.status===204?0:1),()=>process.exit(1))"]
 CMD ["./entrypoint.sh"]
 
-# GPU build (docker-compose.gpu.yml, start.sh; Linux with an Intel/AMD GPU): Debian's ffmpeg has VAAPI, the static one below does not.
+# GPU build (docker-compose.gpu.yml and docker-compose.nvidia.yml, start.sh): Debian's ffmpeg has VAAPI and NVENC, the static one below does not.
 FROM app AS gpu
 ARG TARGETARCH
 USER root

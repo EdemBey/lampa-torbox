@@ -190,11 +190,11 @@ export function masterPlaylist(d, query) {
   return out + `#EXT-X-STREAM-INF:BANDWIDTH=${bw},CODECS="${d.vcodec}${d.audio.length ? ',mp4a.40.2' : ''}"${d.copy && d.width ? `,RESOLUTION=${d.width}x${d.height}` : ''}${d.audio.length ? ',AUDIO="a"' : ''}${d.subs.length ? ',SUBTITLES="s"' : ''}\nv.m3u8${q}\n`;
 }
 
-// The Windows cards' encoders, from frames in system memory (no hardware decode there): forced key frames as IDR, so
+// The encoders of Windows and of NVIDIA on Linux, from frames in system memory (no hardware decode there): forced key frames as IDR, so
 // every HLS segment starts clean (measured on a GTX 1070: 6 s segments, 13x at 1080p).
 // shortcut: NVIDIA only. AMF (AMD) ignores -force_key_frames (10 s segments against a 6 s playlist, measured) and Quick
 // Sync (Intel) is untested: both encode on the CPU until a GOP fix for AMF and a test on an Intel card.
-const WIN_ENC = {
+const SYS_ENC = {
   h264_nvenc: ['-preset', 'p4', '-rc', 'vbr', '-cq', '23', '-b:v', '0', '-forced-idr', '1', '-profile:v', 'high'],
 };
 
@@ -214,7 +214,7 @@ export function ffmpegArgs({ src, dir, seg, d, hw: enc }) {
     const scale = `min(${d.height}\\,ih)`;
     a.push('-map', '0:v:0', '-an', '-sn', '-force_key_frames', `expr:gte(t,n_forced*${SEG})`);
     if (vaapi) a.push('-vf', d.hwdec ? `scale_vaapi=w=-2:h=${scale}:format=nv12` : `scale=-2:${scale},format=nv12,hwupload`, '-c:v', 'h264_vaapi', '-qp', '22');
-    else if (hw) a.push('-vf', `scale=-2:${scale},format=nv12`, '-c:v', hw, ...WIN_ENC[hw], '-level', d.height > 1080 ? '5.1' : '4.0'); // the level the playlist's CODECS names
+    else if (hw) a.push('-vf', `scale=-2:${scale},format=nv12`, '-c:v', hw, ...SYS_ENC[hw], '-level', d.height > 1080 ? '5.1' : '4.0'); // the level the playlist's CODECS names
     else a.push('-vf', `scale=-2:${scale},format=yuv420p`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-profile:v', 'high', '-level', d.height > 1080 ? '5.1' : '4.0');
     a.push(...hls('v'));
   }
@@ -294,8 +294,15 @@ const exists = (p) => fs.promises.stat(p).then((s) => s.isFile() ? s : null, () 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // The card as found at startup: VAAPI (Linux, /dev/dri) by a 1-frame encode test, then a tiny clip per codec through the
-// hardware decoder; on Windows NVENC when it encodes a frame (no hardware decode).
+// hardware decoder; else (Windows, or a container given an NVIDIA card) NVENC when it encodes a frame (no hardware decode).
 let gpuP;
+// The encoder that encodes a frame, or null; test(ffmpeg args) → true when it did.
+export async function findEncoder(vaapi, test) {
+  const frame = ['-f', 'lavfi', '-i', 'color=black:s=256x256:d=0.2', '-vf'];
+  if (vaapi && await test(['-vaapi_device', VAAPI_DEV, ...frame, 'format=nv12,hwupload', '-frames:v', '1', '-c:v', 'h264_vaapi', '-f', 'null', '-'])) return 'h264_vaapi';
+  for (const enc of Object.keys(SYS_ENC)) if (await test([...frame, 'format=nv12', '-frames:v', '1', '-c:v', enc, ...SYS_ENC[enc], '-f', 'null', '-'])) return enc;
+  return null;
+}
 export function gpuInfo() {
   gpuP ??= (async () => {
     const run = (args, input) => new Promise((ok) => {
@@ -303,21 +310,16 @@ export function gpuInfo() {
       p.on('error', () => ok(false));
       p.on('exit', (c) => ok(c === 0));
     });
-    const none = { enc: null, decoders: [] };
-    if (process.platform === 'win32') {
-      for (const enc of Object.keys(WIN_ENC)) if (await run(['-f', 'lavfi', '-i', 'color=black:s=256x256:d=0.2', '-vf', 'format=nv12', '-frames:v', '1', '-c:v', enc, ...WIN_ENC[enc], '-f', 'null', '-'])) return { enc, decoders: [] };
-      return none;
-    }
-    if (!fs.existsSync(VAAPI_DEV)) return none;
-    if (!(await run(['-vaapi_device', VAAPI_DEV, '-f', 'lavfi', '-i', 'color=black:s=256x256:d=0.2', '-vf', 'format=nv12,hwupload', '-frames:v', '1', '-c:v', 'h264_vaapi', '-f', 'null', '-']))) return none;
+    const enc = await findEncoder(process.platform !== 'win32' && fs.existsSync(VAAPI_DEV), run);
+    if (enc !== 'h264_vaapi') return { enc, decoders: [] };
     const decoders = [];
     fs.mkdirSync(ROOT, { recursive: true });
-    for (const [codec, enc] of [['h264', 'libx264'], ['hevc', 'libx265'], ['vp9', 'libvpx-vp9'], ['av1', 'libsvtav1']]) {
+    for (const [codec, soft] of [['h264', 'libx264'], ['hevc', 'libx265'], ['vp9', 'libvpx-vp9'], ['av1', 'libsvtav1']]) {
       const f = path.join(ROOT, 'probe-' + codec + '.mkv');
-      if (await run(['-f', 'lavfi', '-i', 'testsrc=s=256x256:d=0.3', '-pix_fmt', 'yuv420p', '-c:v', enc, f]) && await run(['-hwaccel', 'vaapi', '-hwaccel_output_format', 'vaapi', '-hwaccel_device', VAAPI_DEV, '-i', f, '-f', 'null', '-'])) decoders.push(codec);
+      if (await run(['-f', 'lavfi', '-i', 'testsrc=s=256x256:d=0.3', '-pix_fmt', 'yuv420p', '-c:v', soft, f]) && await run(['-hwaccel', 'vaapi', '-hwaccel_output_format', 'vaapi', '-hwaccel_device', VAAPI_DEV, '-i', f, '-f', 'null', '-'])) decoders.push(codec);
       fs.rmSync(f, { force: true });
     }
-    return { enc: 'h264_vaapi', decoders };
+    return { enc, decoders };
   })().then((r) => { console.log('smart: encoder', r.enc ? `${r.enc}${r.enc === 'h264_vaapi' ? ` (${VAAPI_DEV})` : ''}, hardware decode ${r.decoders.join(',') || '-'}` : 'libx264 (cpu), no usable GPU'); return r; });
   return gpuP;
 }
