@@ -6,7 +6,9 @@ commit each of ours was last merged from is written here instead.
 | Our file | Upstream (file of the same name on `main`) | Forked | Merged up to (base) |
 |---|---|---|---|
 | `plugin/torbox-lampa-plugin.js` | https://github.com/slonce70/addon_lampa_torbox | 2026-11-04 | `0175fe1af487` (51.2.14) |
-| `plugin/online_mod.js` | https://github.com/nb557/plugins | 2026-11-08 | `cde2cf057e66` |
+| `plugin/online_mod.js` | https://github.com/nb557/plugins | 2026-11-08 | `ded0be7d6b17` |
+
+`ded0be7d6b17` (CDNVideoHub, 2026-12-06) was brought in by hand, following the native app, not by a merge.
 
 The first change to `online_mod.js` was the `narutobased` balancer (`Balancers` entry + module). It uses
 `https://anime.home.kopenkin.tech/api/*` and the site's `/api/lampa/play/<slug>?language=...` endpoint.
@@ -19,7 +21,7 @@ Our copies have thousands of our own lines, so never overwrite them with a fresh
 ```bash
 repo=nb557/plugins
 file=online_mod.js
-base=cde2cf057e66   # from the table above
+base=ded0be7d6b17   # from the table above
 
 mkdir -p upstream
 raw=https://raw.githubusercontent.com/$repo
