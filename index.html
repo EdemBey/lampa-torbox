@@ -104,6 +104,15 @@
     .about { color: var(--muted); font-size: .9rem; }
     .about li { margin-top: .3rem; }
     .about b { color: var(--text); font-weight: 600; }
+    @media (max-width: 640px) {
+      .table, .table tbody { display: block; }
+      .table tr { display: grid; grid-template-columns: 1fr auto; align-items: center; border-top: 1px solid var(--border); padding: .5rem 0; }
+      .table tr:first-child { border-top: 0; }
+      .table td { border-top: 0; padding: .25rem .4rem; }
+      .table td:first-child { white-space: normal; }
+      .table td:nth-child(2) { grid-row: 2; grid-column: 1 / -1; }
+      .table td:last-child { width: auto; }
+    }
   </style>
 </head>
 <body>
