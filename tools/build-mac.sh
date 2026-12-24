@@ -75,6 +75,12 @@ T
   cp -R "$APP" "$OUT/dmg/"
   ln -s /Applications "$OUT/dmg/Applications"
   rm -f "dist/LampaServer-Mac-$name.dmg"
-  hdiutil create -quiet -volname 'LampaX Server' -srcfolder "$OUT/dmg" -format ULMO "dist/LampaServer-Mac-$name.dmg"
+  # on GitHub's Macs hdiutil now and then fails with the disk still busy: tried again, and its error is shown
+  try=1
+  until hdiutil create -ov -volname 'LampaX Server' -srcfolder "$OUT/dmg" -format ULMO "dist/LampaServer-Mac-$name.dmg"; do
+    [ $try -lt 5 ] || exit 1
+    try=$((try + 1))
+    sleep 10
+  done
 done
 ls -l dist/*.dmg
