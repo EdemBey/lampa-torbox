@@ -110,7 +110,7 @@ Lampa показывает пункты «Аниме», «Лента» и «Ре
 
 **Windows без Docker (проще всего).**
 
-1. Скачайте [LampaServer-Setup.exe](https://github.com/EdemBey/lampa-torbox/releases/download/windows/LampaServer-Setup.exe) и запустите. Если появится синее окно «Windows защитила ваш компьютер», нажмите «Подробнее» → «Выполнить в любом случае».
+1. Скачайте [LampaServer-Setup.exe](https://github.com/EdemBey/lampa-torbox/releases/latest/download/LampaServer-Setup.exe) и запустите. Если появится синее окно «Windows защитила ваш компьютер», нажмите «Подробнее» → «Выполнить в любом случае».
 2. «Далее» → «Далее» → «Установить» → «Готово». Галочки «Ярлык на рабочем столе» и «Запускать сервер вместе с Windows» можно оставить.
 3. У часов появится значок Lampa. Щелчок по нему показывает адрес вида `http://192.168.1.75:8790`: его открывают в браузере на этом компьютере, телефоне или телевизоре, а в Media Station X вводят без `http://`.
 
@@ -122,14 +122,14 @@ Lampa показывает пункты «Аниме», «Лента» и «Ре
 - **Обновление:** скачайте и запустите установщик снова. Настройки и торренты останутся.
 - **Ключ TorBox, токены Alloha и Turbo**, если нужны: меню значка → «Настройки», по одному на строку: `TORBOX_KEY=…`, `ALLOHA_TOKEN=…`, `TURBO_DOMAIN=…`, `TURBO_ID=…`. Ключ TorBox сервер сам раздаёт Lampa на всех устройствах, открытых с его адреса. Файл лежит в `%LOCALAPPDATA%\Lampa Server\settings.txt`.
 - **Удаление:** «Параметры» → «Приложения» → LampaX Server. Настройки в `%LOCALAPPDATA%\Lampa Server` остаются, удалите папку вручную, если они не нужны.
-- **Без установки:** [lampa-server-windows.zip](https://github.com/EdemBey/lampa-torbox/releases/download/windows/lampa-server-windows.zip), около 150 МБ. Перед распаковкой: правой кнопкой → «Свойства» → «Разблокировать». Затем «Извлечь всё» и **LampaServer.exe** в папке `lampa-server`. Когда Windows спросит про доступ к сети, нажмите «Разрешить». Настройки лежат в папке `data` рядом; при обновлении замените папку, а `data` оставьте.
+- **Без установки:** [lampa-server-windows.zip](https://github.com/EdemBey/lampa-torbox/releases/latest/download/lampa-server-windows.zip), около 150 МБ. Перед распаковкой: правой кнопкой → «Свойства» → «Разблокировать». Затем «Извлечь всё» и **LampaServer.exe** в папке `lampa-server`. Когда Windows спросит про доступ к сети, нажмите «Разрешить». Настройки лежат в папке `data` рядом; при обновлении замените папку, а `data` оставьте.
 - **Видеокарта** NVIDIA (NVENC), Intel (Quick Sync) или AMD (AMF): сервер сам находит её при запуске и проверяет на коротком ролике, а если карта не подходит, перекодирует на процессоре. В настройках TorBox включите «Перекодировать на видеокарте». Для NVIDIA нужен драйвер 570 или новее. Проверено на GTX 1070 и на встроенной Radeon процессора Ryzen 7 9800X3D: 1080p примерно в 10–13 раз быстрее реального времени. Intel на настоящей видеокарте пока не проверялся.
 - **Чего нет в Windows-версии:** Cloudflare WARP.
 - **Проверка:** обе версии проверяет CI на Windows. На настоящем ПК проверена прошлая версия, с консольным окном вместо значка: запуск, Lampa, TorrServer с торрентом, перекодирование, установка, обновление и доступ из домашней сети. Версию со значком в трее на настоящем ПК ещё не запускали, окно SmartScreen не проверяли.
 
 **Mac без Docker (приложение).**
 
-1. Скачайте файл для своего Mac: [Apple Silicon (M1 и новее)](https://github.com/EdemBey/lampa-torbox/releases/download/mac/LampaServer-Mac-AppleSilicon.dmg) или [Intel](https://github.com/EdemBey/lampa-torbox/releases/download/mac/LampaServer-Mac-Intel.dmg). Какой у вас процессор, написано в меню Apple → «Об этом Mac». Нужна macOS 13.5 или новее.
+1. Скачайте файл для своего Mac: [Apple Silicon (M1 и новее)](https://github.com/EdemBey/lampa-torbox/releases/latest/download/LampaServer-Mac-AppleSilicon.dmg) или [Intel](https://github.com/EdemBey/lampa-torbox/releases/latest/download/LampaServer-Mac-Intel.dmg). Какой у вас процессор, написано в меню Apple → «Об этом Mac». Нужна macOS 13.5 или новее.
 2. Откройте файл и перетащите **LampaX Server** в «Программы».
 3. Запустите приложение. В первый раз macOS скажет, что не может его проверить (у приложения нет платной подписи Apple). Нажмите «Готово», откройте **Системные настройки → Конфиденциальность и безопасность**, внизу нажмите **«Всё равно открыть»**. Это нужно один раз для каждой скачанной версии.
 4. Появится окно с адресами для браузера и Media Station X, а вверху экрана, в строке меню, значок Lampa.
