@@ -290,7 +290,7 @@ try {
     async gpuStatus() {
       try {
         const r = await fetch(helper() + '/smart/caps');
-        const name = { vaapi: 'VAAPI', nvenc: 'NVIDIA NVENC' }[(await r.json()).gpu];
+        const name = { vaapi: 'VAAPI', nvenc: 'NVIDIA NVENC', qsv: 'Intel Quick Sync', amf: 'AMD AMF' }[(await r.json()).gpu];
         return name ? translate('torbox_smart_gpu_found') + ' (' + name + ')' : translate('torbox_smart_gpu_none');
       } catch (e) { return translate('torbox_smart_gpu_none'); }
     },
@@ -5923,9 +5923,9 @@ try {
       torbox_smart_downloading: { ru: 'TorBox ещё скачивает этот релиз. Попробуйте позже или выберите другой.', en: 'TorBox is still downloading this release. Try later or pick another one.', uk: 'TorBox ще завантажує цей реліз. Спробуйте пізніше або оберіть інший.' },
       torbox_smart_failed: { ru: 'TorBox не смог скачать этот релиз. Выберите другой.', en: 'TorBox couldn’t download this release. Pick another one.', uk: 'TorBox не зміг завантажити цей реліз. Оберіть інший.' },
       torbox_smart_gpu_none: {
-        ru: 'На сервере видеокарта не найдена — нужен сервер для Windows с видеокартой NVIDIA или ./start.sh на Linux с Intel/AMD/NVIDIA; на Mac и в Docker на Windows недоступно',
-        en: 'No GPU found on the server: use the Windows server with an NVIDIA card, or ./start.sh on Linux with Intel/AMD/NVIDIA; not available on Mac or in Docker on Windows',
-        uk: 'На сервері відеокарту не знайдено: потрібен сервер для Windows з відеокартою NVIDIA або ./start.sh на Linux з Intel/AMD/NVIDIA; на Mac і в Docker на Windows недоступно',
+        ru: 'На сервере видеокарта не найдена — нужен сервер для Windows с видеокартой NVIDIA, Intel или AMD или ./start.sh на Linux с Intel/AMD/NVIDIA; на Mac и в Docker на Windows недоступно',
+        en: 'No GPU found on the server: use the Windows server with an NVIDIA, Intel or AMD card, or ./start.sh on Linux with Intel/AMD/NVIDIA; not available on Mac or in Docker on Windows',
+        uk: 'На сервері відеокарту не знайдено: потрібен сервер для Windows з відеокартою NVIDIA, Intel або AMD або ./start.sh на Linux з Intel/AMD/NVIDIA; на Mac і в Docker на Windows недоступно',
       },
       torbox_smart_gpu_found: { ru: 'Видеокарта найдена', en: 'GPU found', uk: 'Відеокарту знайдено' },
       torbox_smart_maxh_name: { ru: 'Максимальное качество при перекодировании', en: 'Maximum quality when transcoding', uk: 'Максимальна якість під час перекодування' },
