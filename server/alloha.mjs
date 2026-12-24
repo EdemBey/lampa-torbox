@@ -17,6 +17,8 @@ import { serveStatic } from './static.mjs';
 import { handleTorrserver, tsDefaults } from './torrserver.mjs';
 import { handleSmart } from './smart.mjs';
 import { yaniTarget, readCapped } from './yani.mjs';
+import { handleOpenSubtitles } from './opensubtitles.mjs';
+import { handleSubtitleDb } from './subtitledb.mjs';
 
 const PORT = Number(process.env.PORT || 8790);
 // Alloha drops a session a few minutes in when its requests do not come from a browser, and
@@ -708,6 +710,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) http.createServer(async 
   if (handleTorrserver(req, res, url)) return;
   // The smart stream's playlists and segments (Docker image only): one request each, not logged either.
   if (handleSmart(req, res, url)) return;
+  if (await handleSubtitleDb(req, res, url)) return;
+  if (await handleOpenSubtitles(req, res, url)) return;
   const q = url.searchParams;
   // Behind cloudflared the public scheme is https, and a Location with http:// would be blocked as
   // mixed content. Both halves come from the client, so neither is trusted as is.

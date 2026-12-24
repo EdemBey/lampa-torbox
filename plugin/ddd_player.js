@@ -1473,7 +1473,13 @@
     subList = list;
     extras = [];
     list.forEach(function (el) {
-      el.onDraw = subDraw;
+      if (el.dddSubDraw) return;
+      var draw = el.onDraw;
+      el.onDraw = function (node, track) {
+        subDraw(node, track);
+        if (draw) draw(node, track);
+      };
+      el.dddSubDraw = true;
     });
     subMenu(list);
     var sig = loadTrack('sub');

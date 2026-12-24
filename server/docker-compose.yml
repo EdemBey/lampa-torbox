@@ -28,6 +28,9 @@ services:
       TURBO_ID: ${TURBO_ID:-}
       # The owner's TorBox key: every device that opens Lampa from this server's address gets it in Settings → TorBox (one typed there wins).
       TORBOX_KEY: ${TORBOX_KEY:-}
+      # OpenSubtitles REST API consumer key. Kept on the helper; clients never see it.
+      OPENSUBTITLES_API_KEY: ${OPENSUBTITLES_API_KEY:-}
+      OPENSUBTITLES_USER_AGENT: ${OPENSUBTITLES_USER_AGENT:-LampaX OpenSubtitles/1.0}
       # Torrents with no TorBox key: Lampa reaches TorrServer through this helper at /ts.
       TORRSERVER: http://torrserver:8090
     volumes:

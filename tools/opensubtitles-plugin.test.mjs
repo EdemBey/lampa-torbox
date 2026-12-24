@@ -1,0 +1,102 @@
+﻿import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import test from 'node:test';
+
+const plugin = fs.readFileSync(new URL('../plugin/opensubtitles.js', import.meta.url), 'utf8');
+assert.match(plugin, /opensubtitles\/search/);
+assert.match(plugin, /opensubtitles\/download\.vtt/);
+assert.match(plugin, /Lampa\.Player\.subtitles/);
+assert.match(plugin, /video_list|subtitles/);
+assert.match(plugin, /__opensubtitlesPrepared/);
+assert.match(plugin, /opensubs_pick_/);
+assert.match(plugin, /externalAndroid/);
+console.log('opensubtitles plugin contract: ok');
+
+test('Lampa subtitle echo keeps the selected track and loader alive', () => {
+  const events = {};
+  const listener = { follow(name, callback) { events[name] = callback; } };
+  const settings = { opensubtitles_server: 'http://localhost:8790', opensubtitles_languages: 'en' };
+  const timers = [];
+  let tracks, loading, installs = 0;
+  const Lampa = {
+    Storage: { get: (key, fallback) => settings[key] ?? fallback, set(key, value) { settings[key] = value; } },
+    PlayerVideo: { listener },
+    Player: { listener, subtitles(list) {
+      installs++;
+      loading = null;
+      tracks = JSON.parse(JSON.stringify(list));
+      for (const track of tracks) {
+        if (!track.ready) Object.defineProperty(track, 'mode', { set(mode) {
+          if (mode === 'showing') loading = track.url;
+        } });
+        track.ready = true;
+      }
+      events.subs({ subs: tracks });
+    } }
+  };
+  class XMLHttpRequest {
+    open(method, url) { this.url = url; }
+    setRequestHeader() {}
+    send() {
+      this.status = 200;
+      this.responseText = JSON.stringify(this.url.includes('/search?')
+        ? { items: [{ fileId: 123, language: 'en' }] } : { enabled: false });
+      this.onload();
+    }
+  }
+  vm.runInNewContext(plugin, { window: { Lampa, appready: true }, Lampa, XMLHttpRequest,
+    setTimeout(callback) { timers.push(callback); } });
+  events.start({ imdb_id: 'tt0137523' });
+  const selected = tracks.find(track => track.opensubtitles);
+  selected.mode = 'showing';
+  selected.selected = true;
+  events.loadeddata();
+  for (const callback of timers.splice(0)) callback();
+  events.timeupdate();
+  events.timeupdate();
+  assert.equal(installs, 1);
+  assert.equal(loading, 'http://localhost:8790/subtitles/download.vtt?id=123');
+  assert.equal(settings['opensubs_pick_imdb:0137523:0:0:en'], '123');
+  events.subs({ subs: [{ label: 'Original', url: 'original.vtt', ready: true }] });
+  for (const callback of timers.splice(0)) callback();
+  assert.equal(installs, 2);
+  tracks[0].mode = 'showing';
+  assert.equal(loading, 'original.vtt');
+  assert.equal(timers.length, 0);
+});
+
+test('card counts all languages, episode uses only its own track totals', () => {
+  const settings = { opensubtitles_server: 'http://localhost:8790', opensubtitles_languages: 'ja' };
+  const Lampa = { Storage: { get: (key, fallback) => settings[key] ?? fallback } };
+  const window = { Lampa };
+  const requests = [];
+  class XMLHttpRequest {
+    open(method, url) { this.url = new URL(url); }
+    setRequestHeader() {}
+    send() {
+      const params = this.url.searchParams;
+      requests.push(this.url);
+      const result = this.url.pathname.endsWith('/status') ? { enabled: false }
+        : params.has('languages') ? { items: [{ fileId: 1, language: 'ja' }] }
+        : params.has('episode_number') ? { total: 33, languages: {} }
+        : { total: 1, languages: { en: 154, ja: 4, 'zh-tw': 6 } };
+      this.status = 200;
+      this.responseText = JSON.stringify(result);
+      this.onload();
+    }
+  }
+  vm.runInNewContext(plugin, { window, Lampa, XMLHttpRequest });
+  let summary;
+  const card = { id: 1396, name: 'Breaking Bad', original_name: 'Breaking Bad' };
+  window.OpenSubtitles.summary({ card }, result => { summary = result; });
+  assert.equal(summary.total, 164);
+  assert.equal(summary.languages.length, 3);
+  assert.equal(requests[0].searchParams.get('type'), 'tv');
+  window.OpenSubtitles.summary({ card, season_number: 2, episode_number: 3 }, result => { summary = result; });
+  assert.equal(summary.total, 33);
+  assert.equal(summary.languages.length, 1);
+  assert.equal(summary.languages[0].language, 'ja');
+  settings.opensubtitles_languages = 'none';
+  assert.equal(window.OpenSubtitles.preferred().length, 0);
+});

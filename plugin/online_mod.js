@@ -2401,6 +2401,7 @@
     function startPlayer(first, playlist) {
       if (!first) return;
 
+      var play = function () {
       first.continue_play = true;
       attachExternalQualities(first);
 
@@ -2441,6 +2442,12 @@
       if (playlist && playlist.length && Lampa.Player && typeof Lampa.Player.playlist === 'function') {
         Lampa.Player.playlist(playlist);
       }
+      };
+
+      if (window.OpenSubtitles && typeof window.OpenSubtitles.prepare === 'function') {
+        return window.OpenSubtitles.prepare(first, playlist, play);
+      }
+      play();
     }
 
     // @module playlist-around
@@ -22103,6 +22110,7 @@
         online_mod_variants_finding: { ru: 'Ищу вашу озвучку…', en: 'Looking for your voice…' },
         online_mod_variants_lost: { ru: 'Ваша озвучка не нашлась', en: 'Your voice was not found' },
         online_mod_variants_total: { ru: 'озвучек найдено', en: 'voices found' },
+        online_mod_variants_subtitles_total: { ru: '\u0441\u0443\u0431\u0442\u0438\u0442\u0440\u043e\u0432 \u043d\u0430\u0439\u0434\u0435\u043d\u043e', en: 'subtitles found' },
         online_mod_variants_min: { ru: 'мин', en: 'min' },
         online_mod_variants_stopped: { ru: 'Вы остановились на {t} из {d}', en: 'Stopped at {t} of {d}' },
         online_mod_variants_hint_ok: { ru: 'раскрыть / смотреть', en: 'open / play' },
@@ -23525,6 +23533,8 @@
       var srcs = null;
       var cont = null;
       var stats = null;
+      var subtitleStat = null;
+      var subtitleRetry = 0;
       var left = null;
       var STATES = 'online-mod-variant--loading online-mod-variant--ok online-mod-variant--choose online-mod-variant--error online-mod-variant--empty';
       var RANK = { '4K': 4, FHD: 3, HD: 2, SD: 1 };
@@ -24083,6 +24093,34 @@
         el.find('.online-mod-variants__still-bar').toggle(timeline.percent > 0).find('i').css('width', (timeline.percent || 0) + '%');
         el.find('.online-mod-variants__stopped').text(sec && timeline.time > 0 && timeline.duration > 0 ? L('online_mod_variants_stopped').replace('{t}', sec(timeline.time, true)).replace('{d}', sec(timeline.duration, true)) : '');
       };
+      var subtitleSummary = function subtitleSummary() {
+        if (!alive || !stats) return;
+        if (!window.OpenSubtitles || typeof OpenSubtitles.summary !== 'function') {
+          if (subtitleRetry++ < 20) setTimeout(subtitleSummary, 500); else subtitleStat.hide();
+          return;
+        }
+        subtitleRetry = 0;
+        var box = stats.find('.online-mod-variants__subtitle-stat');
+        if (!box.length) return;
+        box.find('b').text('\u2026');
+        box.find('.online-mod-variants__subtitle-flags').empty();
+        var query = { card: card };
+        if (pin) {
+          query.season_number = pin.season;
+          query.episode_number = pin.episode;
+        }
+        OpenSubtitles.summary(query, function (summary) {
+          if (!alive) return;
+          box.find('b').text(summary.total);
+          var langs = summary.languages.map(function (item) { return item.language; });
+          var preferred = typeof OpenSubtitles.preferred === 'function' ? OpenSubtitles.preferred() : [];
+          var chosen = preferred.length ? preferred.slice(0, 4) : langs.slice(0, 2);
+          chosen.forEach(function (lang) {
+            var src = typeof OpenSubtitles.flag === 'function' ? OpenSubtitles.flag(lang) : '';
+            if (src) $('<img>').addClass(langs.indexOf(lang) >= 0 ? '' : 'online-mod-variants__subtitle-flag--missing').attr({ src: src, alt: lang, title: lang.toUpperCase(), loading: 'lazy' }).appendTo(box.find('.online-mod-variants__subtitle-flags'));
+          });
+        });
+      };
       var hero = function hero() {
         // a film shows its own card
         var d = film ? card : object.episode && object.episode.data || {};
@@ -24112,6 +24150,9 @@
         el.find('.online-mod-variants__hint').append($('<div></div>').append($('<i></i>').text('OK'), document.createTextNode(L('online_mod_variants_hint_ok'))), $('<div></div>').append($('<i></i>').text(L('online_mod_variants_hold')), document.createTextNode(L('online_mod_variants_hint_hold'))));
         stats = el.find('.online-mod-variants__stats');
         stats.find('span').eq(1).text(L('online_mod_variants_total'));
+        subtitleStat = $('<div class="online-mod-variants__subtitle-stat"><b>?</b><span></span><div class="online-mod-variants__subtitle-flags"></div></div>');
+        subtitleStat.find('span').text(L('online_mod_variants_subtitles_total'));
+        stats.append(subtitleStat);
         return el;
       };
       // forget what this source found (and the title picked for it), then look again
@@ -24189,6 +24230,7 @@
           return b.name;
         });
         left = hero();
+        setTimeout(subtitleSummary, 50);
         colHead.find('.online-mod-variants__where').text(L('online_mod_variants_where'));
         colHead.find('.online-mod-variants__count').text(L('online_mod_variants_sources') + ' ' + enabled.length);
         // always built: resume() shows it once there is a record of an enabled source
@@ -24463,11 +24505,15 @@
       '.online-mod-variants__meta span{display:inline-block;font-size:.9em;padding:.25em .6em;margin:0 .4em .4em 0;border-radius:.4em;background:rgba(255,255,255,.08)}',
       '.online-mod-variants__overview{margin-top:.6em;line-height:1.45;opacity:.68;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}',
       '.online-mod-variants__stopped:empty,.online-mod-variants__series:empty,.online-mod-variants__overview:empty{display:none}',
-      '.online-mod-variants__stats{display:flex;margin-top:1.2em}',
+      '.online-mod-variants__stats{display:flex;flex-wrap:wrap;margin-top:1.2em}',
       '.online-mod-variants__stats>div{flex:1;padding:.8em 1em;border-radius:.8em;background:rgba(255,255,255,.06)}',
       '.online-mod-variants__stats>div+div{margin-left:.6em}',
       '.online-mod-variants__stats b{display:block;font-size:1.5em;font-weight:800}',
       '.online-mod-variants__stats span{font-size:.85em;opacity:.6}',
+      '.online-mod-variants__stats>.online-mod-variants__subtitle-stat{flex:0 0 100%;box-sizing:border-box;min-width:0;margin:.6em 0 0!important}',
+      '.online-mod-variants__subtitle-flags{display:flex;flex-wrap:wrap;margin-top:.45em}',
+      '.online-mod-variants__subtitle-flags img{width:1.5em;height:1em;object-fit:cover;border-radius:.2em;margin:.1em .25em 0 0;box-shadow:0 .1em .25em rgba(0,0,0,.35)}',
+      '.online-mod-variants__subtitle-flag--missing{opacity:.5;filter:grayscale(1)}',
       '.online-mod-variants__hint{margin-top:1.5em;font-size:.9em;opacity:.65}',
       '.online-mod-variants__hint div{margin-bottom:.5em}',
       '.online-mod-variants__hint i{font-style:normal;font-weight:800;font-size:.85em;padding:.15em .45em;border-radius:.35em;background:rgba(255,255,255,.15);margin-right:.5em}',

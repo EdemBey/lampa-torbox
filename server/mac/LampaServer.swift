@@ -254,6 +254,10 @@ final class Server: NSObject, NSApplicationDelegate, NSMenuDelegate {
     # Прочитать его может любой, кто открывает сервер: все в домашней сети.
     #TORBOX_KEY=
 
+    # OpenSubtitles.com API consumer key (create one in your OpenSubtitles account).
+    #OPENSUBTITLES_API_KEY=
+    #OPENSUBTITLES_USER_AGENT=LampaX OpenSubtitles/1.0
+
     # Вход в HDrezka и токен Filmix вводятся в самой Lampa: Настройки → online_mod.
 
     """
