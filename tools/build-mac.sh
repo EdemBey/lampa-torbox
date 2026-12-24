@@ -23,7 +23,8 @@ for ARCH in ${ARCHS:-arm64 x64}; do
   # the licences travel with the binaries
   LIC=$RES/licenses
   mkdir -p "$LIC/curl-impersonate"
-  "$BIN/ffmpeg" -L 2>/dev/null | grep -qi nonfree && { echo "this ffmpeg may not be redistributed" >&2; exit 1; }
+  # read from the file, not asked of it: the other processor's one does not run here
+  grep -aq -- --enable-nonfree "$BIN/ffmpeg" && { echo "this ffmpeg may not be redistributed" >&2; exit 1; }
   get GPL-3.0.txt https://raw.githubusercontent.com/FFmpeg/FFmpeg/n7.1/COPYING.GPLv3 8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903
   cp "$DL/GPL-3.0.txt" "$LIC/"
   tar xzOf "$DL/node.tgz" '*/LICENSE' > "$LIC/node.txt"
