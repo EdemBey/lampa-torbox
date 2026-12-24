@@ -8,9 +8,7 @@ assert.match(plugin, /opensubtitles\/search/);
 assert.match(plugin, /opensubtitles\/download\.vtt/);
 assert.match(plugin, /Lampa\.Player\.subtitles/);
 assert.match(plugin, /video_list|subtitles/);
-assert.match(plugin, /__opensubtitlesPrepared/);
 assert.match(plugin, /opensubs_pick_/);
-assert.match(plugin, /externalAndroid/);
 console.log('opensubtitles plugin contract: ok');
 
 test('Lampa subtitle echo keeps the selected track and loader alive', () => {
@@ -22,6 +20,8 @@ test('Lampa subtitle echo keeps the selected track and loader alive', () => {
   const Lampa = {
     Storage: { get: (key, fallback) => settings[key] ?? fallback, set(key, value) { settings[key] = value; } },
     PlayerVideo: { listener },
+    Controller: { toggle() {}, enabled: () => ({ name: 'player' }) },
+    Noty: { show() {} },
     Player: { listener, subtitles(list) {
       installs++;
       loading = null;
@@ -45,9 +45,12 @@ test('Lampa subtitle echo keeps the selected track and loader alive', () => {
       this.onload();
     }
   }
-  vm.runInNewContext(plugin, { window: { Lampa, appready: true }, Lampa, XMLHttpRequest,
+  const window = { Lampa, appready: true };
+  vm.runInNewContext(plugin, { window, Lampa, XMLHttpRequest,
     setTimeout(callback) { timers.push(callback); } });
   events.start({ imdb_id: 'tt0137523' });
+  assert.equal(installs, 0);
+  window.OpenSubtitles.find();
   const selected = tracks.find(track => track.opensubtitles);
   selected.mode = 'showing';
   selected.selected = true;
@@ -174,7 +177,7 @@ function world(settings, parts) {
   const replies = [];
   const requests = [];
   class XMLHttpRequest {
-    open(method, url) { this.url = new URL(url); requests.push(this.url.pathname); }
+    open(method, url) { this.url = new URL(url); requests.push(this.url); }
     setRequestHeader() {}
     send() {
       replies.push(() => {
@@ -184,10 +187,12 @@ function world(settings, parts) {
       });
     }
   }
-  const Lampa = { Storage: { get: (key, fallback) => settings[key] ?? fallback, set() {}, field: key => settings[key] }, ...parts };
+  const notes = [];
+  const Lampa = { Storage: { get: (key, fallback) => settings[key] ?? fallback, set() {}, field: key => settings[key] },
+    Controller: { toggle() {}, enabled: () => ({ name: 'player' }) }, Noty: { show: note => notes.push(note) }, ...parts };
   const window = { Lampa, appready: true };
   vm.runInNewContext(plugin, { window, Lampa, XMLHttpRequest, setTimeout() {}, clearTimeout() {} });
-  return { window, OpenSubtitles: window.OpenSubtitles, requests, run() { while (replies.length) replies.shift()(); } };
+  return { window, notes, OpenSubtitles: window.OpenSubtitles, requests, run() { while (replies.length) replies.shift()(); } };
 }
 
 test('the subtitles being shown stay on when the found ones are added', () => {
@@ -211,6 +216,7 @@ test('the subtitles being shown stay on when the found ones are added', () => {
     events.start(data);
     install(own);
     if (pick >= 0) { tracks[pick].selected = true; tracks[pick].mode = 'showing'; }
+    w.OpenSubtitles.find();
     w.run();
   };
   play(1);
@@ -218,6 +224,13 @@ test('the subtitles being shown stay on when the found ones are added', () => {
   assert.equal(shown, 'b.vtt');
   assert.deepEqual(tracks.filter(track => track.selected).map(track => track.url), ['b.vtt']);
   assert.ok(own.every(track => !track.selected));
+  // pressed again: the track picked since then stays
+  tracks.forEach(track => { track.selected = false; });
+  tracks[2].selected = true;
+  w.OpenSubtitles.find();
+  w.run();
+  assert.equal(shown, tracks[2].url);
+  assert.equal(tracks.filter(track => track.selected).length, 1);
   play(-1);
   assert.equal(shown, null); // off stays off
   // the browser's own track: its language is read-only, and only the patched Lampa keeps it working in a new list
@@ -227,33 +240,45 @@ test('the subtitles being shown stay on when the found ones are added', () => {
     tracks = null;
     events.start({ imdb_id: patched ? 'tt0133094' : 'tt0133095' }); // not from the search cache: the answer comes after the tracks
     events.subs({ subs: [embedded] });
+    w.OpenSubtitles.find();
     w.run();
     assert.equal(tracks && tracks.length, patched ? 2 : null);
   }
 });
 
-test('external player: one start for two presses, only the started episode is looked for, Back starts without subtitles', () => {
-  let back;
-  const w = world({ opensubtitles_server: 'http://s', opensubtitles_languages: 'ru,en', player: 'android' }, {
-    Platform: { is: name => name === 'android' },
-    Loading: { start(callback) { back = callback; }, stop() {} }
-  });
-  let starts = 0;
-  const episode = () => ({ title: 'x', tmdb_id: 1396, season: 1, episode: 1 });
-  const first = { ...episode(), url: 'u1', playlist: [{ url: 'u1' }, { url: 'u2' }] };
-  w.OpenSubtitles.prepare(first, () => starts++);
-  w.OpenSubtitles.prepare(episode(), () => starts++);
-  w.run();
-  assert.equal(starts, 1);
-  assert.ok(first.subtitles.length);
-  assert.equal(first.playlist[0].subtitles, first.subtitles);
-  assert.equal(first.playlist[1].subtitles, undefined);
-  assert.equal(w.requests.filter(path => path === '/subtitles/search').length, 2); // one a language
-  w.OpenSubtitles.prepare({ ...episode(), episode: 2 }, () => starts++);
-  back();
-  assert.equal(starts, 2);
-  w.run();
-  assert.equal(starts, 2);
+test('nothing is asked for before «Найти субтитры»; the episode is the one playing, never a guess', () => {
+  const events = {};
+  const listener = { follow(name, callback) { events[name] = callback; } };
+  const show = { id: 1396, name: 'Show', original_name: 'Show', imdb_id: 'tt0903747' };
+  // the screen stays on the episode the player was opened from
+  const w = world({ opensubtitles_server: 'http://s', opensubtitles_languages: 'ru' }, { PlayerVideo: { listener }, Player: { listener, subtitles() {} },
+    Activity: { active: () => ({ movie: show, pin: { season: 1, episode: 1 } }) } });
+  const asked = data => {
+    w.requests.length = 0;
+    events.start(data);
+    w.run();
+    assert.equal(w.requests.length, 0);
+    w.OpenSubtitles.find();
+    w.OpenSubtitles.find(); // the second press waits for the first
+    w.run();
+    const search = w.requests.filter(url => url.pathname === '/subtitles/search');
+    assert.ok(search.length < 2);
+    return search[0] ? search[0].searchParams.get('season_number') + 'x' + search[0].searchParams.get('episode_number') : null;
+  };
+  assert.equal(asked({ title: 'S2 / Серия 3 - 100 дней' }), '2x3');
+  assert.equal(asked({ title: 'Сезон 2 / Серия 4' }), '2x4');
+  assert.equal(asked({ title: 'Show · S2 E5' }), '2x5');
+  assert.equal(asked({ title: 'x', season: 2, episode: 6 }), '2x6');
+  // TMDB's numbers of the timeline, not the source's own
+  assert.equal(asked({ title: 'S21 / Серия 1112', timeline: { card: 'tv_1396', season: 22, episode: 24 } }), '22x24');
+  assert.equal(asked({ title: 'Сезон 2 / Серія 8' }), '2x8');
+  assert.equal(asked({ title: 'Сезон 2 / 9 серия' }), '2x9');
+  assert.equal(asked({ title: 'Серия 7' }), null);
+  assert.match(w.notes.pop(), /какая это серия/);
+  // a film whose file name looks like an episode
+  Object.keys(show).forEach(key => delete show[key]);
+  Object.assign(show, { id: 170, title: '28 Days Later', original_title: '28 Days Later', imdb_id: 'tt0289043' });
+  assert.equal(asked({ title: '28.Days.Later.2002.mkv', season: 0, episode: 28 }), 'nullxnull');
 });
 
 test('switched off: a card asks for nothing', () => {

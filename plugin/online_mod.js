@@ -2401,7 +2401,6 @@
     function startPlayer(first, playlist) {
       if (!first) return;
 
-      var play = function () {
       first.continue_play = true;
       attachExternalQualities(first);
 
@@ -2442,12 +2441,6 @@
       if (playlist && playlist.length && Lampa.Player && typeof Lampa.Player.playlist === 'function') {
         Lampa.Player.playlist(playlist);
       }
-      };
-
-      if (window.OpenSubtitles && typeof window.OpenSubtitles.prepare === 'function') {
-        return window.OpenSubtitles.prepare(first, play);
-      }
-      play();
     }
 
     // @module playlist-around

@@ -14,7 +14,6 @@
   var popularSource = null;
   var popularCache = {};
   var popularGeneration = 0;
-  var preparing = false;
 
   function storage(name, def) {
     try { return Lampa.Storage.get(name, def); } catch (e) { return def; }
@@ -235,10 +234,6 @@
     var a = active() || {};
     return a.movie || a.card || a.data && (a.data.movie || a.data.card) || {};
   }
-  function pin() {
-    var a = active() || {};
-    return a.pin || a.watch_pin || a.episode && (a.episode.season_number || a.episode.episode_number ? a.episode : null) || {};
-  }
   function number(value) {
     var n = parseInt(value, 10);
     return isNaN(n) || n < 0 ? 0 : n;
@@ -247,18 +242,26 @@
     var s = text(value);
     var m = /(?:^|[ ._-])S(\d{1,3})[ ._-]*E(\d{1,3})(?:$|[ ._-])/i.exec(s);
     if (m) return { season: number(m[1]), episode: number(m[2]) };
+    // online_mod's «S2 / Серия 3 - Name» (formatEpisodeTitle), «Сезон 2 / 5 серия»; the word for an episode is in any language
+    m = /(?:^|[^a-zа-яё0-9])(?:S|сезон|season)\s*(\d{1,3}) \/ \D*(\d{1,4})/i.exec(s);
+    if (m) return { season: number(m[1]), episode: number(m[2]) };
     m = /(?:сезон|season)\s*(\d+).*?(?:серия|episode|эпизод)\s*(\d+)/i.exec(s);
     return m ? { season: number(m[1]), episode: number(m[2]) } : null;
   }
   function metadata(item, card) {
     var m = card || movie();
-    var p = card ? {} : pin();
-    var fromTitle = episodeFromTitle(item && item.title);
-    var season = number(item && (item.season_number != null ? item.season_number : item.season));
-    var episode = number(item && (item.episode_number != null ? item.episode_number : item.episode));
-    if (!season) season = number(p.season != null ? p.season : p.season_number);
-    if (!episode) episode = number(p.episode != null ? p.episode : p.episode_number);
-    if ((!season || !episode) && fromTitle) { season = fromTitle.season; episode = fromTitle.episode; }
+    // The timeline of online_mod's watch is keyed by TMDB's own season and episode, the numbers the search wants. Nothing is
+    // taken from the screen the player was opened from: it stays on the first episode when the playlist goes on
+    var line = item && item.timeline || {};
+    var from = line.card && line.season !== undefined ? line : item || {};
+    var season = number(from.season_number != null ? from.season_number : from.season);
+    var episode = number(from.episode_number != null ? from.episode_number : from.episode);
+    if (from !== line && (!season || !episode)) {
+      var fromTitle = episodeFromTitle(item && item.title);
+      if (fromTitle) { season = fromTitle.season; episode = fromTitle.episode; }
+    }
+    // a film's file name may look like an episode: 28.Days.Later, DTS5.1
+    if (m.title && !m.name && !m.original_name && !m.number_of_seasons && !m.seasons) season = episode = 0;
     var movieTitle = text(m.original_title || m.title || m.name);
     var title = movieTitle || text(item && (item.original_title || item.title || item.name));
     var imdb = text(item && (item.imdb_id || item.imdb)) || text(m.imdb_id || m.imdb);
@@ -411,9 +414,6 @@
       });
     });
   }
-  function externalAndroid() {
-    try { return !!(Lampa.Platform && Lampa.Platform.is && Lampa.Platform.is('android') && Lampa.Storage && Lampa.Storage.field && Lampa.Storage.field('player') === 'android'); } catch (e) { return false; }
-  }
   function savedKey(meta, lang) { return 'opensubs_pick_' + meta.key + ':' + lang; }
   function savedId(meta, lang) { return text(storage(savedKey(meta, lang), '')); }
   function saveSelected() {
@@ -510,22 +510,15 @@
   function mergeTracks(data) {
     // Lampa without tools/patch-lampa-subtitles.mjs clones the list, and the video's own tracks (no url) stop working in it
     if (!window.lx_subtitles_patched && nativeSubs.some(function (x) { return x && !x.url && x.index !== -1; })) return;
-    var was = nativeSubs.filter(function (x) { return x && x.selected && x.index !== -1; })[0];
-    // a copy: the mark must not stay in the source's own list
-    var out = sourceTracks(data).map(function (x) {
-      if (!sameTrack(x, was)) return x;
-      var copy = {};
-      Object.keys(x).forEach(function (key) { copy[key] = x[key]; });
-      copy.selected = true;
-      return copy;
-    });
+    var was = (current && current.subs || []).filter(function (x) { return x && x.selected && x.index !== -1; })[0];
+    var out = sourceTracks(data);
     nativeSubs.forEach(function (item) {
       item = decorateTrackObject(item);
       if (!item || item.index === -1 || out.some(function (x) { return sameTrack(x, item); })) return;
       if (!item.url) return out.push(item);
       var copy = {};
       Object.keys(item).forEach(function (key) {
-        if (key !== 'ready' && key !== 'mode' && key !== 'dddSubDraw') copy[key] = item[key];
+        if (key !== 'ready' && key !== 'mode' && key !== 'dddSubDraw' && key !== 'selected') copy[key] = item[key];
       });
       out.push(copy);
     });
@@ -533,6 +526,14 @@
       if (item && !out.some(function (x) { return sameTrack(x, item); })) out.push(item);
     });
     if (!out.length) return;
+    // a copy: the mark must not stay in the source's own list
+    out = out.map(function (x) {
+      if (!x.url || !sameTrack(x, was)) return x;
+      var copy = {};
+      Object.keys(x).forEach(function (key) { copy[key] = x[key]; });
+      copy.selected = true;
+      return copy;
+    });
     if (Lampa.Player && typeof Lampa.Player.subtitles === 'function') {
       try {
         Lampa.Player.subtitles(out);
@@ -543,7 +544,7 @@
     }
     if (current && current.data) current.data.subtitles = out;
   }
-  function applySearch(meta, results, my) {
+  function applySearch(meta, results, my, done) {
     if (my !== session || !current) return;
     current.meta = meta;
     var direct = results.some(function (x) { return x && x.via === 'direct'; });
@@ -551,21 +552,38 @@
       if (my !== session || !current) return;
       openSubs = tracks;
       mergeTracks(current.data);
+      done();
     });
     openSubs = makeTracks(results, meta);
     mergeTracks(current.data);
+    done();
   }
   function onStart(data) {
     session++;
     current = { data: data, meta: null };
     nativeSubs = [];
     openSubs = [];
+  }
+  // «Найти субтитры» in the player's subtitle menu (ddd_player.js): nothing is asked for before it is pressed
+  function findSubtitles() {
+    Lampa.Controller.toggle('player_panel'); // the menu it was pressed in is closed
+    if (!current || current.finding) return;
+    var playback = current;
     var my = session;
-    if (!enabled()) return;
-    var meta = metadata(data);
+    var meta = metadata(playback.data);
+    if (meta && meta.mediaType === 'tv' && !(meta.season && meta.episode)) return Lampa.Noty.show('Не удалось понять, какая это серия');
+    playback.finding = true;
+    Lampa.Noty.show('Ищу субтитры' + (meta && meta.episode ? ' к S' + meta.season + ' E' + meta.episode : '') + '…');
     resolveMetadata(meta, function (resolved) {
-      if (my !== session || !resolved) return;
-      searchMeta(resolved, function (results) { applySearch(resolved, results, my); });
+      searchMeta(resolved, function (results) {
+        playback.finding = false;
+        applySearch(resolved, results, my, function () {
+          if (!openSubs.length) return Lampa.Noty.show('Субтитры не найдены');
+          if (!playback.installed) return Lampa.Noty.show('Найденные субтитры не удалось добавить к этому видео');
+          if (Lampa.Controller.enabled().name === 'player_panel') $('.player-panel__subs').trigger('hover:enter');
+          else Lampa.Noty.show('Субтитры найдены, они в меню субтитров');
+        });
+      });
     });
   }
   function onSubs(e) {
@@ -597,57 +615,6 @@
     var key = text(storage('opensubtitles_api_key', ''));
     if (!key || !item || !item.osFileId) return done('');
     request(API + '/download', 'POST', { file_id: item.osFileId, sub_format: 'vtt' }, key, function (answer) { done(text(answer && answer.link)); }, function () { done(''); });
-  }
-  function prepareExternalItem(item, done) {
-    var meta = metadata(item);
-    resolveMetadata(meta, function (resolved) {
-      if (!resolved) return done();
-      searchMeta(resolved, function (results) {
-        var base = server();
-        if (base) {
-          var tracks = makeTracks(results, resolved);
-          if (tracks.length) {
-            item.subtitles = (Array.isArray(item.subtitles) ? item.subtitles : []).concat(tracks);
-            item.subs = item.subtitles;
-          }
-          return done();
-        }
-        var picked = results[0];
-        if (!picked) return done();
-        downloadDirect({ osFileId: picked.fileId }, function (url) {
-          if (url) {
-            var track = buildTrack(picked, url);
-            item.subtitles = (Array.isArray(item.subtitles) ? item.subtitles : []).concat([track]);
-            item.subs = item.subtitles;
-          }
-          done();
-        });
-      });
-    });
-  }
-  // Only for the external Android player: it takes the subtitles with the video, so they are looked for before it opens.
-  // Only the started episode gets them: a whole season would take a hundred requests.
-  // Back starts without them: the callers have already noted the video as started.
-  function prepare(first, done) {
-    if (!first || first.__opensubtitlesPrepared || !enabled() || !externalAndroid()) return done();
-    if (preparing) return;
-    preparing = true;
-    var over = false;
-    var finish = function () {
-      if (over) return;
-      over = true;
-      preparing = false;
-      Lampa.Loading.stop();
-      first.__opensubtitlesPrepared = true;
-      // TorBox's playlist holds its own object for the started episode, and DDD reads the subtitles from there
-      (Array.isArray(first.playlist) ? first.playlist : []).forEach(function (x) {
-        if (x && x !== first && x.url === first.url) x.subtitles = first.subtitles;
-      });
-      done();
-    };
-    Lampa.Loading.start(finish, 'Ищу субтитры… «Назад» — смотреть без них');
-    setTimeout(finish, 10000);
-    prepareExternalItem(first, finish);
   }
   function cardLanguageItems(results) {
     var counts = {};
@@ -919,21 +886,12 @@
     if (!Lampa.SettingsApi) return;
     if (!document.getElementById('opensubs-card-style')) { var css = document.createElement('style'); css.id = 'opensubs-card-style'; css.textContent = '.opensubs-full-info{opacity:.85}.opensubs-full-info span{white-space:nowrap}.opensubs-card-icon{width:24px;height:24px;vertical-align:-6px;margin-right:.35em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}.opensubs-card-content{display:flex;align-items:center;white-space:nowrap;opacity:1!important}.opensubs-card-count{font-size:.95em;margin-left:.25em}.opensubs-card-flag{width:22px;height:14px;object-fit:cover;border-radius:3px;vertical-align:-2px;margin-left:.2em;box-shadow:0 1px 2px rgba(0,0,0,.35)}.opensubs-card-flag--missing{opacity:.5;filter:grayscale(1)}.opensubs-track-flag{width:28px;height:18px;object-fit:cover;border-radius:4px;vertical-align:-4px;margin-right:.55em;box-shadow:0 1px 3px rgba(0,0,0,.35)}'; document.head.appendChild(css); }
     Lampa.SettingsApi.addComponent({ component: 'opensubtitles', name: 'Субтитры', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16v11H4z"/><path d="M8 20h8M12 16v4"/><path d="M7 9h10M7 12h6"/></svg>' });
-    Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_enabled', type: 'trigger', default: true }, field: { name: 'Субтитры', description: 'Автоматически добавлять внешние субтитры при запуске видео' } });
+    Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_enabled', type: 'trigger', default: true }, field: { name: 'Субтитры', description: 'Пункт «Найти субтитры» в меню субтитров плеера и языки субтитров на карточке' } });
     Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_home_enabled', type: 'trigger', default: false }, field: { name: 'Популярное с субтитрами', description: 'Популярные фильмы, для которых есть субтитры на ваших языках: ряд на главной и вкладка в поиске (вкладка — после перезапуска).' } });
     Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_languages_picker', type: 'button' }, field: { name: 'Предпочитаемые языки', description: 'Выберите языки в селекторе. Они будут первыми в меню субтитров.' }, onRender: function (item) { item.find('.settings-param__value').text(preferredCodes().map(function (x) { return x.toUpperCase(); }).join(', ')); }, onChange: function () { openPreferredLanguages(''); } });
     Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_provider_title', type: 'title' }, field: { name: 'OpenSubtitles' } });
     Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_api_key', type: 'input', values: '', default: '', placeholder: 'API key' }, field: { name: 'OpenSubtitles API key (необязательно)' , description: 'Ключ OpenSubtitles.com. На LampaX сервере задаётся через OPENSUBTITLES_API_KEY.' } });
     Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_server', type: 'input', values: '', default: '', placeholder: 'http://192.168.1.50:8790' }, field: { name: 'Адрес сервера субтитров', description: 'Оставьте пустым для адреса из настройки Lampac/Alloha.' } });
-  }
-  function installPlayerHook() {
-    if (!window.Lampa || !Lampa.Player || typeof Lampa.Player.play !== 'function' || Lampa.Player.__opensubtitlesHook) return;
-    Lampa.Player.__opensubtitlesHook = true;
-    var play = Lampa.Player.play;
-    Lampa.Player.play = function (data) {
-      var self = this;
-      prepare(data, function () { play.call(self, data); });
-    };
   }
   function searchPublic(item, done) {
     done = typeof done === 'function' ? done : function () {};
@@ -1074,7 +1032,7 @@
   window.OpenSubtitles = {
     enabled: enabled,
     summary: summaryPublic,
-    prepare: prepare,
+    find: findSubtitles,
     metadata: metadata,
     search: searchPublic,
     languages: function () { return languageList().join(','); },
@@ -1085,7 +1043,6 @@
   function start() {
     if (!window.Lampa) return;
     addSettings();
-    installPlayerHook();
     installCardInfo();
     installPopularSearch();
     installPopularHomeRow();
