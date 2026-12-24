@@ -3192,7 +3192,10 @@
         if (!title) return done(0);
         get('api/v2.1/films/search-by-keyword?keyword=' + encodeURIComponent(kpNorm(title)), function (json) {
           finish(json && json.films || []);
-        }, function () { done(0); }, net);
+        }, function () {
+          delete KP_ASKED[key]; // no answer is not «none»: asked again next time
+          done(0);
+        }, net);
       };
       if (!imdb) return byTitle();
       get('api/v2.2/films?imdbId=' + encodeURIComponent(imdb), function (json) {
@@ -3258,15 +3261,27 @@
     var CACHE_SIZE = 100;
     var CACHE_TIME = 1000 * 60 * 60;
 
+    // @module kp-get
+    // The API may take the connection and never answer (2026-12-24). Every source asks it twice before its own search, 15 s
+    // each time: a voice pressed in «Где смотреть» started a minute later. It answers within a second when it works, so one
+    // timeout is 6 s and then nobody asks for two minutes: the sources go on by the IMDb id.
+    var KP_TIMEOUT = 6000;
+    var KP_DOWN_MS = 120000;
+    var kp_down_until = 0;
     // net: a request of the caller's own (the «По сериям» probes run side by side; the shared one is cleared by each screen)
     function get(method, oncomplite, onerror, net) {
+      if (Date.now() < kp_down_until) return setTimeout(function () { onerror({ status: 0, statusText: 'timeout' }, 'timeout'); }, 0);
       var request = net || network$4;
+      var fail = function fail(a, c) {
+        if (a && a.statusText === 'timeout') kp_down_until = Date.now() + KP_DOWN_MS;
+        onerror(a, c);
+      };
       var use_proxy = total_cnt >= 10 && good_cnt > total_cnt / 2;
       if (!use_proxy) total_cnt++;
       var kp_prox = 'https://cors.kp556.workers.dev/';
       var url = 'https://kinopoiskapiunofficial.tech/';
       url += method;
-      request.timeout(15000);
+      request.timeout(KP_TIMEOUT);
       request.silent((use_proxy ? kp_prox : '') + url, function (json) {
         oncomplite(json);
       }, function (a, c) {
@@ -3274,22 +3289,23 @@
 
         if (use_proxy && (a.status == 429 || a.status == 451 || a.status == 0 && a.statusText !== 'timeout')) {
           proxy_cnt++;
-          request.timeout(15000);
+          request.timeout(KP_TIMEOUT);
           request.silent(kp_prox + url, function (json) {
             good_cnt++;
             oncomplite(json);
-          }, onerror, false, {
+          }, fail, false, {
             headers: {
               'X-API-KEY': Utils.decodeSecret([82, 90, 124, 99, 127, 5, 90, 6, 122, 6, 85, 80, 47, 123, 114, 83, 89, 83, 122, 12, 3, 13, 46, 123, 32, 84, 12, 85, 103, 83, 80, 95, 121, 53, 112, 7], atob('JDVLUHBhc3N3b3Jk'))
             }
           });
-        } else onerror(a, c);
+        } else fail(a, c);
       }, false, {
         headers: {
           'X-API-KEY': Utils.decodeSecret([51, 81, 93, 125, 95, 100, 57, 80, 94, 99, 52, 91, 14, 101, 82, 50, 58, 5, 94, 105, 98, 6, 15, 101, 0, 53, 111, 3, 67, 54, 49, 84, 88, 43, 80, 102], atob('JDRLUHBhc3N3b3Jk'))
         }
       });
     }
+    // @end kp-get
 
     function getComplite(method, oncomplite) {
       get(method, oncomplite, function () {
@@ -20743,12 +20759,13 @@
         var own = this.watch_probe ? this.kp_net || (this.kp_net = new Lampa.Reguest()) : undefined;
         if (!own) KP.clear();
         KP.getFromCache(api, function (json, cached) {
+          if (!network) return; // the screen was closed meanwhile
           var items = [];
           if (json.items && json.items.length) items = json.items;else if (json.films && json.films.length) items = json.films;
           if (!cached && items.length) KP.setCache(api, json);
           if (callback) callback(items);
         }, function (a, c) {
-          if (error) error(network.errorDecode(a, c));
+          if (error && network) error(network.errorDecode(a, c));
         }, own);
       };
 
@@ -22914,8 +22931,9 @@
         var entry = { res: res, labels: labels && labels.season ? labels.season.slice() : [], done: walked, all: status === 'none' || status === 'choose' || status === 'ok' && !cut };
         // a list placed before Lampa split a single TMDB season keeps TMDB's numbers, an anime's before the other
         // sources' season lists came (watch.alt) is not placed yet: neither is kept
-        // a list with a row still waiting for arm's answer (a Kodik part YummyAnime does not list) is not kept either
-        var unsure = !film && Lampa.Utils.countSeasons && Lampa.Utils.countSeasons(card) === 1 && !watch.splitOf(card) || altLate || rows.some(function (r) {
+        // a list with a row still waiting for arm's answer (a Kodik part YummyAnime does not list) is not kept either, nor
+        // «none» while Kinopoisk's API is silent: a source that knows titles only by its id could not look
+        var unsure = status === 'none' && Date.now() < kp_down_until || !film && Lampa.Utils.countSeasons && Lampa.Utils.countSeasons(card) === 1 && !watch.splitOf(card) || altLate || rows.some(function (r) {
           return watch.waiting(r.element);
         });
         if ((status === 'ok' || status === 'none') && !unsure) {
