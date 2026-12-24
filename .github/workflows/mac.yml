@@ -1,0 +1,92 @@
+# The Mac app (tools/build-mac.sh): built and started on a Mac runner, both processors' versions, then published to the release «mac»:
+# https://github.com/EdemBey/lampa-torbox/releases/download/mac/LampaServer-Mac-AppleSilicon.dmg and …/LampaServer-Mac-Intel.dmg
+name: Mac
+
+on:
+  push:
+    branches: [master]
+    paths: &paths ['server/**', 'plugin/**', 'tools/build-ultra.mjs', 'tools/build-mac.sh', 'tools/mac-files.sh', '.github/workflows/mac.yml']
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Not cancelled by the next push (it waits instead): --clobber deletes the old files before the new ones are up.
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: sh tools/build-mac.sh
+        env:
+          VERSION: 1.1.${{ github.run_number }}
+      # the way a user runs it: from the dmg into Applications; the Intel one through Rosetta
+      - run: |
+          softwareupdate --install-rosetta --agree-to-license >/dev/null 2>&1 || true
+          DATA="$HOME/Library/Application Support/LampaX Server"
+          A="/Applications/LampaX Server.app"
+          ok() { echo "ok: $1"; }
+          fail() { cat "$DATA/server.log" || true; echo "failed: $1"; exit 1; }
+          up() { for i in $(seq 60); do curl -s http://127.0.0.1:8790/ | grep -q 'defaults\.js' && curl -s http://127.0.0.1:8790/ts/echo | grep -q MatriX && return 0; sleep 1; done; return 1; }
+          gone() { for i in $(seq 20); do pgrep -f 'LampaX Server.app/Contents/' >/dev/null || return 0; sleep 1; done; return 1; }
+          for dmg in AppleSilicon Intel; do
+            echo "== $dmg"
+            hdiutil attach -quiet -nobrowse -readonly -mountpoint "$RUNNER_TEMP/mnt" "dist/LampaServer-Mac-$dmg.dmg"
+            rm -rf "$A"; cp -R "$RUNNER_TEMP/mnt/LampaX Server.app" /Applications/
+            hdiutil detach -quiet "$RUNNER_TEMP/mnt"
+            codesign -v --strict "$A" || fail 'signature'
+            open "$A" --args --quiet
+            up || fail 'Lampa at :8790 and TorrServer through /ts'; ok 'Lampa at :8790 and TorrServer through /ts'
+            curl -s http://127.0.0.1:8790/smart/caps | grep -qE '"gpu":"(none|videotoolbox)"' || fail '/smart/caps'; ok '/smart/caps'
+            lsof -nP -iTCP:18790 -sTCP:LISTEN | tail -n +2 | grep -qv '127.0.0.1:18790' && fail 'TorrServer is on the network'; ok 'TorrServer only on this Mac'
+            grep -q '#TORBOX_KEY=' "$DATA/settings.txt" || fail 'settings.txt'; ok 'settings.txt'
+            "$A/Contents/Resources/bin/ffmpeg" -v error -f lavfi -i testsrc=s=256x256:d=0.3 -c:v libx264 -f null - || fail 'ffmpeg with libx264'; ok 'ffmpeg with libx264'
+            "$A/Contents/Resources/bin/curl-impersonate" --impersonate chrome152 -sS -o /dev/null https://www.google.com/ || fail 'curl-impersonate'; ok 'curl-impersonate'
+            "$A/Contents/Resources/bin/ffmpeg" -hide_banner -encoders 2>/dev/null | grep -q h264_videotoolbox || fail 'ffmpeg with VideoToolbox'; ok 'ffmpeg with VideoToolbox'
+            pkill -9 -f 'Resources/bin/node'; pkill -9 -f 'Resources/bin/TorrServer'; sleep 5
+            up || fail 'starts again what crashed'; ok 'starts again what crashed'
+            pkill -9 -f 'Contents/MacOS/LampaServer'; sleep 1
+            open "$A"; sleep 5 # with the window with the address: it must not keep the app from quitting
+            up && pgrep -f 'Contents/MacOS/LampaServer' >/dev/null || fail 'starts over what a killed run left'; ok 'starts over what a killed run left'
+            pkill -TERM -f 'Contents/MacOS/LampaServer'
+            gone || fail 'quits with node and TorrServer'; ok 'quits with node and TorrServer'
+            # the smart stream's own tests with this app's node and ffmpeg
+            (PATH="$A/Contents/Resources/bin:$PATH"; node server/smart.test.mjs) || fail 'smart stream tests'
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: dist/*.dmg
+          compression-level: 0
+
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac
+      # one fixed release, its files replaced on every build: the download links never change
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes='LampaServer-Mac-AppleSilicon.dmg — для Mac с процессором M1 и новее, LampaServer-Mac-Intel.dmg — для Mac с Intel; нужна macOS 13.5 или новее. Откройте файл и перетащите LampaX Server в «Программы». При первом запуске macOS скажет, что не может проверить приложение: нажмите «Готово», затем Системные настройки → Конфиденциальность и безопасность → внизу «Всё равно открыть». Значок Lampa появится в строке меню вверху экрана, там адрес для браузера и Media Station X. Пересобирается с каждым изменением сервера.'
+          gh release view mac -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create mac -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title 'Сервер для Mac' --notes "$notes"
+          gh release edit mac -R "$GITHUB_REPOSITORY" --title 'Сервер для Mac' --notes "$notes"
+          gh release upload mac LampaServer-Mac-AppleSilicon.dmg LampaServer-Mac-Intel.dmg -R "$GITHUB_REPOSITORY" --clobber
+          # the tag follows too, so the release's «Source code» archives are this build's code, not the first one's
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/mac" -f sha="$GITHUB_SHA" -F force=true >/dev/null

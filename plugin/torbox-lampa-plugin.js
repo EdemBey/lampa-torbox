@@ -5923,9 +5923,9 @@ try {
       torbox_smart_downloading: { ru: 'TorBox ещё скачивает этот релиз. Попробуйте позже или выберите другой.', en: 'TorBox is still downloading this release. Try later or pick another one.', uk: 'TorBox ще завантажує цей реліз. Спробуйте пізніше або оберіть інший.' },
       torbox_smart_failed: { ru: 'TorBox не смог скачать этот релиз. Выберите другой.', en: 'TorBox couldn’t download this release. Pick another one.', uk: 'TorBox не зміг завантажити цей реліз. Оберіть інший.' },
       torbox_smart_gpu_none: {
-        ru: 'На сервере видеокарта не найдена — нужен сервер для Windows с видеокартой NVIDIA, Intel или AMD или ./start.sh на Linux с Intel/AMD/NVIDIA; на Mac — сервер без Docker (server/mac.sh); в Docker на Mac и Windows недоступно',
-        en: 'No GPU found on the server: use the Windows server with an NVIDIA, Intel or AMD card, or ./start.sh on Linux with Intel/AMD/NVIDIA; on a Mac, the server without Docker (server/mac.sh); not available in Docker on Mac or Windows',
-        uk: 'На сервері відеокарту не знайдено: потрібен сервер для Windows з відеокартою NVIDIA, Intel або AMD або ./start.sh на Linux з Intel/AMD/NVIDIA; на Mac — сервер без Docker (server/mac.sh); у Docker на Mac і Windows недоступно',
+        ru: 'На сервере видеокарта не найдена — нужен сервер для Windows с видеокартой NVIDIA, Intel или AMD или ./start.sh на Linux с Intel/AMD/NVIDIA; на Mac с Apple Silicon — приложение LampaX Server; в Docker на Mac и Windows недоступно',
+        en: 'No GPU found on the server: use the Windows server with an NVIDIA, Intel or AMD card, or ./start.sh on Linux with Intel/AMD/NVIDIA; on a Mac with Apple silicon, the LampaX Server app; not available in Docker on Mac or Windows',
+        uk: 'На сервері відеокарту не знайдено: потрібен сервер для Windows з відеокартою NVIDIA, Intel або AMD або ./start.sh на Linux з Intel/AMD/NVIDIA; на Mac з Apple Silicon — застосунок LampaX Server; у Docker на Mac і Windows недоступно',
       },
       torbox_smart_gpu_found: { ru: 'Видеокарта найдена', en: 'GPU found', uk: 'Відеокарту знайдено' },
       torbox_smart_maxh_name: { ru: 'Максимальное качество при перекодировании', en: 'Maximum quality when transcoding', uk: 'Максимальна якість під час перекодування' },
