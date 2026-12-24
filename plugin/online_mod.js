@@ -3126,14 +3126,23 @@
     // @end ru-title
 
     // @module kp-table
-    // The Kinopoisk id by the IMDb id from our own table (github.com/EdemBey/kp-mirror: Wikidata's, daily, a few KB a file).
+    // The Kinopoisk id by the TMDB id, else by the IMDb id, from our own tables (github.com/EdemBey/kp-mirror: daily, a few KB a file).
     // Asked before Kinopoisk's unofficial API, which has a daily limit and may be silent. 0: not in the table, or no answer.
     var KP_FILES = {};
     var kp_table_down = 0; // no answer: not asked for two minutes, so that no source waits for it again
-    function kpByImdb(imdb, done) {
-      var n = /^tt\d+$/.test(imdb || '') ? +imdb.slice(2) : 0;
-      if (!n) return done(0);
-      var name = ('00' + n % 1024).slice(n % 1024 > 999 ? -4 : -3);
+    function kpByTable(movie, done) {
+      var imdb = function imdb() { kpInTable('i', /^tt\d+$/.test(movie.imdb_id || '') ? +movie.imdb_id.slice(2) : 0, done); };
+      if (!kpTmdb(movie)) return imdb();
+      kpInTable(movie.name ? 't' : 'm', +movie.id, function (id) { id ? done(id) : imdb(); });
+    }
+    // The card's TMDB number; '' for a card of another catalogue
+    function kpTmdb(movie) {
+      return !movie.source || movie.source === 'tmdb' || movie.source === 'cub' ? movie.id : '';
+    }
+    // dir: m films by TMDB id, t series by TMDB id, i both by IMDb id
+    function kpInTable(dir, n, done) {
+      if (!(n > 0)) return done(0);
+      var name = dir + '/' + ('00' + n % 1024).slice(n % 1024 > 999 ? -4 : -3);
       var file = KP_FILES[name];
       if (!file && Date.now() < kp_table_down) return done(0);
       if (file) return file.wait ? file.wait.push([n, done]) : done(+file.ids[n] || 0);
@@ -3152,7 +3161,7 @@
       };
       var net = new Lampa.Reguest();
       net.timeout(5000);
-      net.silent('https://edembey.github.io/kp-mirror/i/' + name + '.json', finish, function () { finish(null); });
+      net.silent('https://edembey.github.io/kp-mirror/' + name + '.json', finish, function () { finish(null); });
     }
     // What the table lacks (new titles): the helper asks Alloha by the ids, then by the exact name and year, and remembers it
     // (server/kp.mjs). One question a card for all the sources; 0: not found, no helper or no answer.
@@ -3162,8 +3171,7 @@
       var server = helperServer();
       if (!server || !movie.id) return done(0);
       var tv = !!movie.name;
-      var tmdb = !movie.source || movie.source === 'tmdb' || movie.source === 'cub' ? movie.id : '';
-      var url = server + '/kp?type=' + (tv ? 'tv' : 'movie') + '&imdb=' + encodeURIComponent(movie.imdb_id || '') + '&tmdb=' + tmdb
+      var url = server + '/kp?type=' + (tv ? 'tv' : 'movie') + '&imdb=' + encodeURIComponent(movie.imdb_id || '') + '&tmdb=' + kpTmdb(movie)
         + '&name=' + encodeURIComponent(name || '') + '&year=' + String(movie.release_date || movie.first_air_date || '').slice(0, 4);
       var had = KP_HELPER[url];
       if (!had && Date.now() < kp_helper_down) return done(0);
@@ -3291,12 +3299,12 @@
           done(0);
         }, net);
       };
-      if (!imdb) return byTitle();
-      kpByImdb(imdb, function (id) {
+      kpByTable(movie, function (id) {
         if (id) {
           KP_OF[key] = id;
           return done(id);
         }
+        if (!imdb) return byTitle();
         get('api/v2.2/films?imdbId=' + encodeURIComponent(imdb), function (json) {
           var items = json && json.items || [];
           if (items.length) finish(items);else byTitle();
@@ -21174,7 +21182,7 @@
               _this5.extendChoice();
               sources[balanser].search(object, id);
             };
-            kpByImdb(object.movie.imdb_id, function (id) {
+            kpByTable(object.movie, function (id) {
               id || !own_title ? found(id) : kpByHelper(object.movie, query, found);
             });
           } else unknown();

@@ -1,4 +1,4 @@
-// online_mod.js kpByImdb: our own table of Kinopoisk ids, one request a file for all the sources that ask at once
+// online_mod.js kpByTable: our own tables of Kinopoisk ids, one request a file for all the sources that ask at once
 import assert from 'node:assert';
 import { read, slice } from './_slice.mjs';
 
@@ -7,9 +7,9 @@ let reply;
 let now = 1e12;
 const Lampa = { Reguest: function () { this.timeout = () => {}; this.silent = this.native = (url, ok, fail) => { asked.push(url); reply = { ok, fail }; }; } };
 let server = 'http://s';
-const { kpByImdb, kpByHelper } = new Function('Lampa', 'Date', 'helperServer', 'helperToken', slice(read('online_mod.js'), 'kp-table') + '\nreturn { kpByImdb, kpByHelper };')(Lampa, { now: () => now }, () => server, () => '');
+const { kpByTable, kpByHelper } = new Function('Lampa', 'Date', 'helperServer', 'helperToken', slice(read('online_mod.js'), 'kp-table') + '\nreturn { kpByTable, kpByHelper };')(Lampa, { now: () => now }, () => server, () => '');
 const got = [];
-const ask = (imdb) => kpByImdb(imdb, (id) => got.push(id));
+const ask = (imdb_id) => kpByTable({ imdb_id }, (id) => got.push(id));
 
 ask('tt0133093');
 ask('tt0133093');
@@ -31,6 +31,22 @@ assert.deepEqual(asked.slice(1).map((u) => u.split('/').pop()), ['005.json', '00
 ask('');
 ask(undefined);
 assert.deepEqual(got, [0, 0, 0, 0]);
+
+// by the TMDB number first, films and series apart; what is not there, by the IMDb one
+got.length = asked.length = 0;
+now += 120001;
+const card = (movie) => kpByTable(movie, (id) => got.push(id));
+card({ id: 603, title: 'x', imdb_id: 'tt0000042' });
+assert.deepEqual(asked, ['https://edembey.github.io/kp-mirror/m/603.json']);
+reply.ok({ 603: 301 });
+card({ id: 603, name: 'x', source: 'cub', imdb_id: 'tt0000042' });
+assert.match(asked[1], /\/t\/603\.json$/);
+reply.ok({});
+assert.match(asked[2], /\/i\/042\.json$/);
+reply.ok({ 42: 7 });
+card({ id: 603, title: 'x', source: 'kp' }); // not TMDB's number
+assert.deepEqual(got, [301, 7, 0]);
+assert.equal(asked.length, 3);
 
 // the helper: one question for all the sources; without a helper none
 got.length = asked.length = 0;
