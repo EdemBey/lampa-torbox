@@ -3154,6 +3154,37 @@
       net.timeout(5000);
       net.silent('https://edembey.github.io/kp-mirror/i/' + name + '.json', finish, function () { finish(null); });
     }
+    // What the table lacks (new titles): the helper asks Alloha by the ids, then by the exact name and year, and remembers it
+    // (server/kp.mjs). One question a card for all the sources; 0: not found, no helper or no answer.
+    var KP_HELPER = {};
+    var kp_helper_down = 0;
+    function kpByHelper(movie, name, done) {
+      var server = helperServer();
+      if (!server || !movie.id) return done(0);
+      var tv = !!movie.name;
+      var tmdb = !movie.source || movie.source === 'tmdb' || movie.source === 'cub' ? movie.id : '';
+      var url = server + '/kp?type=' + (tv ? 'tv' : 'movie') + '&imdb=' + encodeURIComponent(movie.imdb_id || '') + '&tmdb=' + tmdb
+        + '&name=' + encodeURIComponent(name || '') + '&year=' + String(movie.release_date || movie.first_air_date || '').slice(0, 4);
+      var had = KP_HELPER[url];
+      if (!had && Date.now() < kp_helper_down) return done(0);
+      if (had) return had.wait ? had.wait.push(done) : done(had.id);
+      had = KP_HELPER[url] = { wait: [done] };
+      var finish = function finish(json) {
+        var wait = had.wait;
+        had.wait = null;
+        had.id = +(json && json.kp) || 0;
+        if (!json) {
+          delete KP_HELPER[url];
+          kp_helper_down = Date.now() + 120000;
+        }
+        wait.forEach(function (f) {
+          try { f(had.id); } catch (e) {} // one source's error must not leave the others waiting
+        });
+      };
+      var net = new Lampa.Reguest();
+      net.timeout(8000);
+      net["native"](url + helperToken(), finish, function () { finish(null); });
+    }
     // @end kp-table
 
     // @module kp-decide
@@ -21134,16 +21165,23 @@
             _this5.extendChoice();
 
             sources[balanser].search(object, kp_id);
-          } else if (!object.clarification && object.movie.imdb_id && kp_sources.indexOf(balanser) >= 0) {
+          } else if (!object.clarification && (object.movie.imdb_id || own_title) && kp_sources.indexOf(balanser) >= 0) {
             var run = find_run;
-            kpByImdb(object.movie.imdb_id, function (id) {
+            var found = function found(id) {
               if (!network || run !== find_run) return; // the screen was closed or another source picked meanwhile
-              if (!id) return kp_search_imdb();
+              if (!id) return object.movie.imdb_id ? kp_search_imdb() : unknown();
               rememberKp(object.movie, { kp_id: id }, own_title);
               _this5.extendChoice();
               sources[balanser].search(object, id);
+            };
+            kpByImdb(object.movie.imdb_id, function (id) {
+              id || !own_title ? found(id) : kpByHelper(object.movie, query, found);
             });
-          } else if (search_sources.indexOf(balanser) >= 0) {
+          } else unknown();
+        };
+
+        var unknown = function unknown() {
+          if (search_sources.indexOf(balanser) >= 0) {
             _this5.extendChoice();
 
             sources[balanser].search(object);

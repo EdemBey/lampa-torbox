@@ -20,7 +20,7 @@ else if (/\\/vorf$/.test(u)) out('200 OK', '{"token":"g"}');
 else out('404 Not Found', '');
 `, { mode: 0o755 });
 process.env.CURL_IMPERSONATE = fake;
-const { recoverOnce, searchQuery, searchAnswer, nameCards, isApiAnswer, trackOf, tokenFor } = await import('./alloha.mjs');
+const { recoverOnce, searchQuery, searchAnswer, isApiAnswer, trackOf, tokenFor } = await import('./alloha.mjs');
 
 // the server's own token wins; else a sent one is used and kept, then the kept one when none is sent
 assert.deepStrictEqual(tokenFor('own', 'abcdef12', ''), { token: 'own' });
@@ -39,10 +39,6 @@ assert.deepStrictEqual(searchAnswer('{"status":"success","data":{"iframe":"https
   { data: [{ type: 'Alloha', iframeUrl: 'https://a.stravers.live/?token_movie=m&token=t' }] });
 assert.deepStrictEqual(searchAnswer('{"status":"error","error_info":"not movie"}'), { data: [] });
 assert.deepStrictEqual(searchAnswer('junk'), { data: [] });
-assert.deepStrictEqual(nameCards('{"status":"success","data":[{"name":"Тяжёлый люкс","original_name":"Тяжёлый люкс","year":2026,"id_kp":12643436,"id_imdb":null,"category":"Сериал"},{"name":"no id"}]}'),
-  [{ kp_id: 12643436, imdb_id: '', title: 'Тяжёлый люкс', orig_title: 'Тяжёлый люкс', year: '2026', serial: true }]);
-assert.deepStrictEqual(nameCards('{"status":"error"}'), []);
-assert.deepStrictEqual(nameCards('junk'), []);
 
 // the mirror is asked unless api.alloha.tv answered its JSON
 assert.ok(isApiAnswer(200, '{"status":"success"}'));

@@ -5,8 +5,9 @@ import { read, slice } from './_slice.mjs';
 const asked = [];
 let reply;
 let now = 1e12;
-const Lampa = { Reguest: function () { this.timeout = () => {}; this.silent = (url, ok, fail) => { asked.push(url); reply = { ok, fail }; }; } };
-const kpByImdb = new Function('Lampa', 'Date', slice(read('online_mod.js'), 'kp-table') + '\nreturn kpByImdb;')(Lampa, { now: () => now });
+const Lampa = { Reguest: function () { this.timeout = () => {}; this.silent = this.native = (url, ok, fail) => { asked.push(url); reply = { ok, fail }; }; } };
+let server = 'http://s';
+const { kpByImdb, kpByHelper } = new Function('Lampa', 'Date', 'helperServer', 'helperToken', slice(read('online_mod.js'), 'kp-table') + '\nreturn { kpByImdb, kpByHelper };')(Lampa, { now: () => now }, () => server, () => '');
 const got = [];
 const ask = (imdb) => kpByImdb(imdb, (id) => got.push(id));
 
@@ -30,4 +31,22 @@ assert.deepEqual(asked.slice(1).map((u) => u.split('/').pop()), ['005.json', '00
 ask('');
 ask(undefined);
 assert.deepEqual(got, [0, 0, 0, 0]);
+
+// the helper: one question for all the sources; without a helper none
+got.length = asked.length = 0;
+const show = { id: 337738, name: 'Severe Luxury', imdb_id: 'tt52720249', first_air_date: '2026-11-13', source: 'tmdb' };
+const help = (movie) => kpByHelper(movie, 'Люкс', (id) => got.push(id));
+help(show);
+help(show);
+assert.deepEqual(asked, ['http://s/kp?type=tv&imdb=tt52720249&tmdb=337738&name=' + encodeURIComponent('Люкс') + '&year=2026']);
+reply.ok({ kp: 12643436 });
+help(show);
+assert.deepEqual(got.splice(0), [12643436, 12643436, 12643436]);
+help({ id: 5, title: 'x', source: 'kp' });
+assert.match(asked[1], /type=movie&imdb=&tmdb=&/); // not TMDB's number
+reply.fail();
+server = '';
+help(show);
+assert.deepEqual(got, [0, 0]);
+assert.equal(asked.length, 2);
 console.log('kp-table ok');
