@@ -26,7 +26,10 @@ answered('{"status":"error","error_info":"not movies"}');
 assert.throws(() => answered('<html>'));
 assert.equal(sure([luxury, { ...luxury, id_kp: 5 }]), 0); // two of them
 const one = JSON.stringify({ status: 'success', data: { id_kp: 404900, seasons: { 1: {} } } });
-assert.deepEqual([idCard(one, true), idCard(one, false), idCard(none, true), idCard('junk', true)], [404900, 0, 0, 0]);
+const tv = { serial: true, imdb: 'tt0903747' };
+assert.deepEqual([idCard(one, tv), idCard(one, { ...tv, serial: false }), idCard(none, tv), idCard('junk', tv)], [404900, 0, 0, 0]);
+const by = (id_imdb) => JSON.stringify({ status: 'success', data: { id_kp: 404900, id_imdb, seasons: {} } });
+assert.deepEqual([idCard(by('tt0903747'), tv), idCard(by('tt1'), tv), idCard(by('tt1'), { ...tv, imdb: '' })], [404900, 0, 404900]); // another IMDb id: another title
 assert.equal(kpQuery(new URLSearchParams('imdb=x&tmdb=1%26kp%3D2')), null);
 
 const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'kp-')), 'sub', 'kp.json');
