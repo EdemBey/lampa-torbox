@@ -3,7 +3,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { queryOf, parsePath, decide, capsFrom, mediaPlaylist, masterPlaylist, durations, fixedStarts, ffmpegArgs, copyArgs, codecString, parseCues, allowedUrl, registerSource, fetchSource, sourceState, jobs, mkvIndex, NoIndex, bounds, cut, gpuInfo, handleSmart, getJob, startJob, killAll, segment, subSegment } from './smart.mjs';
+import { queryOf, parsePath, decide, capsFrom, mediaPlaylist, masterPlaylist, durations, fixedStarts, ffmpegArgs, copyArgs, codecString, parseCues, allowedUrl, registerSource, fetchSource, findEncoder, sourceState, jobs, mkvIndex, NoIndex, bounds, cut, gpuInfo, handleSmart, getJob, startJob, killAll, segment, subSegment } from './smart.mjs';
 import { Readable } from 'node:stream';
 
 const H = 'a'.repeat(40);
@@ -126,23 +126,27 @@ assert.equal(a.filter((x) => x === 'aac').length, 2);
 assert.ok(a.includes('pipe:3') && a.includes('webvtt'));
 assert.ok(a.every((x) => typeof x === 'string'));
 const g = decide(mk('hevc', ['dts']), caps('gpu=1&maxh=720'), { decoders: ['hevc'] }, false);
-a = ffmpegArgs({ src: 's', dir: '/d', seg: 0, d: g, hw: 'h264_vaapi' });
+a = ffmpegArgs({ src: 'http://s', dir: '/d', seg: 0, d: g, hw: 'h264_vaapi' });
 assert.ok(a.includes('h264_vaapi') && !a.includes('libx264'));
 assert.ok(a.includes('scale_vaapi=w=-2:h=min(720\\,ih):format=nv12'));
 assert.equal(a[a.indexOf('-hwaccel') + 1], 'vaapi');
 assert.ok(!a.includes('-ss'));
-a = ffmpegArgs({ src: 's', dir: '/d', seg: 0, d: decide(mk('av1', ['dts']), caps('gpu=1'), { decoders: ['hevc'] }, false), hw: 'h264_vaapi' });
+a = ffmpegArgs({ src: 'http://s', dir: '/d', seg: 0, d: decide(mk('av1', ['dts']), caps('gpu=1'), { decoders: ['hevc'] }, false), hw: 'h264_vaapi' });
 assert.ok(a.includes('h264_vaapi') && !a.includes('-hwaccel') && a.some((x) => /hwupload/.test(x)), 'no hardware decoder: software decode, hardware encode');
 // a Windows card: software decode, frames in nv12 to its encoder, key frames as IDR; no VAAPI device
-for (const [enc, idr] of [['h264_nvenc', '-forced-idr']]) {
-  a = ffmpegArgs({ src: 's', dir: '/d', seg: 0, d: decide(mk('hevc', ['dts']), caps('gpu=1&maxh=720'), { enc, decoders: [] }, false), hw: enc });
+for (const [enc, idr] of [['h264_nvenc', '-forced-idr'], ['h264_qsv', '-forced_idr'], ['h264_amf', '-forced_idr']]) {
+  a = ffmpegArgs({ src: 'http://s', dir: '/d', seg: 0, d: decide(mk('hevc', ['dts']), caps('gpu=1&maxh=720'), { enc, decoders: [] }, false), hw: enc });
   assert.equal(a[a.indexOf('-c:v') + 1], enc);
   assert.equal(a[a.indexOf('-vf') + 1], 'scale=-2:min(720\\,ih),format=nv12');
   assert.equal(a[a.indexOf(idr) + 1], '1');
+  assert.equal(a[a.indexOf('-level') + 1], enc === 'h264_qsv' ? '40' : '4.0');
   assert.ok(!a.includes('libx264') && !a.includes('-hwaccel') && !a.includes('-vaapi_device') && a.includes('-force_key_frames'), enc);
 }
+// a Mac: decoded by VideoToolbox too, one key frame a segment
+a = ffmpegArgs({ src: 'http://s', dir: '/d', seg: 0, d: decide(mk('hevc', ['dts']), caps('gpu=1'), { enc: 'h264_videotoolbox', decoders: [] }, false), hw: 'h264_videotoolbox' });
+assert.ok(a[a.indexOf('-hwaccel') + 1] === 'videotoolbox' && a.indexOf('-hwaccel') < a.indexOf('-i') && a[a.indexOf('-g') + 1] === '600' && a.includes('-force_key_frames'));
 // a card the client did not ask for, or a copy job, leaves the card alone
-assert.ok(ffmpegArgs({ src: 's', dir: '/d', seg: 0, d: decide(mk('hevc', ['dts']), caps(), null, false), hw: 'h264_nvenc' }).includes('libx264'));
+assert.ok(ffmpegArgs({ src: 'http://s', dir: '/d', seg: 0, d: decide(mk('hevc', ['dts']), caps(), null, false), hw: 'h264_nvenc' }).includes('libx264'));
 a = copyArgs(decide(mk('hevc', ['dts', 'ac3'], [sub('subrip', 'rus')]), caps('hevc=1'), null, true));
 assert.ok(a.includes('copy') && a.includes('hvc1') && a.includes('pipe:3') && a.includes('pipe:4') && a.includes('pipe:5') && a.includes('pipe:6'));
 assert.ok(!copyArgs({ codec: 'h264', audio: [], subs: [] }).includes('hvc1'));
@@ -153,7 +157,7 @@ assert.ok(!copyArgs({ codec: 'h264', audio: [], subs: [] }).includes('hvc1'));
   assert.deepEqual(off(copyArgs(dd)), ['1', '1.5', '1.5']);
   assert.deepEqual(off(copyArgs({ ...dd, adelay: -250 })), ['1', '0.75', '0.75']);
   assert.deepEqual(off(copyArgs({ ...dd, adelay: 0 })), ['1', '1', '1']);
-  const x = ffmpegArgs({ src: 's', dir: '/d', seg: 2, d: decide(mk('hevc', ['dts']), caps('adelay=500'), null, false), hw: null });
+  const x = ffmpegArgs({ src: 'http://s', dir: '/d', seg: 2, d: decide(mk('hevc', ['dts']), caps('adelay=500'), null, false), hw: null });
   assert.deepEqual(off(x), ['12', '12.5']);
 }
 assert.match(queryOf(caps('adelay=500&sid=a')), /maxh=1080&adelay=500&sid=a$/);
@@ -167,7 +171,7 @@ assert.deepEqual(parseCues('\n\n00:00:01.500 --> 00:00:03.000\nHi\n\n00:01:00.00
   const res = { writeHead() {}, end(b) { out = b; } };
   assert.equal(handleSmart({ method: 'GET' }, res, new URL('http://x/smart/caps'), 'http://t'), true);
   for (let i = 0; i < 50 && !out; i++) await new Promise((r) => setTimeout(r, 100));
-  assert.match(JSON.parse(out).gpu, process.platform === 'win32' ? /^(none|nvenc)$/ : fs.existsSync('/dev/dri/renderD128') ? /^vaapi$/ : /^none$/);
+  assert.match(JSON.parse(out).gpu, process.platform === 'win32' ? /^(none|nvenc|qsv|amf)$/ : fs.existsSync('/dev/dri/renderD128') ? /^vaapi$/ : /^(none|videotoolbox)$/);
 }
 
 // real Matroska through the index and the cutter (needs ffmpeg on the machine)
@@ -296,6 +300,34 @@ await assert.rejects(cut(Readable.from([Buffer.from([0, 0, 0, 1, 0x6d, 0x64, 0x6
   assert.deepEqual(calls.map((c) => c.split('/')[2]), ['cdn.test', 'link.test', 'cdn.test'], 'a dead CDN URL is resolved once more, then the link is dead');
   assert.equal(sourceState(srcObj).status, 410);
   globalThis.fetch = real;
+}
+// the encoder: VAAPI first when its device is there, NVENC when that fails or there is none, else the CPU; on Windows NVENC, Quick Sync, AMF,
+// each accepted only when its 13 s clip comes out in 6 s segments
+{
+  // works: encoders that encode; bad: encoders that encode but cut at 10 s; the fake ffmpeg writes the playlist the way ffmpeg's hls muxer would
+  const pick = async (vaapi, win, works, bad = []) => {
+    const asked = [];
+    const enc = await findEncoder(vaapi, async (a) => {
+      const e = a[a.indexOf('-c:v') + 1]; asked.push(e);
+      if (!works.includes(e)) return false;
+      if (a.includes('-f') && a[a.indexOf('-f') + 1] === 'lavfi' && a.includes('hls')) {
+        assert.ok(!a.includes('-reconnect') && a.includes('-hls_time'));
+        fs.writeFileSync(a[a.length - 1], (bad.includes(e) ? [10, 3] : [6, 6, 1]).map((x) => `#EXTINF:${x}.000000,\nv0.ts\n`).join(''));
+      }
+      return true;
+    }, win);
+    return [enc, asked.join()];
+  };
+  assert.deepEqual(await pick(true, false, ['h264_vaapi', 'h264_nvenc']), ['h264_vaapi', 'h264_vaapi']);
+  assert.deepEqual(await pick(true, false, ['h264_nvenc']), ['h264_nvenc', 'h264_vaapi,h264_nvenc']);
+  assert.deepEqual(await pick(false, false, ['h264_nvenc']), ['h264_nvenc', 'h264_nvenc']);
+  assert.deepEqual(await pick(true, false, ['h264_qsv', 'h264_amf']), [null, 'h264_vaapi,h264_nvenc,h264_videotoolbox'], 'Quick Sync and AMF are for Windows only');
+  assert.deepEqual(await pick(false, true, ['h264_nvenc', 'h264_qsv', 'h264_amf']), ['h264_nvenc', 'h264_nvenc']);
+  assert.deepEqual(await pick(false, true, ['h264_qsv', 'h264_amf']), ['h264_qsv', 'h264_nvenc,h264_qsv']);
+  assert.deepEqual(await pick(false, true, ['h264_amf']), ['h264_amf', 'h264_nvenc,h264_qsv,h264_amf']);
+  assert.deepEqual(await pick(false, true, ['h264_nvenc', 'h264_qsv', 'h264_amf'], ['h264_nvenc', 'h264_qsv']), ['h264_amf', 'h264_nvenc,h264_qsv,h264_amf'], 'a card that ignores the key frames is passed over');
+  assert.deepEqual(await pick(false, true, [], []), [null, 'h264_nvenc,h264_qsv,h264_amf,h264_videotoolbox']);
+  assert.deepEqual(await pick(false, true, ['h264_amf'], ['h264_amf']), [null, 'h264_nvenc,h264_qsv,h264_amf,h264_videotoolbox']);
 }
 await gpuInfo();
 console.log('smart OK');
