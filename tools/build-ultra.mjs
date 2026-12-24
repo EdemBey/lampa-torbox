@@ -35,7 +35,10 @@ const head = [
   '// Install: ' + 'https://edembey.github.io/lampa-torbox/ultra.js',
 ].join('\n');
 
+// Chrome 44 (the WebView of Android 6) has no NodeList.forEach, which several plugins call.
+const polyfill = '\nif (!NodeList.prototype.forEach) NodeList.prototype.forEach = Array.prototype.forEach;\n';
+
 // Once a page: Lampa adds a random reset= to a non-IP plugin URL and loads it again on later events, and not every
 // plugin guards itself (online_mod's buttons came four times). A block, not a function: plugins' globals stay global.
-fs.writeFileSync(new URL('ultra.js', root), head + '\nif (!window.lx_ultra_loaded) {\nwindow.lx_ultra_loaded = true;' + parts.join('') + '\nwindow.lx_ultra_done = true;\n}\n');
+fs.writeFileSync(new URL('ultra.js', root), head + '\nif (!window.lx_ultra_loaded) {\nwindow.lx_ultra_loaded = true;' + polyfill + parts.join('') + '\nwindow.lx_ultra_done = true;\n}\n');
 console.log('ultra.js:', list.length, 'plugins,', fs.statSync(new URL('ultra.js', root)).size, 'bytes');

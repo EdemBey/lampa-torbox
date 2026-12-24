@@ -73,7 +73,7 @@
     '.shots-player-segments{display:none!important}',
     'body.lxm .items-line.lxm-grid .scroll--horizontal{overflow:visible!important}',
     'body.lxm .items-line.lxm-grid .scroll--horizontal .scroll__content{overflow:visible!important;-webkit-transform:none!important;transform:none!important}',
-    'body.lxm .items-line.lxm-grid .scroll--horizontal .scroll__body{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.2em .8em;-webkit-transform:none!important;transform:none!important;width:auto!important}',
+    'body.lxm .items-line.lxm-grid .scroll--horizontal .scroll__body{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));grid-gap:1.2em .8em;-webkit-transform:none!important;transform:none!important;width:auto!important}',
     'body.lxm .items-line.lxm-grid .scroll--horizontal .scroll__body>*{width:auto!important;margin:0!important}',
     'body.lxm .items-line.lxm-grid .scroll--horizontal .scroll__body>*:nth-child(n+7){display:none!important}',
     'body.lxm .items-line.lxm-grid .scroll--horizontal .scroll__body.lxm-wide{grid-template-columns:repeat(2,minmax(0,1fr))}',
@@ -161,12 +161,15 @@
   }
 
   // ---- rows: a grid with «Ещё» at the end ----
+  // no CSS grid before Chrome 57 (the WebView of Android 6 and 7): the rows stay Lampa's own, their cards lost all width here
+  var GRID = !!(window.CSS && CSS.supports && CSS.supports('display', 'grid'));
   function row(line) {
     if (!line) return;
     var body = line.querySelector('.scroll__body');
     if (!line.lxm) {
       if (!body || !body.children.length) return; // looked at once its first items are there
       line.lxm = true;
+      if (!GRID) return;
       if (!standard(Array.prototype.map.call(body.children, function (c) { return c.className; }))) return;
       line.classList.add('lxm-grid');
       if (body.querySelector('.card-episode')) body.classList.add('lxm-wide');
