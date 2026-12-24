@@ -44,7 +44,7 @@ fs.writeFileSync(path.join(dir, 'msx', 'start.json'), '{"parameter":"content:{PR
   assert.ok(serveStatic({ method: 'GET', headers: {} }, r, '/big.bin', dir));
   await new Promise((k) => setTimeout(k, 50));
   r.destroy();
-  await new Promise((k) => setTimeout(k, 100));
+  for (let i = 0; i < 600 && !opened.destroyed; i++) await new Promise((k) => setTimeout(k, 50));
   fs.createReadStream = orig;
   assert.equal(opened.destroyed, true);
 }

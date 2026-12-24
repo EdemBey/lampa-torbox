@@ -7,6 +7,8 @@ import { queryOf, parsePath, decide, capsFrom, mediaPlaylist, masterPlaylist, du
 import { Readable } from 'node:stream';
 
 const H = 'a'.repeat(40);
+// waits for what must happen, up to 30 s: a fixed pause was too short on a busy CI machine
+const until = async (ok) => { for (let i = 0; i < 600 && !ok(); i++) await new Promise((r) => setTimeout(r, 50)); };
 const P = (f) => parsePath(`/smart/${H}/2/${f}`);
 assert.deepEqual(P('master.m3u8'), { hash: H, index: 2, kind: 'master.m3u8', track: 0, seg: 0, ext: '', file: 'master.m3u8' });
 assert.equal(P('a1_17.ts').kind, 'aseg');
@@ -170,7 +172,7 @@ assert.deepEqual(parseCues('\n\n00:00:01.500 --> 00:00:03.000\nHi\n\n00:01:00.00
   let out = '';
   const res = { writeHead() {}, end(b) { out = b; } };
   assert.equal(handleSmart({ method: 'GET' }, res, new URL('http://x/smart/caps'), 'http://t'), true);
-  for (let i = 0; i < 50 && !out; i++) await new Promise((r) => setTimeout(r, 100));
+  await until(() => out);
   assert.match(JSON.parse(out).gpu, process.platform === 'win32' ? /^(none|nvenc|qsv|amf)$/ : fs.existsSync('/dev/dri/renderD128') ? /^vaapi$/ : /^(none|videotoolbox)$/);
 }
 
@@ -196,7 +198,7 @@ if (spawnSync('ffmpeg', ['-version']).status === 0) {
   fs.createReadStream(f, { start: keys[from].at }).pipe(proc.stdin);
   const opts = { dir: out, starts, from };
   await Promise.all([cut(proc.stdio[3], { ...opts, prefix: 'v', timescale: 90000 }), cut(proc.stdio[4], { ...opts, prefix: 'a0_', timescale: 48000, tol: 0.11 })]);
-  await new Promise((r) => setTimeout(r, 200));
+  await until(() => !fs.readdirSync(out).some((n) => n.endsWith('.tmp'))); // renamed when the file has closed
   const names = fs.readdirSync(out).sort();
   assert.deepEqual(names.filter((n) => n.startsWith('v')), ['v3.m4s', 'v4.m4s', 'v5.m4s', 'v6.m4s', 'vinit.mp4']);
   assert.ok(names.includes('a0_3.m4s') && names.includes('a0_init.mp4') && !names.includes('a0_2.m4s'));
@@ -220,7 +222,7 @@ await assert.rejects(cut(Readable.from([Buffer.from([0, 0, 0, 1, 0x6d, 0x64, 0x6
   const job = getJob('http://127.0.0.1:9', H, 1, dc, caps('hevc=1&sid=gj'), 0, false, { keys: fk, header: Buffer.alloc(0), duration: 30 }, keys, keys.map((k) => k.t));
   assert.deepEqual(job.keys.map((k) => k.t), [0, 7, 13, 19.5, 26], 'job grid = playlist grid');
   assert.deepEqual(job.starts, [0, 7, 13, 19.5, 26]);
-  for (let i = 0; i < 50 && !job.failed; i++) await new Promise((r) => setTimeout(r, 100));
+  await until(() => job.failed);
   assert.equal(job.failed, true);
   assert.ok(job.fails >= 1);
   startJob(job, 2);
@@ -369,13 +371,13 @@ console.log('smart OK');
   // a client that leaves mid-segment closes the file (pipe left it open)
   let res = wr();
   await segment(res, jobStub, 'v0.ts', 0, 'v');
-  res.destroy(); await tick(100);
+  res.destroy(); await until(() => opened.at(-1).destroyed);
   assert.equal(opened.at(-1).destroyed, true, 'the segment file is closed when the client is gone');
   // a segment swept between the exists check and the open: the read error ends the request, not the process
   fs.createReadStream = () => { const s = origRS(path.join(dir, 'gone.ts')); opened.push(s); return s; };
   res = wr();
   await segment(res, jobStub, 'v0.ts', 0, 'v');
-  await tick(100);
+  await until(() => res.destroyed);
   assert.equal(res.destroyed, true);
   fs.createReadStream = origRS;
 
