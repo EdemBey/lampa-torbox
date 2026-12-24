@@ -43,9 +43,8 @@ grep -q 'defaults.js' "$OUT/lampa/index.html"
 cp server/lampa-modification.js "$OUT/lampa/plugins/modification.js"
 cp server/lampa-defaults.js "$OUT/lampa/defaults.js"
 
-# the helper: the same files the Dockerfile copies
-cp server/alloha.mjs server/alloha-sign.mjs server/body.mjs server/turbo.mjs server/rezka.mjs server/torbox.mjs \
-  server/static.mjs server/torrserver.mjs server/smart.mjs server/yani.mjs server/warp-check.mjs "$OUT/app/"
+cp server/*.mjs "$OUT/app/" # the helper
+rm "$OUT/app/"*.test.mjs
 # LampaServer.exe (server/windows/LampaServer.cs, the tray program that starts all this) is compiled on Windows:
 # .github/workflows/windows.yml adds it to this folder before the zip and the installer are made
 cp server/windows/lampa.ico "$OUT/"

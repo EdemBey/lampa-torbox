@@ -1,9 +1,11 @@
 # A new version: push an annotated tag, its text is what is new:
 #   git tag -a v1.2.0 --cleanup=whitespace -m "…" && git push origin v1.2.0
-# First start the Apple silicon app on such a Mac (ARCHS=arm64 sh tools/build-mac.sh): here it is built, but nothing can run it.
-# The Windows and Mac programs are built from the tag, the Windows and Intel ones tested, then the release of that version is made with all four files. Old
-# releases stay as they were; https://github.com/EdemBey/lampa-torbox/releases/latest/download/<file> is always the newest one.
-# The same tag also gives the Docker image its version (docker.yml).
+# All tests run again, the Windows and Mac programs are built from the tag, and the release is made as a draft nobody sees yet. The
+# Apple silicon app cannot run on GitHub's Mac: take that very file, start it on such a Mac, then publish:
+#   gh release download v1.2.0 -p '*AppleSilicon.dmg'
+#   gh release edit v1.2.0 --draft=false --latest
+# Publishing also builds the Docker image of that version (docker.yml). Old releases stay as they were;
+# https://github.com/EdemBey/lampa-torbox/releases/latest/download/<file> is always the newest one.
 name: Release
 
 on:
@@ -14,26 +16,29 @@ permissions:
   contents: read
 
 jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
   windows:
     uses: ./.github/workflows/windows.yml
   mac:
     uses: ./.github/workflows/mac.yml
 
   release:
-    needs: [windows, mac]
+    needs: [tests, windows, mac]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
       # the tag's own text: checkout fetches the commit only
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: windows
           path: files
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: mac
           path: files
@@ -50,4 +55,4 @@ jobs:
             echo '- **Linux:** команда в [инструкции](https://github.com/EdemBey/lampa-torbox#быстрый-старт).'
           } > notes.md
           gh release create "$GITHUB_REF_NAME" files/LampaServer-Setup.exe files/lampa-server-windows.zip files/LampaServer-Mac-AppleSilicon.dmg files/LampaServer-Mac-Intel.dmg \
-            -R "$GITHUB_REPOSITORY" --verify-tag --latest --title "LampaX Server ${GITHUB_REF_NAME#v}" --notes-file notes.md
+            -R "$GITHUB_REPOSITORY" --verify-tag --draft --title "LampaX Server ${GITHUB_REF_NAME#v}" --notes-file notes.md

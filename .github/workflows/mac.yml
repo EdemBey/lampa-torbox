@@ -1,13 +1,10 @@
 # The Mac app (tools/build-mac.sh): both processors' versions built, the Intel one started and tested. The Apple silicon one cannot run
-# here: start it on such a Mac before a version's tag. Called by release.yml for the tag; on master and in a pull request it only builds and tests.
+# here: it is started on such a Mac before a version's draft is published (release.yml). Called by release.yml for the tag; in a pull request that touches the app it only builds and tests.
 name: Mac
 
 on:
-  push:
-    branches: [master]
-    paths: ['server/**', 'plugin/**', 'tools/build-ultra.mjs', 'tools/build-mac.sh', 'tools/mac-files.sh', '.github/workflows/mac.yml']
   pull_request:
-    paths: ['server/**', 'plugin/**', 'tools/build-ultra.mjs', 'tools/build-mac.sh', 'tools/mac-files.sh', '.github/workflows/mac.yml']
+    paths: ['server/*.mjs', '!server/*.test.mjs', 'server/smart.test.mjs', 'server/lampa-*.js', 'tools/build-ultra.mjs', 'server/mac/**', 'server/windows/lampa.ico', 'server/mac.sh', 'tools/build-mac.sh', 'tools/mac-files.sh', '.github/workflows/mac.yml']
   workflow_dispatch:
   workflow_call:
 
@@ -16,17 +13,18 @@ permissions:
 
 concurrency:
   group: mac-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build:
     # an Intel Mac builds both: GitHub is often out of Apple silicon ones, and each time a job waits 15 minutes, fails and mails the owner
     runs-on: macos-15-intel
+    timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       - run: |
@@ -41,32 +39,30 @@ jobs:
           fail() { cat "$DATA/server.log" || true; echo "failed: $1"; exit 1; }
           up() { for i in $(seq 60); do curl -s http://127.0.0.1:8790/ | grep -q 'defaults\.js' && curl -s http://127.0.0.1:8790/ts/echo | grep -q MatriX && return 0; sleep 1; done; return 1; }
           gone() { for i in $(seq 20); do pgrep -f 'LampaX Server.app/Contents/' >/dev/null || return 0; sleep 1; done; return 1; }
-          for dmg in Intel; do
-            echo "== $dmg"
-            hdiutil attach -quiet -nobrowse -readonly -mountpoint "$RUNNER_TEMP/mnt" "dist/LampaServer-Mac-$dmg.dmg"
-            rm -rf "$A"; cp -R "$RUNNER_TEMP/mnt/LampaX Server.app" /Applications/
-            hdiutil detach -quiet "$RUNNER_TEMP/mnt"
-            codesign -v --strict "$A" || fail 'signature'
-            open "$A" --args --quiet
-            up || fail 'Lampa at :8790 and TorrServer through /ts'; ok 'Lampa at :8790 and TorrServer through /ts'
-            curl -s http://127.0.0.1:8790/smart/caps | grep -qE '"gpu":"(none|videotoolbox)"' || fail '/smart/caps'; ok '/smart/caps'
-            lsof -nP -iTCP:18790 -sTCP:LISTEN | tail -n +2 | grep -qv '127.0.0.1:18790' && fail 'TorrServer is on the network'; ok 'TorrServer only on this Mac'
-            grep -q '#TORBOX_KEY=' "$DATA/settings.txt" || fail 'settings.txt'; ok 'settings.txt'
-            "$A/Contents/Resources/bin/ffmpeg" -v error -f lavfi -i testsrc=s=256x256:d=0.3 -c:v libx264 -f null - || fail 'ffmpeg with libx264'; ok 'ffmpeg with libx264'
-            "$A/Contents/Resources/bin/curl-impersonate" --impersonate chrome152 -sS -o /dev/null https://www.google.com/ || fail 'curl-impersonate'; ok 'curl-impersonate'
-            "$A/Contents/Resources/bin/ffmpeg" -hide_banner -encoders 2>/dev/null | grep -q h264_videotoolbox || fail 'ffmpeg with VideoToolbox'; ok 'ffmpeg with VideoToolbox'
-            pkill -9 -f 'Resources/bin/node'; pkill -9 -f 'Resources/bin/TorrServer'; sleep 5
-            up || fail 'starts again what crashed'; ok 'starts again what crashed'
-            pkill -9 -f 'Contents/MacOS/LampaServer'; sleep 1
-            open "$A"; sleep 5 # with the window with the address: it must not keep the app from quitting
-            up && pgrep -f 'Contents/MacOS/LampaServer' >/dev/null || fail 'starts over what a killed run left'; ok 'starts over what a killed run left'
-            pkill -TERM -f 'Contents/MacOS/LampaServer'
-            gone || fail 'quits with node and TorrServer'; ok 'quits with node and TorrServer'
-            # the smart stream's own tests with this app's node and ffmpeg
-            (PATH="$A/Contents/Resources/bin:$PATH"; node server/smart.test.mjs) || fail 'smart stream tests'
-          done
-      - uses: actions/upload-artifact@v4
+          hdiutil attach -quiet -nobrowse -readonly -mountpoint "$RUNNER_TEMP/mnt" "dist/LampaServer-Mac-Intel.dmg"
+          cp -R "$RUNNER_TEMP/mnt/LampaX Server.app" /Applications/
+          hdiutil detach -quiet "$RUNNER_TEMP/mnt"
+          codesign -v --strict "$A" || fail 'signature'
+          open "$A" --args --quiet
+          up || fail 'Lampa at :8790 and TorrServer through /ts'; ok 'Lampa at :8790 and TorrServer through /ts'
+          curl -s http://127.0.0.1:8790/smart/caps | grep -qE '"gpu":"(none|videotoolbox)"' || fail '/smart/caps'; ok '/smart/caps'
+          lsof -nP -iTCP:18790 -sTCP:LISTEN | tail -n +2 | grep -qv '127.0.0.1:18790' && fail 'TorrServer is on the network'; ok 'TorrServer only on this Mac'
+          grep -q '#TORBOX_KEY=' "$DATA/settings.txt" || fail 'settings.txt'; ok 'settings.txt'
+          "$A/Contents/Resources/bin/ffmpeg" -v error -f lavfi -i testsrc=s=256x256:d=0.3 -c:v libx264 -f null - || fail 'ffmpeg with libx264'; ok 'ffmpeg with libx264'
+          "$A/Contents/Resources/bin/curl-impersonate" --impersonate chrome152 -sS -o /dev/null https://www.google.com/ || fail 'curl-impersonate'; ok 'curl-impersonate'
+          "$A/Contents/Resources/bin/ffmpeg" -hide_banner -encoders 2>/dev/null | grep -q h264_videotoolbox || fail 'ffmpeg with VideoToolbox'; ok 'ffmpeg with VideoToolbox'
+          pkill -9 -f 'Resources/bin/node'; pkill -9 -f 'Resources/bin/TorrServer'; sleep 5
+          up || fail 'starts again what crashed'; ok 'starts again what crashed'
+          pkill -9 -f 'Contents/MacOS/LampaServer'; sleep 1
+          open "$A"; sleep 5 # with the window with the address: it must not keep the app from quitting
+          up && pgrep -f 'Contents/MacOS/LampaServer' >/dev/null || fail 'starts over what a killed run left'; ok 'starts over what a killed run left'
+          pkill -TERM -f 'Contents/MacOS/LampaServer'
+          gone || fail 'quits with node and TorrServer'; ok 'quits with node and TorrServer'
+          # the smart stream's own tests with this app's node and ffmpeg
+          (PATH="$A/Contents/Resources/bin:$PATH"; node server/smart.test.mjs) || fail 'smart stream tests'
+      - uses: actions/upload-artifact@v7
         with:
           name: mac
           path: dist/*.dmg
+          retention-days: 3
           compression-level: 0

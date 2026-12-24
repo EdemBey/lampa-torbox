@@ -10,7 +10,7 @@ if (spawnSync('ffmpeg', ['-version']).status !== 0 || spawnSync('ffprobe', ['-ve
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'many-'));
 process.env.SMART_DIR = path.join(dir, 'work');
 process.env.SMART_TEST_HOSTS = 'link.test,cdn.test';
-const { handleSmart, jobs, killAll } = await import('./smart.mjs');
+const { handleSmart, jobs, killAll, startJob } = await import('./smart.mjs');
 
 const srt = path.join(dir, 's.srt');
 fs.writeFileSync(srt, '1\n00:00:02,000 --> 00:00:05,000\nHello\n\n2\n00:00:30,000 --> 00:00:33,000\nLater\n');
@@ -101,6 +101,7 @@ assert.equal(linkAsks, 0, 'later restarts read the cached CDN URL');
 {
   job.restarts = []; // the steps above used the restarts of this 30 s
   slow = 12000;
+  startJob(job, 2); // nothing made yet: a fast machine had the whole file ready here, and then no video request waits
   const pv = get('v9.m4s');
   await new Promise((r) => setTimeout(r, 1500));
   const pa = get('a0_1.m4s');

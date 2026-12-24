@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # Sourced from the repository's root by server/mac.sh (the server in a Terminal) and tools/build-mac.sh (the app): downloads the
 # Mac's node, ffmpeg, ffprobe, curl-impersonate and TorrServer into $BIN and makes Lampa with the plugins in $LAMPA.
 # Set before: ARCH (arm64 or x64), DL (kept downloads), BIN, LAMPA; a node in PATH builds ultra.js. Runs under set -eu.

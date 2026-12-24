@@ -37,5 +37,5 @@ const head = [
 
 // Once a page: Lampa adds a random reset= to a non-IP plugin URL and loads it again on later events, and not every
 // plugin guards itself (online_mod's buttons came four times). A block, not a function: plugins' globals stay global.
-fs.writeFileSync(new URL('ultra.js', root), head + '\nif (!window.lx_ultra_loaded) {\nwindow.lx_ultra_loaded = true;' + parts.join('') + '\n}\n');
+fs.writeFileSync(new URL('ultra.js', root), head + '\nif (!window.lx_ultra_loaded) {\nwindow.lx_ultra_loaded = true;' + parts.join('') + '\nwindow.lx_ultra_done = true;\n}\n');
 console.log('ultra.js:', list.length, 'plugins,', fs.statSync(new URL('ultra.js', root)).size, 'bytes');

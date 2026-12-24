@@ -1,12 +1,12 @@
 # The Windows server: the folder of tools/build-windows.sh (built on Linux) gets LampaServer.exe (server/windows/LampaServer.cs,
 # the tray program, compiled on Windows), then becomes the portable zip and the installer (server/windows/setup.iss). Both are
-# started on a real Windows runner. Called by release.yml for a version's tag; on master it only builds and tests.
+# started on a real Windows runner. Called by release.yml for a version's tag; in a pull request that
+# touches the program it only builds and tests.
 name: Windows
 
 on:
-  push:
-    branches: [master]
-    paths: ['server/**', 'plugin/**', 'tools/build-ultra.mjs', 'tools/build-windows.sh', '.github/workflows/windows.yml']
+  pull_request:
+    paths: ['server/*.mjs', '!server/*.test.mjs', 'server/smart.test.mjs', 'server/lampa-*.js', 'tools/build-ultra.mjs', 'server/windows/**', 'tools/build-windows.sh', '.github/workflows/windows.yml']
   workflow_dispatch:
   workflow_call:
 
@@ -15,31 +15,36 @@ permissions:
 
 concurrency:
   group: windows-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       - run: sh tools/build-windows.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: folder
           path: dist/lampa-server-windows.zip
+          retention-days: 3
           compression-level: 0
 
   package:
     needs: build
     runs-on: windows-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: folder
           path: folder
@@ -54,10 +59,11 @@ jobs:
           Compress-Archive out\lampa-server dist\lampa-server-windows.zip
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DSrc=$PWD\out\lampa-server" "/DVersion=$version" /O"$PWD\dist" server\windows\setup.iss
           if ($LASTEXITCODE) { throw 'ISCC failed' }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: dist/*
+          retention-days: 3
           compression-level: 0
 
   # The zip the way a user runs it: LampaServer.exe, then Lampa, the plugins, TorrServer behind the helper, ffmpeg,
@@ -65,11 +71,12 @@ jobs:
   smoke:
     needs: package
     runs-on: windows-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: windows
       - shell: pwsh
@@ -116,8 +123,9 @@ jobs:
   installer:
     needs: package
     runs-on: windows-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: windows
       - shell: pwsh

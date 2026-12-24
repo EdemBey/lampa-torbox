@@ -16,9 +16,8 @@ for ARCH in ${ARCHS:-arm64 x64}; do
   BIN=$RES/bin LAMPA=$RES/lampa DL=dist/mac-app/dl-$ARCH
   . tools/mac-files.sh
 
-  # the helper: the same files the Dockerfile copies
-  cp server/alloha.mjs server/alloha-sign.mjs server/body.mjs server/turbo.mjs server/rezka.mjs server/torbox.mjs \
-    server/static.mjs server/torrserver.mjs server/smart.mjs server/yani.mjs server/warp-check.mjs "$RES/app/"
+  cp server/*.mjs "$RES/app/" # the helper
+  rm "$RES/app/"*.test.mjs
 
   # the licences travel with the binaries
   LIC=$RES/licenses
