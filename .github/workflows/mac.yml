@@ -1,5 +1,5 @@
-# The Mac app (tools/build-mac.sh): each processor's version built and started on a Mac with that processor. Called by release.yml for a
-# version's tag; on master and in a pull request it only builds and tests.
+# The Mac app (tools/build-mac.sh): both processors' versions built, the Intel one started and tested. The Apple silicon one cannot run
+# here: start it on such a Mac before a version's tag. Called by release.yml for the tag; on master and in a pull request it only builds and tests.
 name: Mac
 
 on:
@@ -20,13 +20,8 @@ concurrency:
 
 jobs:
   build:
-    strategy:
-      fail-fast: false # Apple silicon runners can be out of capacity: the other one still finishes, and a re-run takes only what failed
-      matrix:
-        include:
-          - { arch: arm64, runner: macos-15, dmg: AppleSilicon }
-          - { arch: x64, runner: macos-15-intel, dmg: Intel }
-    runs-on: ${{ matrix.runner }}
+    # an Intel Mac builds both: GitHub is often out of Apple silicon ones, and each time a job waits 15 minutes, fails and mails the owner
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,7 +32,7 @@ jobs:
       - run: |
           case "$GITHUB_REF" in refs/tags/v*) VERSION=${GITHUB_REF#refs/tags/v};; *) VERSION=0.0.${{ github.run_number }};; esac
           export VERSION
-          ARCHS=${{ matrix.arch }} sh tools/build-mac.sh
+          sh tools/build-mac.sh
       # the way a user runs it: from the dmg into Applications
       - run: |
           DATA="$HOME/Library/Application Support/LampaX Server"
@@ -46,7 +41,7 @@ jobs:
           fail() { cat "$DATA/server.log" || true; echo "failed: $1"; exit 1; }
           up() { for i in $(seq 60); do curl -s http://127.0.0.1:8790/ | grep -q 'defaults\.js' && curl -s http://127.0.0.1:8790/ts/echo | grep -q MatriX && return 0; sleep 1; done; return 1; }
           gone() { for i in $(seq 20); do pgrep -f 'LampaX Server.app/Contents/' >/dev/null || return 0; sleep 1; done; return 1; }
-          for dmg in ${{ matrix.dmg }}; do
+          for dmg in Intel; do
             echo "== $dmg"
             hdiutil attach -quiet -nobrowse -readonly -mountpoint "$RUNNER_TEMP/mnt" "dist/LampaServer-Mac-$dmg.dmg"
             rm -rf "$A"; cp -R "$RUNNER_TEMP/mnt/LampaX Server.app" /Applications/
@@ -72,6 +67,6 @@ jobs:
           done
       - uses: actions/upload-artifact@v4
         with:
-          name: mac-${{ matrix.arch }}
+          name: mac
           path: dist/*.dmg
           compression-level: 0
