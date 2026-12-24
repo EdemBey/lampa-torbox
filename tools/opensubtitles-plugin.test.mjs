@@ -22,6 +22,7 @@ test('Lampa subtitle echo keeps the selected track and loader alive', () => {
     PlayerVideo: { listener },
     Controller: { toggle() {}, enabled: () => ({ name: 'player' }) },
     Noty: { show() {} },
+    Select: { show: menu => menu.items[0].onSelect() }, // «Искать» at once
     Player: { listener, subtitles(list) {
       installs++;
       loading = null;
@@ -100,8 +101,6 @@ test('card counts all languages, episode uses only its own track totals', () => 
   assert.equal(summary.total, 33);
   assert.equal(summary.languages.length, 1);
   assert.equal(summary.languages[0].language, 'ja');
-  settings.opensubtitles_languages = 'none';
-  assert.equal(window.OpenSubtitles.preferred().length, 0);
 });
 
 test('search source shows only popular cards with preferred subtitle languages', () => {
@@ -169,7 +168,7 @@ test('search source shows only popular cards with preferred subtitle languages',
   assert.deepEqual(Array.from(result[0].results[0].__opensubsLanguages), ['en']);
   assert.match(result[0].title, /Популярное с субтитрами/);
   assert.equal(source.params.lazy, true);
-  assert.equal(timers.length, 1);
+  assert.equal(timers.length, 0);
 });
 
 // A Lampa with the parts asked for; replies wait in `replies` until run()
@@ -188,8 +187,9 @@ function world(settings, parts) {
     }
   }
   const notes = [];
-  const Lampa = { Storage: { get: (key, fallback) => settings[key] ?? fallback, set() {}, field: key => settings[key] },
-    Controller: { toggle() {}, enabled: () => ({ name: 'player' }) }, Noty: { show: note => notes.push(note) }, ...parts };
+  const Lampa = { Storage: { get: (key, fallback) => settings[key] ?? fallback, set(key, value) { settings[key] = value; }, field: key => settings[key] },
+    Controller: { toggle() {}, enabled: () => ({ name: 'player' }) }, Noty: { show: note => notes.push(note) },
+    Select: { show: menu => menu.items[0].onSelect() }, ...parts };
   const window = { Lampa, appready: true };
   vm.runInNewContext(plugin, { window, Lampa, XMLHttpRequest, setTimeout() {}, clearTimeout() {} });
   return { window, notes, OpenSubtitles: window.OpenSubtitles, requests, run() { while (replies.length) replies.shift()(); } };
@@ -259,7 +259,7 @@ test('nothing is asked for before «Найти субтитры»; the episode i
     w.run();
     assert.equal(w.requests.length, 0);
     w.OpenSubtitles.find();
-    w.OpenSubtitles.find(); // the second press waits for the first
+    w.OpenSubtitles.find(); // the second press asks nothing twice
     w.run();
     const search = w.requests.filter(url => url.pathname === '/subtitles/search');
     assert.ok(search.length < 2);
@@ -281,9 +281,41 @@ test('nothing is asked for before «Найти субтитры»; the episode i
   assert.equal(asked({ title: '28.Days.Later.2002.mkv', season: 0, episode: 28 }), 'nullxnull');
 });
 
-test('switched off: a card asks for nothing', () => {
-  let full;
-  const w = world({ opensubtitles_server: 'http://s', opensubtitles_enabled: false }, { Listener: { follow(name, callback) { if (name === 'full') full = callback; } } });
-  full({ type: 'complite', data: { movie: { id: 603, title: 'x' } } });
+test('a card asks for nothing; «Найти субтитры» asks for the languages first and only for the marked ones', () => {
+  const events = {};
+  const listener = { follow(name, callback) { events[name] = callback; } };
+  const settings = { opensubtitles_server: 'http://s', opensubtitles_languages: 'ru,en' };
+  let full, menu;
+  const w = world(settings, { PlayerVideo: { listener }, Player: { listener, subtitles() {} }, Select: { show(params) { menu = params; } },
+    Listener: { follow(name, callback) { if (name === 'full') full = callback; } } });
+  assert.equal(full, undefined);
+  events.start({ title: 'x', imdb_id: 'tt0133093' });
+  w.OpenSubtitles.find();
+  w.run();
   assert.equal(w.requests.length, 0);
+  assert.equal(menu.items[0].title, 'Искать');
+  assert.deepEqual(Array.from(menu.items.slice(1, 4), row => [row.language, row.checked]).flat(), ['ru', true, 'en', true, 'uk', false]);
+  const mark = (at, checked) => { menu.items[at].checked = checked; menu.onCheck(menu.items[at]); };
+  mark(1, false);
+  mark(3, true);
+  assert.equal(settings.opensubtitles_languages, 'en,uk');
+  menu.items[0].onSelect();
+  w.run();
+  assert.deepEqual(w.requests.filter(url => url.pathname === '/subtitles/search').map(url => url.searchParams.get('languages')), ['en', 'uk']);
+  // other languages while the first search still runs: the last one counts
+  events.start({ title: 'y', imdb_id: 'tt0133094' });
+  menu.items[0].onSelect();
+  mark(2, false);
+  menu.items[0].onSelect();
+  const before = w.notes.length;
+  w.run();
+  assert.equal(w.notes.length - before, 1);
+  mark(2, true);
+  w.requests.length = 0;
+  mark(2, false);
+  mark(3, false);
+  menu.items[0].onSelect();
+  w.run();
+  assert.equal(w.requests.length, 0);
+  assert.match(w.notes.pop(), /хотя бы один язык/);
 });

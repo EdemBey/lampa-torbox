@@ -393,11 +393,9 @@
       finishKeyless(list);
     }, function () { if (lang) finishKeyless([]); else finish([]); });
   }
-  function searchMeta(meta, done) {
-    if (!meta) return done([]);
-    var langs = languageList();
+  function searchMeta(meta, langs, done) {
+    if (!meta || !langs.length) return done([]);
     var all = [], left = langs.length;
-    if (!left) { langs = ['ru', 'en']; left = langs.length; }
     langs.forEach(function (lang) {
       searchOne(meta, lang, function (list) {
         all = all.concat(list);
@@ -506,7 +504,15 @@
     var list = data && Array.isArray(data.subtitles) ? data.subtitles : [];
     return list.filter(function (x) { return x && x.url && x.label != null; }).map(function (x) { return decorateTrackObject(x); });
   }
-  function sameTrack(a, b) { return a && b && (a.url && b.url ? a.url === b.url : a.label === b.label && a.language === b.language); }
+  function sameTrack(a, b) { return a && b && (a.osFileId && b.osFileId ? a.osFileId === b.osFileId && a.label === b.label : a.url && b.url ? a.url === b.url : a.label === b.label && a.language === b.language); }
+  // without what the player and ddd_player.js set on an installed track
+  function copyTrack(item) {
+    var copy = {};
+    Object.keys(item).forEach(function (key) {
+      if (key !== 'ready' && key !== 'mode' && key !== 'dddSubDraw' && key !== 'selected') copy[key] = item[key];
+    });
+    return copy;
+  }
   function mergeTracks(data) {
     // Lampa without tools/patch-lampa-subtitles.mjs clones the list, and the video's own tracks (no url) stop working in it
     if (!window.lx_subtitles_patched && nativeSubs.some(function (x) { return x && !x.url && x.index !== -1; })) return;
@@ -516,21 +522,18 @@
       item = decorateTrackObject(item);
       if (!item || item.index === -1 || out.some(function (x) { return sameTrack(x, item); })) return;
       if (!item.url) return out.push(item);
-      var copy = {};
-      Object.keys(item).forEach(function (key) {
-        if (key !== 'ready' && key !== 'mode' && key !== 'dddSubDraw' && key !== 'selected') copy[key] = item[key];
-      });
-      out.push(copy);
+      out.push(copyTrack(item));
     });
     openSubs.forEach(function (item) {
       if (item && !out.some(function (x) { return sameTrack(x, item); })) out.push(item);
     });
+    // found in another language before and still on
+    if (was && was.opensubtitles && !out.some(function (x) { return sameTrack(x, was); })) out.push(was);
     if (!out.length) return;
     // a copy: the mark must not stay in the source's own list
     out = out.map(function (x) {
       if (!x.url || !sameTrack(x, was)) return x;
-      var copy = {};
-      Object.keys(x).forEach(function (key) { copy[key] = x[key]; });
+      var copy = copyTrack(x);
       copy.selected = true;
       return copy;
     });
@@ -564,19 +567,25 @@
     nativeSubs = [];
     openSubs = [];
   }
-  // «Найти субтитры» in the player's subtitle menu (ddd_player.js): nothing is asked for before it is pressed
+  // «Найти субтитры» in the player's subtitle menu (ddd_player.js): the languages first, nothing is asked for before «Искать»
   function findSubtitles() {
     Lampa.Controller.toggle('player_panel'); // the menu it was pressed in is closed
-    if (!current || current.finding) return;
+    chooseLanguages(searchSubtitles);
+  }
+  function searchSubtitles() {
+    Lampa.Controller.toggle('player_panel');
+    var langs = languageList();
+    if (!langs.length) return Lampa.Noty.show('Выберите хотя бы один язык');
+    if (!current) return;
     var playback = current;
     var my = session;
     var meta = metadata(playback.data);
     if (meta && meta.mediaType === 'tv' && !(meta.season && meta.episode)) return Lampa.Noty.show('Не удалось понять, какая это серия');
-    playback.finding = true;
+    var mine = playback.search = {}; // a new search replaces the one still running
     Lampa.Noty.show('Ищу субтитры' + (meta && meta.episode ? ' к S' + meta.season + ' E' + meta.episode : '') + '…');
     resolveMetadata(meta, function (resolved) {
-      searchMeta(resolved, function (results) {
-        playback.finding = false;
+      searchMeta(resolved, langs, function (results) {
+        if (playback.search !== mine) return;
         applySearch(resolved, results, my, function () {
           if (!openSubs.length) return Lampa.Noty.show('Субтитры не найдены');
           if (!playback.installed) return Lampa.Noty.show('Найденные субтитры не удалось добавить к этому видео');
@@ -627,121 +636,6 @@
       return { language: lang, count: counts[lang] };
     });
   }
-  function drawLanguageItem(node, item) {
-    var title = node && node.find ? node.find('.selectbox-item__title') : null;
-    if (!title || !title.length || !item) return;
-    var src = flagUrl(item.language);
-    title.empty();
-    if (src) $('<img>').addClass('opensubs-track-flag').attr({ src: src, alt: item.language, loading: 'lazy' }).appendTo(title);
-    var suffix = '';
-    if (item.selected) suffix = ' \u2713';
-    else if (item.available === false) suffix = ' \u2717';
-    else if (item.available === true) suffix = item.count ? ' \u00b7 ' + item.count + ' \u0432\u0430\u0440\u0438\u0430\u043d\u0442\u043e\u0432 \u2713' : ' \u2713';
-    $('<span>').text(String(item.language || '').toUpperCase() + suffix).appendTo(title);
-  }
-  function showLanguageList(items) {
-    items = Array.isArray(items) ? items : [];
-    if (!Lampa.Select || !Lampa.Select.show) return;
-    var available = {};
-    items.forEach(function (item) {
-      if (item && item.language && !available[item.language]) available[item.language] = item;
-    });
-    var preferred = languageList();
-    var shown = [];
-    preferred.forEach(function (lang) {
-      var item = available[lang];
-      shown.push({ language: lang, count: item ? item.count : 0, available: !!item, preferred: true });
-    });
-    var other = items.filter(function (item, index, list) {
-      return item && item.language && preferred.indexOf(item.language) < 0 && list.findIndex(function (x) { return x && x.language === item.language; }) === index;
-    });
-    if (other.length) {
-      shown.push({ separator: true, title: '\u041d\u0430\u0439\u0434\u0435\u043d\u043d\u044b\u0435 \u044f\u0437\u044b\u043a\u0438' });
-      other.forEach(function (item) { shown.push({ language: item.language, count: item.count, available: true }); });
-    }
-    Lampa.Select.show({
-      title: '\u0421\u0443\u0431\u0442\u0438\u0442\u0440\u044b',
-      items: shown.map(function (item) {
-        if (item.separator) return item;
-        var out = {
-          title: String(item.language || '').toUpperCase(),
-          subtitle: item.available ? (item.count ? item.count + ' \u0432\u0430\u0440\u0438\u0430\u043d\u0442\u043e\u0432 \u2713' : '\u2713') : '\u043d\u0435\u0442',
-          language: item.language,
-          count: item.count,
-          available: item.available
-        };
-        out.onDraw = function (node) { drawLanguageItem(node, item); };
-        return out;
-      })
-    });
-  }
-  function cardInfoNode(render) {
-    render = render || $('.activity--active');
-    var node = render && render.find ? render.find('.opensubs-full-info').first() : $();
-    if (!node || !node.length) {
-      node = $('<div class="full-start__button selector opensubs-full-info" data-subtitle="OpenSubtitles"><div class="opensubs-card-content"></div></div>');
-      var row = render && render.find ? render.find('.full-start-new__buttons, .full-start__buttons').first() : $();
-      if (row && row.length) row.append(node);
-    }
-    var content = node.find('.opensubs-card-content').first();
-    if (!content.length) {
-      var legacy = node.children('span').first();
-      content = $('<div class="opensubs-card-content"></div>');
-      if (legacy.length) content.append(legacy.contents());
-      if (legacy.length) legacy.replaceWith(content); else node.append(content);
-    }
-    if (!node.data('opensubs-bound')) {
-      node.data('opensubs-bound', true);
-      node.off('hover:enter.opensubs').on('hover:enter.opensubs', function () {
-        showLanguageList(node.data('opensubs-items') || []);
-      });
-      renderCardLanguages(node, [], true);
-    }
-    return node;
-  }
-  function cardDisplayLanguages(items) {
-    var preferred = languageList();
-    var available = {};
-    (items || []).forEach(function (x) { if (x && x.language) available[x.language] = true; });
-    if (preferred.length) return preferred.slice(0, 4).map(function (lang) { return { language: lang, available: !!available[lang] }; });
-    var first = (items || [])[0];
-    return first && first.language ? [{ language: first.language, available: true }] : [];
-  }
-  function renderCardLanguages(node, items, searching) {
-    var span = node && node.find ? node.find('.opensubs-card-content').first() : $();
-    if (!span || !span.length) return;
-    items = Array.isArray(items) ? items : [];
-    span.empty();
-    span.append('<svg class="opensubs-card-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H4z"/><path d="M8 20h8M12 16v4"/><path d="M7 9h10M7 12h6"/></svg>');
-    if (!searching) {
-      cardDisplayLanguages(items).forEach(function (entry) {
-        var lang = entry.language;
-        var src = flagUrl(lang);
-        if (src) $('<img>').addClass('opensubs-card-flag' + (entry.available ? '' : ' opensubs-card-flag--missing')).attr({ src: src, alt: lang, loading: 'lazy', title: lang.toUpperCase() }).appendTo(span);
-      });
-    }
-    $('<span>').addClass('opensubs-card-count').text(searching ? '\u2026' : '+' + items.length).appendTo(span);
-    node.data('opensubs-items', items);
-  }
-  function showCardSubtitleLanguages(e) {
-    var card = e && e.data && e.data.movie;
-    if (!card && e && e.activity) card = e.activity.movie || e.activity.card;
-    if (!card || !enabled()) return;
-    var render = e.object && e.object.activity && e.object.activity.render ? e.object.activity.render() : e.activity && e.activity.render ? e.activity.render() : null;
-    var node = cardInfoNode(render);
-    var requestId = (node.data('opensubs-request') || 0) + 1;
-    node.data('opensubs-request', requestId);
-    renderCardLanguages(node, [], true);
-    summaryPublic({ card: card }, function (summary) {
-      if (node.data('opensubs-request') === requestId) renderCardLanguages(node, summary.languages, false);
-    });
-  }
-  function installCardInfo() {
-    if (!Lampa.Listener || Lampa.__opensubtitlesCardInfo) return;
-    Lampa.__opensubtitlesCardInfo = true;
-    Lampa.Listener.follow('full', function (e) { if (e && e.type === 'complite') showCardSubtitleLanguages(e); });
-  }
-
   var LANGUAGE_OPTIONS = [
     ['ab', 'Abkhazian'],
     ['af', 'Afrikaans'],
@@ -849,46 +743,45 @@
     ['vi', 'Vietnamese'],
     ['cy', 'Welsh']
   ];
-  function preferredCodes() { return languageList(); }
-  function updatePreferredSettings() { try { Lampa.Settings.update(); } catch (e) {} }
-  function openPreferredLanguages(filter) {
-    var selected = preferredCodes();
-    var q = String(filter || '').toLowerCase().trim();
+  // Settings → Субтитры, and the player before a search (then `go`: the first line that starts it)
+  function chooseLanguages(go) {
+    var back = Lampa.Controller.enabled().name;
+    var chosen = languageList();
     var names;
     try { names = new Intl.DisplayNames([storage('language', 'ru')], { type: 'language', fallback: 'none' }); } catch (e) {}
-    var items = [{ title: '\u041f\u043e\u0438\u0441\u043a \u044f\u0437\u044b\u043a\u0430\u2026', search: true }];
-    LANGUAGE_OPTIONS.forEach(function (entry) {
-      var localized = entry[1];
-      try { if (names) localized = names.of(entry[0]) || localized; } catch (e) {}
-      if (q && (entry[0] + ' ' + entry[1] + ' ' + localized).toLowerCase().indexOf(q) < 0) return;
-      var isSelected = selected.indexOf(entry[0]) >= 0;
-      items.push({
-        title: entry[0].toUpperCase(),
-        subtitle: localized,
-        language: entry[0],
-        selected: isSelected,
-        onDraw: function (node) { drawLanguageItem(node, { language: entry[0], selected: isSelected }); }
-      });
+    var rows = LANGUAGE_OPTIONS.map(function (entry) {
+      var name = entry[1];
+      try { if (names) name = names.of(entry[0] === 'zh-ca' ? 'yue' : entry[0]) || name; } catch (e) {}
+      return { title: name, language: entry[0], checkbox: true, checked: chosen.indexOf(entry[0]) >= 0, onDraw: function (node, item) {
+        drawTrack(node, { language: item.language, label: item.title });
+      } };
     });
-    Lampa.Select.show({ title: '\u041f\u0440\u0435\u0434\u043f\u043e\u0447\u0438\u0442\u0430\u0435\u043c\u044b\u0435 \u044f\u0437\u044b\u043a\u0438', items: items, onSelect: function (item) {
-      if (item.search) return Lampa.Input.edit({ title: '\u041f\u043e\u0438\u0441\u043a \u044f\u0437\u044b\u043a\u0430', value: q, free: true, nosave: true }, function (value) { setTimeout(function () { openPreferredLanguages(value); }, 0); });
-      if (!item.language) return;
-      var next = preferredCodes().slice();
-      var at = next.indexOf(item.language);
-      if (at >= 0) next.splice(at, 1); else next.push(item.language);
-      try { Lampa.Storage.set('opensubtitles_languages', next.join(',') || 'none'); } catch (e) {}
-      updatePreferredSettings();
-      setTimeout(function () { openPreferredLanguages(q); }, 0);
-    } });
+    // the chosen ones, then the usual ones, then by name
+    var order = chosen.concat(['ru', 'en', 'uk']);
+    var rank = function (row) { var at = order.indexOf(row.language); return at < 0 ? order.length : at; };
+    rows.sort(function (a, b) { return rank(a) - rank(b) || a.title.localeCompare(b.title, storage('language', 'ru')); });
+    Lampa.Select.show({
+      title: 'Языки субтитров',
+      items: (go ? [{ title: 'Искать', onSelect: go }] : []).concat(rows),
+      onCheck: function (row) {
+        var next = languageList().filter(function (lang) { return lang !== row.language; });
+        if (row.checked) next.push(row.language);
+        Lampa.Storage.set('opensubtitles_languages', next.join(',') || 'none');
+      },
+      onBack: function () {
+        Lampa.Controller.toggle(back);
+        if (!go) Lampa.Settings.update();
+      }
+    });
   }
 
   function addSettings() {
     if (!Lampa.SettingsApi) return;
-    if (!document.getElementById('opensubs-card-style')) { var css = document.createElement('style'); css.id = 'opensubs-card-style'; css.textContent = '.opensubs-full-info{opacity:.85}.opensubs-full-info span{white-space:nowrap}.opensubs-card-icon{width:24px;height:24px;vertical-align:-6px;margin-right:.35em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}.opensubs-card-content{display:flex;align-items:center;white-space:nowrap;opacity:1!important}.opensubs-card-count{font-size:.95em;margin-left:.25em}.opensubs-card-flag{width:22px;height:14px;object-fit:cover;border-radius:3px;vertical-align:-2px;margin-left:.2em;box-shadow:0 1px 2px rgba(0,0,0,.35)}.opensubs-card-flag--missing{opacity:.5;filter:grayscale(1)}.opensubs-track-flag{width:28px;height:18px;object-fit:cover;border-radius:4px;vertical-align:-4px;margin-right:.55em;box-shadow:0 1px 3px rgba(0,0,0,.35)}'; document.head.appendChild(css); }
+    if (!document.getElementById('opensubs-style')) { var css = document.createElement('style'); css.id = 'opensubs-style'; css.textContent = '.opensubs-track-flag{width:28px;height:18px;object-fit:cover;border-radius:4px;vertical-align:-4px;margin-right:.55em;box-shadow:0 1px 3px rgba(0,0,0,.35)}'; document.head.appendChild(css); }
     Lampa.SettingsApi.addComponent({ component: 'opensubtitles', name: 'Субтитры', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16v11H4z"/><path d="M8 20h8M12 16v4"/><path d="M7 9h10M7 12h6"/></svg>' });
-    Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_enabled', type: 'trigger', default: true }, field: { name: 'Субтитры', description: 'Пункт «Найти субтитры» в меню субтитров плеера и языки субтитров на карточке' } });
+    Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_enabled', type: 'trigger', default: true }, field: { name: 'Субтитры', description: 'Пункт «Найти субтитры» в меню субтитров плеера' } });
     Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_home_enabled', type: 'trigger', default: false }, field: { name: 'Популярное с субтитрами', description: 'Популярные фильмы, для которых есть субтитры на ваших языках: ряд на главной и вкладка в поиске (вкладка — после перезапуска).' } });
-    Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_languages_picker', type: 'button' }, field: { name: 'Предпочитаемые языки', description: 'Выберите языки в селекторе. Они будут первыми в меню субтитров.' }, onRender: function (item) { item.find('.settings-param__value').text(preferredCodes().map(function (x) { return x.toUpperCase(); }).join(', ')); }, onChange: function () { openPreferredLanguages(''); } });
+    Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_languages_picker', type: 'button' }, field: { name: 'Предпочитаемые языки', description: 'На каких языках искать субтитры. Те же языки можно выбрать в плеере перед поиском.' }, onRender: function (item) { item.find('.settings-param__value').text(languageList().map(function (x) { return x.toUpperCase(); }).join(', ')); }, onChange: function () { chooseLanguages(); } });
     Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_provider_title', type: 'title' }, field: { name: 'OpenSubtitles' } });
     Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_api_key', type: 'input', values: '', default: '', placeholder: 'API key' }, field: { name: 'OpenSubtitles API key (необязательно)' , description: 'Ключ OpenSubtitles.com. На LampaX сервере задаётся через OPENSUBTITLES_API_KEY.' } });
     Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_server', type: 'input', values: '', default: '', placeholder: 'http://192.168.1.50:8790' }, field: { name: 'Адрес сервера субтитров', description: 'Оставьте пустым для адреса из настройки Lampac/Alloha.' } });
@@ -899,7 +792,7 @@
     var meta = metadata(item && item.card ? item : {}, card);
     resolveMetadata(meta, function (resolved) {
       if (!resolved) return done([]);
-      searchMeta(resolved, done);
+      searchMeta(resolved, languageList(), done);
     });
   }
   function summaryPublic(item, done) {
@@ -1033,23 +926,13 @@
     enabled: enabled,
     summary: summaryPublic,
     find: findSubtitles,
-    metadata: metadata,
-    search: searchPublic,
-    languages: function () { return languageList().join(','); },
-    preferred: function () { return languageList().slice(); },
-    flag: flagUrl,
     version: '0.3.0'
   };
   function start() {
     if (!window.Lampa) return;
     addSettings();
-    installCardInfo();
     installPopularSearch();
     installPopularHomeRow();
-    setTimeout(function () {
-      var a = active();
-      if (a && a.component === 'full') showCardSubtitleLanguages({ activity: a });
-    }, 500);
     if (Lampa.Player && Lampa.Player.listener) {
       Lampa.Player.listener.follow('start', onStart);
       Lampa.Player.listener.follow('destroy', onDestroy);
