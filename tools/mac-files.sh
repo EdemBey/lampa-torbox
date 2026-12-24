@@ -42,6 +42,7 @@ chmod 755 "$BIN"/*
 rm -rf "$LAMPA"
 mkdir -p "$LAMPA/plugins"
 tar xzf "$DL/lampa.tgz" -C "$LAMPA" --strip-components=1
+node tools/patch-lampa-subtitles.mjs "$LAMPA/app.min.js"
 node tools/build-ultra.mjs >/dev/null
 mv ultra.js "$LAMPA/ultra.js"
 : > "$LAMPA/personal.lampa"

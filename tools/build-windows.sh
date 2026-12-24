@@ -34,6 +34,7 @@ echo 'TorrServer MatriX.152: GPL-3.0, source https://github.com/YouROK/TorrServe
 mkdir -p "$OUT/lampa/plugins"
 tar xzf "$DL/lampa.tgz" -C "$OUT/lampa" --strip-components=1
 rm -f "$OUT/lampa/Dockerfile" "$OUT/lampa/.dockerignore"
+node tools/patch-lampa-subtitles.mjs "$OUT/lampa/app.min.js"
 node tools/build-ultra.mjs
 mv ultra.js "$OUT/lampa/ultra.js"
 : > "$OUT/lampa/personal.lampa"

@@ -3088,10 +3088,42 @@
 
     // The Kinopoisk id the balancers' search found for a TMDB card, this session: LampaX Mobile's Torrents hands it on
     var KP_OF = {};
-    function rememberKp(movie, found) {
+    // sure: found by the card's own title or id, so every source may ask by it; not one typed by the user or picked for one source
+    var KP_SURE = {};
+    function rememberKp(movie, found, sure) {
       var kp = found && +(found.kp_id || found.kinopoisk_id || found.kinopoiskId || found.filmId);
       if (movie && movie.id && kp > 0) KP_OF[(movie.name ? 'tv' : 'movie') + movie.id] = kp;
+      if (movie && movie.id && kp > 0 && sure) KP_SURE[(movie.name ? 'tv' : 'movie') + movie.id] = kp;
     }
+
+    // @module ru-title
+    // LampaX SearchTitles: the sources know a title by its Russian name, a card in another interface language has not got it
+    // («Severe Luxury» for «Тяжёлый люкс»). One TMDB read a card, with the alternative titles; null: nothing to change.
+    var RU_TITLES = {};
+    function ruTitle(movie, done) {
+      var source = movie && movie.source || 'tmdb';
+      var lang = Lampa.Storage.field('tmdb_lang') || Lampa.Storage.get('language', 'ru');
+      if (!movie || !movie.id || source !== 'tmdb' && source !== 'cub' || lang === 'ru' || !Lampa.TMDB) return done(null);
+      var type = movie.name || movie.original_name ? 'tv' : 'movie';
+      var had = RU_TITLES[type + movie.id];
+      if (had) return had.wait ? had.wait.push(done) : done(had.found);
+      had = RU_TITLES[type + movie.id] = { wait: [done] };
+      var finish = function finish(found, failed) {
+        var wait = had.wait;
+        had.wait = null;
+        had.found = found;
+        if (failed) delete RU_TITLES[type + movie.id];
+        wait.forEach(function (f) { f(found); });
+      };
+      var net = new Lampa.Reguest();
+      net.timeout(6000);
+      net.silent(Lampa.TMDB.api(type + '/' + movie.id + '?api_key=' + Lampa.TMDB.key() + '&language=ru-RU&append_to_response=alternative_titles'), function (json) {
+        var alt = json && json.alternative_titles || {};
+        var title = json && (json.title || json.name) || '';
+        finish(title ? { title: title, alternative: alt.results || alt.titles || [] } : null);
+      }, function () { finish(null, true); });
+    }
+    // @end ru-title
 
     // @module kp-decide
     // LampaX KpRatings.decide: the Kinopoisk card a TMDB title is, from the KP API's answer (films?imdbId= items, or
@@ -3192,7 +3224,10 @@
         if (!title) return done(0);
         get('api/v2.1/films/search-by-keyword?keyword=' + encodeURIComponent(kpNorm(title)), function (json) {
           finish(json && json.films || []);
-        }, function () { done(0); }, net);
+        }, function () {
+          delete KP_ASKED[key]; // no answer is not «none»: asked again next time
+          done(0);
+        }, net);
       };
       if (!imdb) return byTitle();
       get('api/v2.2/films?imdbId=' + encodeURIComponent(imdb), function (json) {
@@ -3258,15 +3293,27 @@
     var CACHE_SIZE = 100;
     var CACHE_TIME = 1000 * 60 * 60;
 
+    // @module kp-get
+    // The API may take the connection and never answer (2026-12-24). Every source asks it twice before its own search, 15 s
+    // each time: a voice pressed in «Где смотреть» started a minute later. It answers within a second when it works, so one
+    // timeout is 6 s and then nobody asks for two minutes: the sources go on by the IMDb id.
+    var KP_TIMEOUT = 6000;
+    var KP_DOWN_MS = 120000;
+    var kp_down_until = 0;
     // net: a request of the caller's own (the «По сериям» probes run side by side; the shared one is cleared by each screen)
     function get(method, oncomplite, onerror, net) {
+      if (Date.now() < kp_down_until) return setTimeout(function () { onerror({ status: 0, statusText: 'timeout' }, 'timeout'); }, 0);
       var request = net || network$4;
+      var fail = function fail(a, c) {
+        if (a && a.statusText === 'timeout') kp_down_until = Date.now() + KP_DOWN_MS;
+        onerror(a, c);
+      };
       var use_proxy = total_cnt >= 10 && good_cnt > total_cnt / 2;
       if (!use_proxy) total_cnt++;
       var kp_prox = 'https://cors.kp556.workers.dev/';
       var url = 'https://kinopoiskapiunofficial.tech/';
       url += method;
-      request.timeout(15000);
+      request.timeout(KP_TIMEOUT);
       request.silent((use_proxy ? kp_prox : '') + url, function (json) {
         oncomplite(json);
       }, function (a, c) {
@@ -3274,22 +3321,23 @@
 
         if (use_proxy && (a.status == 429 || a.status == 451 || a.status == 0 && a.statusText !== 'timeout')) {
           proxy_cnt++;
-          request.timeout(15000);
+          request.timeout(KP_TIMEOUT);
           request.silent(kp_prox + url, function (json) {
             good_cnt++;
             oncomplite(json);
-          }, onerror, false, {
+          }, fail, false, {
             headers: {
               'X-API-KEY': Utils.decodeSecret([82, 90, 124, 99, 127, 5, 90, 6, 122, 6, 85, 80, 47, 123, 114, 83, 89, 83, 122, 12, 3, 13, 46, 123, 32, 84, 12, 85, 103, 83, 80, 95, 121, 53, 112, 7], atob('JDVLUHBhc3N3b3Jk'))
             }
           });
-        } else onerror(a, c);
+        } else fail(a, c);
       }, false, {
         headers: {
           'X-API-KEY': Utils.decodeSecret([51, 81, 93, 125, 95, 100, 57, 80, 94, 99, 52, 91, 14, 101, 82, 50, 58, 5, 94, 105, 98, 6, 15, 101, 0, 53, 111, 3, 67, 54, 49, 84, 88, 43, 80, 102], atob('JDRLUHBhc3N3b3Jk'))
         }
       });
     }
+    // @end kp-get
 
     function getComplite(method, oncomplite) {
       get(method, oncomplite, function () {
@@ -20743,16 +20791,39 @@
         var own = this.watch_probe ? this.kp_net || (this.kp_net = new Lampa.Reguest()) : undefined;
         if (!own) KP.clear();
         KP.getFromCache(api, function (json, cached) {
+          if (!network) return; // the screen was closed meanwhile
           var items = [];
           if (json.items && json.items.length) items = json.items;else if (json.films && json.films.length) items = json.films;
           if (!cached && items.length) KP.setCache(api, json);
           if (callback) callback(items);
         }, function (a, c) {
-          if (error) error(network.errorDecode(a, c));
+          if (error && network) error(network.errorDecode(a, c));
         }, own);
       };
 
+      var find_run = 0;
+      var own_title = true;
+      var ru_title = '';
+
       this.find = function () {
+        var self = this;
+        var run = ++find_run;
+        own_title = !object.clarification && (!object.search || object.search === object.movie.title || object.search === ru_title);
+        // the title picked or typed by the user stays
+        if (!own_title || ru_title) return this.findTitle();
+        ruTitle(object.movie, function (ru) {
+          if (!network || run !== find_run) return; // the screen was closed or another source picked meanwhile
+          if (ru) {
+            // TMDB gives the original where it has no Russian title: then the card's own stays
+            if (/[а-яё]/i.test(ru.title)) object.search = ru_title = ru.title;
+            var titles = ru.alternative.concat({ title: object.movie.title });
+            object.movie.alternative_titles = { results: titles, titles: titles };
+          }
+          self.findTitle();
+        });
+      };
+
+      this.findTitle = function () {
         var _this5 = this;
 
         var query = object.search || object.movie.title;
@@ -20857,7 +20928,7 @@
           postprocess(items, function (cards) {
             _this5.extendChoice();
 
-            rememberKp(object.movie, cards[0]);
+            rememberKp(object.movie, cards[0], own_title);
             sources[balanser].search(object, cards[0].kp_id || cards[0].kinopoisk_id || cards[0].kinopoiskId || cards[0].filmId || cards[0].imdb_id, cards);
           }, function (items) {
             if (items.length) {
@@ -20926,7 +20997,29 @@
         var kp_search_by_title = function kp_search_by_title(callback, error) {
           var url = 'api/v2.1/films/search-by-keyword?keyword=' + encodeURIComponent(_this5.kpCleanTitle(query));
 
-          _this5.kp_api_search(url, callback, error);
+          // Kinopoisk's API is silent or has no such title: Alloha's own search by name, through the helper
+          var helper = function helper(items) {
+            var server = Utils.helperServer();
+            if (!server) return items ? callback(items) : error();
+            var run = find_run;
+            var net = new Lampa.Reguest();
+            net.timeout(10000);
+            net["native"](server + '/names?name=' + encodeURIComponent(query) + helperToken(), function (json) {
+              if (!network || run !== find_run) return;
+              // another IMDb id, or a film for a series, is another title of that name
+              callback((json && json.films || []).filter(function (c) {
+                return object.clarification || c.serial === !!object.movie.name && !(c.imdb_id && object.movie.imdb_id && c.imdb_id !== object.movie.imdb_id);
+              }));
+            }, function () {
+              if (network && run === find_run) items ? callback(items) : error();
+            });
+          };
+
+          _this5.kp_api_search(url, function (items) {
+            items.length ? callback(items) : helper(items);
+          }, function () {
+            helper();
+          });
         };
 
         var kp_search_by_id = function kp_search_by_id(callback, error) {
@@ -20963,7 +21056,7 @@
                   postprocess(data, function (cards) {
                     _this5.extendChoice();
 
-                    rememberKp(object.movie, cards[0]);
+                    rememberKp(object.movie, cards[0], own_title);
                     sources[balanser].search(object, cards[0].kp_id || cards[0].kinopoisk_id || cards[0].kinopoiskId || cards[0].filmId || cards[0].imdb_id, cards);
                   }, function (items) {
                     error1();
@@ -20997,10 +21090,12 @@
         };
 
         var letgo = function letgo() {
-          if (!object.clarification && +object.movie.kinopoisk_id && kp_sources.indexOf(balanser) >= 0) {
+          // the card's own id, or the one another source's search has found (LampaX KpId.cached)
+          var kp_id = +object.movie.kinopoisk_id || own_title && KP_SURE[(object.movie.name ? 'tv' : 'movie') + object.movie.id];
+          if (!object.clarification && kp_id && kp_sources.indexOf(balanser) >= 0) {
             _this5.extendChoice();
 
-            sources[balanser].search(object, +object.movie.kinopoisk_id);
+            sources[balanser].search(object, kp_id);
           } else if (!object.clarification && object.movie.imdb_id && kp_sources.indexOf(balanser) >= 0) {
             kp_search_imdb();
           } else if (search_sources.indexOf(balanser) >= 0) {
@@ -22914,8 +23009,9 @@
         var entry = { res: res, labels: labels && labels.season ? labels.season.slice() : [], done: walked, all: status === 'none' || status === 'choose' || status === 'ok' && !cut };
         // a list placed before Lampa split a single TMDB season keeps TMDB's numbers, an anime's before the other
         // sources' season lists came (watch.alt) is not placed yet: neither is kept
-        // a list with a row still waiting for arm's answer (a Kodik part YummyAnime does not list) is not kept either
-        var unsure = !film && Lampa.Utils.countSeasons && Lampa.Utils.countSeasons(card) === 1 && !watch.splitOf(card) || altLate || rows.some(function (r) {
+        // a list with a row still waiting for arm's answer (a Kodik part YummyAnime does not list) is not kept either, nor
+        // «none» while Kinopoisk's API is silent: a source that knows titles only by its id could not look
+        var unsure = status === 'none' && Date.now() < kp_down_until || !film && Lampa.Utils.countSeasons && Lampa.Utils.countSeasons(card) === 1 && !watch.splitOf(card) || altLate || rows.some(function (r) {
           return watch.waiting(r.element);
         });
         if ((status === 'ok' || status === 'none') && !unsure) {

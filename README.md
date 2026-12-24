@@ -317,3 +317,9 @@ curl -fsSL https://edembey.github.io/lampa-torbox/install.sh | sh
 - `container name "/alloha" is already in use` — контейнеры раньше запускали из папки с другим именем. Имя старого проекта: `docker inspect alloha --format '{{ index .Config.Labels "com.docker.compose.project" }}'`, затем `docker compose -p <имя> up -d --build alloha`.
 - Видео не играет — посмотрите `docker compose logs alloha`: «умный поток» пишет туда, что решил и где споткнулся. Релиз, упакованный в RAR, TorBox не отдаёт — Lampa так и скажет, выберите другой.
 - Логи: `docker compose logs -f alloha` (хранятся не больше 30 МБ на контейнер).
+
+## Субтитры
+
+В плеере Lampa откройте меню субтитров, нажмите «Найти субтитры», отметьте языки и нажмите «Искать»: `plugin/opensubtitles.js` найдёт их в SubtitleDB (без ключа) через ваш сервер и добавит в это же меню. До нажатия ничего не запрашивается; во внешнем плеере на Android этого пункта нет. Языки запоминаются, их можно задать и в Настройках → Субтитры; там же включается «Популярное с субтитрами» — ряд на главной и вкладка в поиске.
+
+Чтобы искать ещё и на OpenSubtitles.com, добавьте `OPENSUBTITLES_API_KEY=...` в `server/.env` (на Windows и Mac — в файл настроек сервера) и перезапустите сервер. Ключ остаётся на сервере и через туннель не используется.

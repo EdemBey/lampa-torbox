@@ -646,6 +646,7 @@
   var strip = null;
   var sub2 = null;
   var subList = [];
+  var webSubs = []; // webOS: the subtitles inside the file, a list of its own with no 'subs' event
   var subSel = null;
   var extras = []; // second, third… subtitle lines shown with the main one
   var lastJson = null; // the last TorrServer answer for the playing stream
@@ -777,6 +778,7 @@
     ddd_wait: ['До плавного старта: ~', 'Until smooth playback: ~'],
     ddd_wait_ok: ['OK: начать сразу', 'OK: start now'],
     ddd_min: ['мин', 'min'],
+    ddd_find_subs: ['Найти субтитры', 'Find subtitles'],
     ddd_delay_btn: ['Задержка субтитров', 'Subtitle delay'],
     ddd_audio_delay: ['Задержка звука', 'Audio delay'],
     ddd_audio_delay_na: ['Недоступно для этого источника', 'Not available for this source'],
@@ -1473,7 +1475,13 @@
     subList = list;
     extras = [];
     list.forEach(function (el) {
-      el.onDraw = subDraw;
+      if (el.dddSubDraw) return;
+      var draw = el.onDraw;
+      el.onDraw = function (node, track) {
+        subDraw(node, track);
+        if (draw) draw(node, track);
+      };
+      el.dddSubDraw = true;
     });
     subMenu(list);
     var sig = loadTrack('sub');
@@ -1487,7 +1495,8 @@
     subSel = selectedSub(list);
   });
 
-  // The subtitle menu gets the delay as its first item, then «Disabled»; the list of the player stays as it is
+  // The subtitle menu gets the search (opensubtitles.js), the delay and «Disabled» on top; a video with no subtitles has the
+  // search alone. The list of the player stays as it is
   function subMenu(list) {
     if (!Lampa.PlayerPanel.setSubs) return;
     var delay = { ddd: true, index: -1, onSelect: function () { openDelay('sub'); } };
@@ -1495,7 +1504,10 @@
     var off = { ddd: true, index: -1, title: Lampa.Lang.translate('player_disabled'), onDraw: function (node) {
       node.toggleClass('selected', !selectedSub(subList));
     } };
-    Lampa.PlayerPanel.setSubs([delay, off].concat(list));
+    var find = window.OpenSubtitles && OpenSubtitles.enabled() && !iptv() && !/youtube\.com|youtu\.be/.test(work && work.url) ? [{ ddd: true, index: -1, title: t('ddd_find_subs'), onSelect: OpenSubtitles.find }] : [];
+    // LG's own rows start with their «Disabled»: the only one that turns the embedded subtitles off
+    if (webSubs.length) return Lampa.PlayerPanel.setSubs(webSubs.concat(find, list.length ? [delay] : [], list));
+    Lampa.PlayerPanel.setSubs(list.length ? find.concat([delay, off], list) : find);
   }
 
   // A subtitle choice we did not make: remembered for the next episode
@@ -1510,7 +1522,7 @@
 
   // Long press on a line of the subtitle menu adds or drops a second line (227253b)
   function subDraw(item, el) {
-    // Lampa counted the two items above in the numbering
+    // Lampa counted the items above in the numbering
     var n = subList.indexOf(el) + 1;
     item.find('.selectbox-item__title').text(function (i, tx) { return tx.replace(/^\d+/, n); });
     if (extras.some(function (x) { return x.sub === el; })) item.addClass('picked');
@@ -1944,6 +1956,7 @@
     lastJson = null;
     waitSec = 0;
     subList = [];
+    webSubs = [];
     subSel = null;
     extras = [];
     var info = DddLogic.streamInfo(data && data.url);
@@ -1958,6 +1971,7 @@
     timers.ts = setInterval(pollTorrent, 2000);
     pollTorrent();
     renderOsd();
+    subMenu([]);
   });
 
   // A new episode from a smart playlist keeps the title's audio delay
@@ -2125,8 +2139,13 @@
     Lampa.PlayerVideo.listener.follow('timeupdate', onTime);
     Lampa.PlayerVideo.listener.follow('tracks', onTracks);
     Lampa.PlayerVideo.listener.follow('subs', onSubs);
+    Lampa.PlayerVideo.listener.follow('webos_subs', guard(function (e) {
+      webSubs = e.subs || [];
+      setTimeout(guard(function () { if (work) subMenu(subList); }), 0); // Lampa sets its own menu right after this event
+    }));
     // Lampa's menu turns every track off when a main one is picked: our extra lines go with them
     if (Lampa.PlayerPanel && Lampa.PlayerPanel.listener) Lampa.PlayerPanel.listener.follow('subsview', guard(function () {
+      if (webSubs.length && selectedSub(subList)) webSubs[0].mode = 'showing'; // an added track: the embedded one goes off
       extras = [];
       renderExtras();
     }));

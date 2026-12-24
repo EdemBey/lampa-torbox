@@ -27,11 +27,12 @@ RUN mkdir /out \
 FROM base AS lampa
 ADD --checksum=sha256:74e8d41f75fd00525dcff8c95a616b9e497952307a26c1bfc79ab2f87a42cbaf https://codeload.github.com/yumata/lampa/tar.gz/a299315ae0c738e86c22c4b394dbddd7418cc699 /tmp/lampa.tgz
 WORKDIR /src
-COPY tools/build-ultra.mjs tools/
+COPY tools/build-ultra.mjs tools/patch-lampa-subtitles.mjs tools/
 COPY plugin/ plugin/
 RUN mkdir /lampa \
  && tar xzf /tmp/lampa.tgz -C /lampa --strip-components=1 \
  && rm -f /lampa/Dockerfile /lampa/.dockerignore \
+ && node tools/patch-lampa-subtitles.mjs /lampa/app.min.js \
  && node tools/build-ultra.mjs \
  && mv ultra.js /lampa/ultra.js \
  && mkdir -p /lampa/plugins \
