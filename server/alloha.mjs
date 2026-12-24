@@ -150,6 +150,16 @@ export function searchQuery(q) {
   return /^tt\d+$/.test(imdb) ? 'imdb=' + imdb : '';
 }
 
+// The cards Alloha's API has under a name (list=1), in the shape online_mod's title search reads. They carry the Kinopoisk id
+// when Kinopoisk's own API is silent.
+export function nameCards(body) {
+  let j;
+  try { j = JSON.parse(body); } catch { return []; }
+  return (Array.isArray(j?.data) ? j.data : []).filter((c) => c && +c.id_kp > 0)
+    .map((c) => ({ kp_id: +c.id_kp, imdb_id: c.id_imdb || '', title: c.name || '', orig_title: c.original_name || '', year: String(c.year || ''),
+      serial: /сериал|шоу/i.test(c.category || '') }));
+}
+
 // Alloha's answer in onomovie's shape: {data: [{type: 'Alloha', iframeUrl}]}, or no players.
 export function searchAnswer(body) {
   let j;
@@ -734,6 +744,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) http.createServer(async 
       const answer = !token ? { data: [] } : turbo ? await apiGet(token, query).then(searchAnswer, () => ({ data: [] })) : searchAnswer(await apiGet(token, query));
       if (turbo) answer.data.push({ type: 'Turbo', iframeUrl: turbo });
       return send(res, 200, JSON.stringify(answer), 'application/json; charset=utf-8');
+    }
+    if (url.pathname === '/names') {
+      const { token } = tokenFor(process.env.ALLOHA_TOKEN || '', q.get('token'), keptToken);
+      const name = (q.get('name') || '').trim().slice(0, 200);
+      if (!name) return send(res, 400, 'bad query');
+      if (!token) return send(res, 503, 'no ALLOHA_TOKEN');
+      return send(res, 200, JSON.stringify({ films: nameCards(await apiGet(token, 'list=1&name=' + encodeURIComponent(name))) }), 'application/json; charset=utf-8');
     }
     if (url.pathname === '/page' || url.pathname === '/tracks') {
       if (!isAllowedIframe(src)) return send(res, 400, 'bad url');

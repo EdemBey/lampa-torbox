@@ -3088,10 +3088,42 @@
 
     // The Kinopoisk id the balancers' search found for a TMDB card, this session: LampaX Mobile's Torrents hands it on
     var KP_OF = {};
-    function rememberKp(movie, found) {
+    // sure: found by the card's own title or id, so every source may ask by it; not one typed by the user or picked for one source
+    var KP_SURE = {};
+    function rememberKp(movie, found, sure) {
       var kp = found && +(found.kp_id || found.kinopoisk_id || found.kinopoiskId || found.filmId);
       if (movie && movie.id && kp > 0) KP_OF[(movie.name ? 'tv' : 'movie') + movie.id] = kp;
+      if (movie && movie.id && kp > 0 && sure) KP_SURE[(movie.name ? 'tv' : 'movie') + movie.id] = kp;
     }
+
+    // @module ru-title
+    // LampaX SearchTitles: the sources know a title by its Russian name, a card in another interface language has not got it
+    // («Severe Luxury» for «Тяжёлый люкс»). One TMDB read a card, with the alternative titles; null: nothing to change.
+    var RU_TITLES = {};
+    function ruTitle(movie, done) {
+      var source = movie && movie.source || 'tmdb';
+      var lang = Lampa.Storage.field('tmdb_lang') || Lampa.Storage.get('language', 'ru');
+      if (!movie || !movie.id || source !== 'tmdb' && source !== 'cub' || lang === 'ru' || !Lampa.TMDB) return done(null);
+      var type = movie.name || movie.original_name ? 'tv' : 'movie';
+      var had = RU_TITLES[type + movie.id];
+      if (had) return had.wait ? had.wait.push(done) : done(had.found);
+      had = RU_TITLES[type + movie.id] = { wait: [done] };
+      var finish = function finish(found, failed) {
+        var wait = had.wait;
+        had.wait = null;
+        had.found = found;
+        if (failed) delete RU_TITLES[type + movie.id];
+        wait.forEach(function (f) { f(found); });
+      };
+      var net = new Lampa.Reguest();
+      net.timeout(6000);
+      net.silent(Lampa.TMDB.api(type + '/' + movie.id + '?api_key=' + Lampa.TMDB.key() + '&language=ru-RU&append_to_response=alternative_titles'), function (json) {
+        var alt = json && json.alternative_titles || {};
+        var title = json && (json.title || json.name) || '';
+        finish(title ? { title: title, alternative: alt.results || alt.titles || [] } : null);
+      }, function () { finish(null, true); });
+    }
+    // @end ru-title
 
     // @module kp-decide
     // LampaX KpRatings.decide: the Kinopoisk card a TMDB title is, from the KP API's answer (films?imdbId= items, or
@@ -20769,7 +20801,29 @@
         }, own);
       };
 
+      var find_run = 0;
+      var own_title = true;
+      var ru_title = '';
+
       this.find = function () {
+        var self = this;
+        var run = ++find_run;
+        own_title = !object.clarification && (!object.search || object.search === object.movie.title || object.search === ru_title);
+        // the title picked or typed by the user stays
+        if (!own_title || ru_title) return this.findTitle();
+        ruTitle(object.movie, function (ru) {
+          if (!network || run !== find_run) return; // the screen was closed or another source picked meanwhile
+          if (ru) {
+            // TMDB gives the original where it has no Russian title: then the card's own stays
+            if (/[а-яё]/i.test(ru.title)) object.search = ru_title = ru.title;
+            var titles = ru.alternative.concat({ title: object.movie.title });
+            object.movie.alternative_titles = { results: titles, titles: titles };
+          }
+          self.findTitle();
+        });
+      };
+
+      this.findTitle = function () {
         var _this5 = this;
 
         var query = object.search || object.movie.title;
@@ -20874,7 +20928,7 @@
           postprocess(items, function (cards) {
             _this5.extendChoice();
 
-            rememberKp(object.movie, cards[0]);
+            rememberKp(object.movie, cards[0], own_title);
             sources[balanser].search(object, cards[0].kp_id || cards[0].kinopoisk_id || cards[0].kinopoiskId || cards[0].filmId || cards[0].imdb_id, cards);
           }, function (items) {
             if (items.length) {
@@ -20943,7 +20997,29 @@
         var kp_search_by_title = function kp_search_by_title(callback, error) {
           var url = 'api/v2.1/films/search-by-keyword?keyword=' + encodeURIComponent(_this5.kpCleanTitle(query));
 
-          _this5.kp_api_search(url, callback, error);
+          // Kinopoisk's API is silent or has no such title: Alloha's own search by name, through the helper
+          var helper = function helper(items) {
+            var server = Utils.helperServer();
+            if (!server) return items ? callback(items) : error();
+            var run = find_run;
+            var net = new Lampa.Reguest();
+            net.timeout(10000);
+            net["native"](server + '/names?name=' + encodeURIComponent(query) + helperToken(), function (json) {
+              if (!network || run !== find_run) return;
+              // another IMDb id, or a film for a series, is another title of that name
+              callback((json && json.films || []).filter(function (c) {
+                return object.clarification || c.serial === !!object.movie.name && !(c.imdb_id && object.movie.imdb_id && c.imdb_id !== object.movie.imdb_id);
+              }));
+            }, function () {
+              if (network && run === find_run) items ? callback(items) : error();
+            });
+          };
+
+          _this5.kp_api_search(url, function (items) {
+            items.length ? callback(items) : helper(items);
+          }, function () {
+            helper();
+          });
         };
 
         var kp_search_by_id = function kp_search_by_id(callback, error) {
@@ -20980,7 +21056,7 @@
                   postprocess(data, function (cards) {
                     _this5.extendChoice();
 
-                    rememberKp(object.movie, cards[0]);
+                    rememberKp(object.movie, cards[0], own_title);
                     sources[balanser].search(object, cards[0].kp_id || cards[0].kinopoisk_id || cards[0].kinopoiskId || cards[0].filmId || cards[0].imdb_id, cards);
                   }, function (items) {
                     error1();
@@ -21014,10 +21090,12 @@
         };
 
         var letgo = function letgo() {
-          if (!object.clarification && +object.movie.kinopoisk_id && kp_sources.indexOf(balanser) >= 0) {
+          // the card's own id, or the one another source's search has found (LampaX KpId.cached)
+          var kp_id = +object.movie.kinopoisk_id || own_title && KP_SURE[(object.movie.name ? 'tv' : 'movie') + object.movie.id];
+          if (!object.clarification && kp_id && kp_sources.indexOf(balanser) >= 0) {
             _this5.extendChoice();
 
-            sources[balanser].search(object, +object.movie.kinopoisk_id);
+            sources[balanser].search(object, kp_id);
           } else if (!object.clarification && object.movie.imdb_id && kp_sources.indexOf(balanser) >= 0) {
             kp_search_imdb();
           } else if (search_sources.indexOf(balanser) >= 0) {
