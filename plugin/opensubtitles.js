@@ -820,6 +820,7 @@
     if (!document.getElementById('opensubs-card-style')) { var css = document.createElement('style'); css.id = 'opensubs-card-style'; css.textContent = '.opensubs-full-info{opacity:.85}.opensubs-full-info span{white-space:nowrap}.opensubs-card-icon{width:24px;height:24px;vertical-align:-6px;margin-right:.35em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}.opensubs-card-content{display:flex;align-items:center;white-space:nowrap;opacity:1!important}.opensubs-card-count{font-size:.95em;margin-left:.25em}.opensubs-card-flag{width:22px;height:14px;object-fit:cover;border-radius:3px;vertical-align:-2px;margin-left:.2em;box-shadow:0 1px 2px rgba(0,0,0,.35)}.opensubs-card-flag--missing{opacity:.5;filter:grayscale(1)}.opensubs-track-flag{width:28px;height:18px;object-fit:cover;border-radius:4px;vertical-align:-4px;margin-right:.55em;box-shadow:0 1px 3px rgba(0,0,0,.35)}'; document.head.appendChild(css); }
     Lampa.SettingsApi.addComponent({ component: 'opensubtitles', name: 'Субтитры', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16v11H4z"/><path d="M8 20h8M12 16v4"/><path d="M7 9h10M7 12h6"/></svg>' });
     Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_enabled', type: 'trigger', default: true }, field: { name: 'Субтитры', description: 'Автоматически добавлять внешние субтитры при запуске видео' } });
+    Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_home_enabled', type: 'trigger', default: false }, field: { name: '\u0420\u044f\u0434 \u043d\u0430 \u0433\u043b\u0430\u0432\u043d\u043e\u0439', description: '\u041f\u043e\u043a\u0430\u0437\u044b\u0432\u0430\u0442\u044c \u043f\u043e\u043f\u0443\u043b\u044f\u0440\u043d\u044b\u0435 \u0444\u0438\u043b\u044c\u043c\u044b, \u0434\u043b\u044f \u043a\u043e\u0442\u043e\u0440\u044b\u0445 \u0435\u0441\u0442\u044c \u0441\u0443\u0431\u0442\u0438\u0442\u0440\u044b \u043d\u0430 \u0432\u0430\u0448\u0438 \u043f\u0440\u0435\u0434\u043f\u043e\u0447\u0438\u0442\u0430\u0435\u043c\u044b\u0435 \u044f\u0437\u044b\u043a\u0438.' } });
     Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_languages_picker', type: 'button' }, field: { name: 'Предпочитаемые языки', description: 'Выберите языки в селекторе. Они будут первыми в меню субтитров.' }, onRender: function (item) { item.find('.settings-param__value').text(preferredCodes().map(function (x) { return x.toUpperCase(); }).join(', ')); }, onChange: function () { openPreferredLanguages(''); } });
     Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_provider_title', type: 'title' }, field: { name: 'OpenSubtitles' } });
     Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_api_key', type: 'input', values: '', default: '', placeholder: 'API key' }, field: { name: 'OpenSubtitles API key (необязательно)' , description: 'Ключ OpenSubtitles.com. На LampaX сервере задаётся через OPENSUBTITLES_API_KEY.' } });
@@ -924,6 +925,26 @@
       next();
     }, function () { if (generation === popularGeneration) done([]); });
   }
+  function installPopularHomeRow() {
+    if (!Lampa.ContentRows || typeof Lampa.ContentRows.add !== 'function' || Lampa.__opensubtitlesHomeRow) return;
+    Lampa.__opensubtitlesHomeRow = true;
+    Lampa.ContentRows.add({
+      name: 'opensubtitles_popular',
+      title: '\u041f\u043e\u043f\u0443\u043b\u044f\u0440\u043d\u043e\u0435 \u0441 \u0441\u0443\u0431\u0442\u0438\u0442\u0440\u0430\u043c\u0438',
+      screen: 'main',
+      index: 5,
+      call: function () {
+        var enabled = storage('opensubtitles_home_enabled', false);
+        if (enabled !== true && enabled !== 'true') return [];
+        return function (done) {
+          searchPopularWithSubtitles(function (rows) {
+            if (!rows.length) return done();
+            done({ title: '\u041f\u043e\u043f\u0443\u043b\u044f\u0440\u043d\u043e\u0435 \u0441 \u0441\u0443\u0431\u0442\u0438\u0442\u0440\u0430\u043c\u0438', results: rows, total: rows.length, total_pages: 1, page: 1 });
+          });
+        };
+      }
+    });
+  }
   function installPopularSearch() {
     if (!Lampa.Search || typeof Lampa.Search.addSource !== 'function' || !Lampa.Search.listener || popularSource) return;
     popularSource = {
@@ -967,6 +988,7 @@
     installPlayerHook();
     installCardInfo();
     installPopularSearch();
+    installPopularHomeRow();
     setTimeout(function () {
       var a = active();
       if (a && a.component === 'full') showCardSubtitleLanguages({ activity: a });

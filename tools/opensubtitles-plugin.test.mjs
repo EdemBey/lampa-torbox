@@ -102,12 +102,14 @@ test('card counts all languages, episode uses only its own track totals', () => 
 });
 
 test('search source shows only popular cards with preferred subtitle languages', () => {
-  const settings = { opensubtitles_server: 'http://localhost:8790', opensubtitles_languages: 'en', language: 'ru' };
+  const settings = { opensubtitles_server: 'http://localhost:8790', opensubtitles_languages: 'en', opensubtitles_home_enabled: true, language: 'ru' };
   const handlers = {};
   const added = [];
+  const homeRows = [];
   const Lampa = {
     Storage: { get: (key, fallback) => settings[key] ?? fallback },
     TMDB: { key: () => 'tmdb-key', api: path => 'https://tmdb.test/' + path },
+    ContentRows: { add: row => homeRows.push(row) },
     Search: {
       addSource: source => added.push(source),
       listener: { follow: (name, callback) => { handlers[name] = callback; } }
@@ -138,6 +140,17 @@ test('search source shows only popular cards with preferred subtitle languages',
   const window = { Lampa, appready: true };
   vm.runInNewContext(plugin, { window, Lampa, XMLHttpRequest, setTimeout: callback => timers.push(callback) });
   assert.equal(added.length, 1);
+  assert.equal(homeRows.length, 1);
+  assert.equal(homeRows[0].name, 'opensubtitles_popular');
+  assert.equal(homeRows[0].screen, 'main');
+  settings.opensubtitles_home_enabled = false;
+  assert.deepEqual(Array.from(homeRows[0].call()), []);
+  settings.opensubtitles_home_enabled = true;
+  assert.equal(typeof homeRows[0].call(), 'function');
+  let homeResult;
+  homeRows[0].call() (data => { homeResult = data; });
+  assert.equal(homeResult.title, '\u041f\u043e\u043f\u0443\u043b\u044f\u0440\u043d\u043e\u0435 \u0441 \u0441\u0443\u0431\u0442\u0438\u0442\u0440\u0430\u043c\u0438');
+  assert.deepEqual(Array.from(homeResult.results, card => card.id), [10]);
   const source = added[0];
   assert.equal(source.title, 'Популярное с субтитрами · EN');
   let result;
