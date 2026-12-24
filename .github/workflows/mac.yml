@@ -1,10 +1,10 @@
 # The Mac app (tools/build-mac.sh): both processors' versions built, the Intel one started and tested. The Apple silicon one cannot run
-# here: start it on such a Mac before a version's tag. Called by release.yml for the tag; in a pull request that touches the app it only builds and tests.
+# here: it is started on such a Mac before a version's draft is published (release.yml). Called by release.yml for the tag; in a pull request that touches the app it only builds and tests.
 name: Mac
 
 on:
   pull_request:
-    paths: ['server/*.mjs', '!server/*.test.mjs', 'server/mac/**', 'server/mac.sh', 'tools/build-mac.sh', 'tools/mac-files.sh', '.github/workflows/mac.yml']
+    paths: ['server/*.mjs', '!server/*.test.mjs', 'server/smart.test.mjs', 'server/lampa-*.js', 'tools/build-ultra.mjs', 'server/mac/**', 'server/windows/lampa.ico', 'server/mac.sh', 'tools/build-mac.sh', 'tools/mac-files.sh', '.github/workflows/mac.yml']
   workflow_dispatch:
   workflow_call:
 

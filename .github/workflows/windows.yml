@@ -6,7 +6,7 @@ name: Windows
 
 on:
   pull_request:
-    paths: ['server/*.mjs', '!server/*.test.mjs', 'server/windows/**', 'tools/build-windows.sh', '.github/workflows/windows.yml']
+    paths: ['server/*.mjs', '!server/*.test.mjs', 'server/smart.test.mjs', 'server/lampa-*.js', 'tools/build-ultra.mjs', 'server/windows/**', 'tools/build-windows.sh', '.github/workflows/windows.yml']
   workflow_dispatch:
   workflow_call:
 

@@ -19,8 +19,10 @@ try {
     proc.stderr.on('data', (d) => { err += d; const m = /DevTools listening on ws:\/\/[^:]+:(\d+)/.exec(err); if (m) ok(m[1]); });
     proc.on('error', no);
     proc.on('exit', () => no(new Error('Chrome did not start: ' + err.slice(-500))));
+    setTimeout(() => no(new Error('Chrome gave no address in 60 s: ' + err.slice(-500))), 60000);
   });
-  const tab = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === 'page');
+  let tab;
+  for (let i = 0; i < 40 && !tab; i++) { tab = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === 'page'); if (!tab) await new Promise((r) => setTimeout(r, 250)); }
   const ws = new WebSocket(tab.webSocketDebuggerUrl);
   await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = no; });
   const waiting = {}; const errors = []; let id = 0;
@@ -29,8 +31,8 @@ try {
     const m = JSON.parse(data);
     if (m.id) waiting[m.id](m.result);
     if (m.method === 'Runtime.exceptionThrown') { const e = m.params.exceptionDetails; errors.push(`${e.exception?.description || e.text} (${e.url}:${e.lineNumber + 1})`); }
-    // a guarded plugin (tools/build-ultra.mjs) that threw
-    if (m.method === 'Runtime.consoleAPICalled') { const s = m.params.args.map((a) => a.value ?? a.description).join(' '); if (/LampaX ultra: .* not run/.test(s)) errors.push(s); }
+    // caught and only logged: a guarded plugin (tools/build-ultra.mjs) that threw, and a handler of Lampa's own events that did
+    if (m.method === 'Runtime.consoleAPICalled') { const s = m.params.args.map((a) => a.value ?? a.description).join(' '); if (/LampaX ultra: .* not run|send error:/.test(s)) errors.push(s); }
   };
   const ask = async (expression) => (await send('Runtime.evaluate', { expression, returnByValue: true })).result?.value;
   await send('Runtime.enable'); await send('Page.enable');

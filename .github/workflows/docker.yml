@@ -1,6 +1,7 @@
 # The server image (Lampa + plugins + helper, server/Dockerfile) for amd64 and arm64, published as ghcr.io/edembey/lampax-web when a
-# version's release is published, so Docker, Windows and Mac get the same version. Its tests ran before the release (release.yml).
-# Again by hand: gh workflow run docker.yml --ref v1.2.0
+# version's release is published. Its tests ran before the release (release.yml). start.sh on a host with a GPU does not use it: that
+# image is built there from the sources.
+# Again by hand, for the newest version only (it also moves «latest»): gh workflow run docker.yml --ref v1.2.0
 name: Docker image
 
 on:
