@@ -168,3 +168,97 @@ test('search source shows only popular cards with preferred subtitle languages',
   assert.equal(source.params.lazy, true);
   assert.equal(timers.length, 1);
 });
+
+// A Lampa with the parts asked for; replies wait in `replies` until run()
+function world(settings, parts) {
+  const replies = [];
+  const requests = [];
+  class XMLHttpRequest {
+    open(method, url) { this.url = new URL(url); requests.push(this.url.pathname); }
+    setRequestHeader() {}
+    send() {
+      replies.push(() => {
+        this.status = 200;
+        this.responseText = JSON.stringify(this.url.pathname.endsWith('/status') ? { enabled: false } : { items: [{ fileId: 7, language: 'ru' }], total: 1, languages: { ru: 1 } });
+        this.onload();
+      });
+    }
+  }
+  const Lampa = { Storage: { get: (key, fallback) => settings[key] ?? fallback, set() {}, field: key => settings[key] }, ...parts };
+  const window = { Lampa, appready: true };
+  vm.runInNewContext(plugin, { window, Lampa, XMLHttpRequest, setTimeout() {}, clearTimeout() {} });
+  return { window, OpenSubtitles: window.OpenSubtitles, requests, run() { while (replies.length) replies.shift()(); } };
+}
+
+test('the subtitles being shown stay on when the found ones are added', () => {
+  const events = {};
+  const listener = { follow(name, callback) { events[name] = callback; } };
+  let tracks, shown;
+  // as Lampa's Subtitles.custom: the shown track stops, copies come, nothing is started
+  const install = list => {
+    shown = null;
+    tracks = list.map(track => {
+      const copy = JSON.parse(JSON.stringify(track));
+      Object.defineProperty(copy, 'mode', { set(mode) { if (mode === 'showing') shown = copy.url; } });
+      return copy;
+    });
+    events.subs({ subs: tracks });
+  };
+  const w = world({ opensubtitles_server: 'http://s' }, { PlayerVideo: { listener }, Player: { listener, subtitles: install } });
+  const own = [{ label: 'A', url: 'a.vtt' }, { label: 'B', url: 'b.vtt' }];
+  const play = pick => {
+    const data = { imdb_id: 'tt0133093', subtitles: own };
+    events.start(data);
+    install(own);
+    if (pick >= 0) { tracks[pick].selected = true; tracks[pick].mode = 'showing'; }
+    w.run();
+  };
+  play(1);
+  assert.equal(tracks.length, 3);
+  assert.equal(shown, 'b.vtt');
+  assert.deepEqual(tracks.filter(track => track.selected).map(track => track.url), ['b.vtt']);
+  assert.ok(own.every(track => !track.selected));
+  play(-1);
+  assert.equal(shown, null); // off stays off
+  // the browser's own track: its language is read-only, and only the patched Lampa keeps it working in a new list
+  const embedded = Object.defineProperty({ label: 'Own' }, 'language', { get: () => 'en', enumerable: true });
+  for (const patched of [false, true]) {
+    w.window.lx_subtitles_patched = patched;
+    tracks = null;
+    events.start({ imdb_id: patched ? 'tt0133094' : 'tt0133095' }); // not from the search cache: the answer comes after the tracks
+    events.subs({ subs: [embedded] });
+    w.run();
+    assert.equal(tracks && tracks.length, patched ? 2 : null);
+  }
+});
+
+test('external player: one start for two presses, only the started episode is looked for, Back starts without subtitles', () => {
+  let back;
+  const w = world({ opensubtitles_server: 'http://s', opensubtitles_languages: 'ru,en', player: 'android' }, {
+    Platform: { is: name => name === 'android' },
+    Loading: { start(callback) { back = callback; }, stop() {} }
+  });
+  let starts = 0;
+  const episode = () => ({ title: 'x', tmdb_id: 1396, season: 1, episode: 1 });
+  const first = { ...episode(), url: 'u1', playlist: [{ url: 'u1' }, { url: 'u2' }] };
+  w.OpenSubtitles.prepare(first, () => starts++);
+  w.OpenSubtitles.prepare(episode(), () => starts++);
+  w.run();
+  assert.equal(starts, 1);
+  assert.ok(first.subtitles.length);
+  assert.equal(first.playlist[0].subtitles, first.subtitles);
+  assert.equal(first.playlist[1].subtitles, undefined);
+  assert.equal(w.requests.filter(path => path === '/subtitles/search').length, 2); // one a language
+  w.OpenSubtitles.prepare({ ...episode(), episode: 2 }, () => starts++);
+  back();
+  assert.equal(starts, 2);
+  w.run();
+  assert.equal(starts, 2);
+});
+
+test('switched off: a card asks for nothing', () => {
+  let full;
+  const w = world({ opensubtitles_server: 'http://s', opensubtitles_enabled: false }, { Listener: { follow(name, callback) { if (name === 'full') full = callback; } } });
+  full({ type: 'complite', data: { movie: { id: 603, title: 'x' } } });
+  assert.equal(w.requests.length, 0);
+});

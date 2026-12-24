@@ -1,5 +1,5 @@
 ﻿import assert from 'node:assert/strict';
-import { subtitlesTarget, normalizeSubtitleResults, subtitleFile, safeDownloadUrl, toWebVtt, handleOpenSubtitles } from './opensubtitles.mjs';
+import { subtitlesTarget, normalizeSubtitleResults, safeDownloadUrl, toWebVtt, handleOpenSubtitles } from './opensubtitles.mjs';
 
 const q = subtitlesTarget('?languages=en,ru&imdb_id=tt1234567&season_number=2&episode_number=3&limit=10&evil=x');
 assert.equal(q.toString(), 'https://api.opensubtitles.com/api/v1/subtitles?languages=en%2Cru&imdb_id=1234567&season_number=2&episode_number=3&limit=10');
@@ -19,7 +19,6 @@ assert.deepEqual(normalized.map((x) => x.fileId), [43, 42, 41]);
 assert.equal(normalized[0].forced, true);
 assert.equal(normalized[0].language, 'ru');
 assert.equal(normalized[2].label, 'English Release');
-assert.equal(subtitleFile(raw, { languages: 'ru,en' }).fileId, 43);
 
 assert.equal(safeDownloadUrl('https://dl.opensubtitles.com/file/abc').hostname, 'dl.opensubtitles.com');
 assert.equal(safeDownloadUrl('http://dl.opensubtitles.com/file/abc'), null);
@@ -40,5 +39,17 @@ assert.equal(await handleOpenSubtitles({ method: 'GET' }, res, new URL('http://x
 assert.equal(status, 200);
 assert.equal(await handleOpenSubtitles({ method: 'GET' }, res, new URL('http://x/opensubtitles/search?query=test')), true);
 assert.equal(status, 503);
+// through the tunnel the owner's key is not used
+process.env.OPENSUBTITLES_API_KEY = 'k';
+for (const headers of [{ 'cf-connecting-ip': '1.2.3.4' }, { 'x-forwarded-proto': 'https' }]) {
+  await handleOpenSubtitles({ method: 'GET', headers }, res, new URL('http://x/opensubtitles/download.vtt?file_id=1'));
+  assert.equal(status, 503);
+}
+let answer;
+const status2 = (headers) => handleOpenSubtitles({ method: 'GET', headers }, { writeHead() {}, end(b) { answer = JSON.parse(b); } }, new URL('http://x/opensubtitles/status'));
+await status2({ 'cf-connecting-ip': '1.2.3.4' });
+assert.equal(answer.enabled, false);
+await status2({});
+assert.equal(answer.enabled, true);
 if (old === undefined) delete process.env.OPENSUBTITLES_API_KEY; else process.env.OPENSUBTITLES_API_KEY = old;
 console.log('opensubtitles: ok');

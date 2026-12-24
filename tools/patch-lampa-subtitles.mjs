@@ -21,4 +21,4 @@ replaceOnce('video.customSubs = Arrays.clone(list);', `video.customSubs = list.m
       return track.url ? Arrays.clone(track) : track;
     });`);
 replaceOnce('if (!sub.ready) {', 'if (sub.url) {');
-writeFileSync(file, source);
+writeFileSync(file, 'window.lx_subtitles_patched = true;\n' + source); // plugin/opensubtitles.js asks for it

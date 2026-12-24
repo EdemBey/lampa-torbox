@@ -21,6 +21,7 @@ assert.equal(episode.items[0].language, 'zh-tw');
 const rows = normalizeSubtitleDb({ subtitles: { items: [
   { id: 10, language: 'ru', format: 'srt', release_name: 'Release', hearing_impaired: false, download_url: 'https://api.thesubtitledb.org/get/10' },
   { id: 11, language: 'en', format: 'ass', release_name: 'English', cues: 3 },
+  { id: 12, language: 'ru', format: 'sub', release_name: 'MicroDVD' },
 ] } });
 assert.equal(rows.length, 2);
 assert.equal(rows[0].fileId, 10);

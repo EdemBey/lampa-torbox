@@ -318,6 +318,8 @@ curl -fsSL https://edembey.github.io/lampa-torbox/install.sh | sh
 - Видео не играет — посмотрите `docker compose logs alloha`: «умный поток» пишет туда, что решил и где споткнулся. Релиз, упакованный в RAR, TorBox не отдаёт — Lampa так и скажет, выберите другой.
 - Логи: `docker compose logs -f alloha` (хранятся не больше 30 МБ на контейнер).
 
-## Subtitles
+## Субтитры
 
-The bundled `plugin/opensubtitles.js` uses SubtitleDB without a key and forwards tracks to the external DDD Android player. Choose preferred languages under **Субтитры**. The search screen also has a **Популярное с субтитрами** source: it filters TMDB's popular movie list to titles with at least one selected subtitle language, then prioritizes titles matching more selected languages. The title summary can include more languages than the tracks requested for playback. For optional OpenSubtitles.com results, add `OPENSUBTITLES_API_KEY=...` to `server/.env` (or the Windows/macOS server settings file), then restart the server. The server key is not sent to clients.
+`plugin/opensubtitles.js` ищет внешние субтитры в SubtitleDB (без ключа) через ваш сервер, показывает их в плеере и передаёт внешнему плееру DDD на Android (там — только для запущенной серии). Языки выбираются в Настройках → Субтитры; там же включается «Популярное с субтитрами» — ряд на главной и вкладка в поиске.
+
+Чтобы искать ещё и на OpenSubtitles.com, добавьте `OPENSUBTITLES_API_KEY=...` в `server/.env` (на Windows и Mac — в файл настроек сервера) и перезапустите сервер. Ключ остаётся на сервере и через туннель не используется.

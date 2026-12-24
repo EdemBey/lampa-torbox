@@ -14,6 +14,7 @@
   var popularSource = null;
   var popularCache = {};
   var popularGeneration = 0;
+  var preparing = false;
 
   function storage(name, def) {
     try { return Lampa.Storage.get(name, def); } catch (e) { return def; }
@@ -136,7 +137,86 @@
     'cy': 'gb'
   };
   function flagCode(lang) { var l = String(lang || '').toLowerCase(); return FLAGS[l] || (/^[a-z]{2}$/.test(l) ? l : ''); }
-  function flagUrl(lang) { var code = flagCode(lang); return code ? 'https://flagcdn.com/w160/' + code + '.png' : ''; }
+  // 40 px PNGs from flagcdn.com (public domain), kept here so that no other site is asked for them
+  var FLAG_PNG = {
+    'af': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbCAMAAAA5zj1cAAAA3lBMVEUAAADgYFXeWE3VLR7cTEDkdmzdUUbTIBEAejbhZVqMFQuNPRzXNSjbRjrUJxnmfXPUIxTWMSLaQjbng3njcGXZPC9rsoneVkrqkoroi4IkjVJcqn3iaV+WTS9oaGfuqKACezcLgD4rKyvEkYSYyayIwaDwsapcXFtUVFMiIiJLoXEzlV6tVk+WKiGDg4K0b2OpbFN1dXSdTjd4uJPsm5P75+MUFBSPj47JopJ8fHsMDAydnZyZLiW9eHLtoZrxtq+4hnGTIxr30cz++vjzwLpDQ0M7OzvPrp+Xl5bPnpn27NEbAAABbElEQVQ4y63Tx04DMRAG4HUdDPb2zfb03jukhw7v/0IcuOTgjZDCnD9prN//GMbl3MPFPNxdjnETtP8CHZdTIZRpX4eOoMpkFCQNnWtwxAlAwFgAYKq8Wgg7kwDABM7BBAjOabUAvu8OAApL6gbIBWg0+3q47jzOARTCrqIhBZg205oW1rvjEXGoj2zgGSckb6UDLez2Onsni3+jJJzM06SvhbNN73m5rPgxRxULR8s8KZW0sLwZP69e2l5IwW37b6u8tdDD7qw8eeVvzI9ds8346zld6FfXt8boxa5YlMZO27dX82ot0a8ufx0URFJKZMUEVKNZ8MZ6edZA5hELJDzmgHhalPTxrB9331aIMRYIY8y9z2ZLH7hRHw8lihgJJGERktNWUvDX2499fPK4IERw6xTlg1pRe3pDKzqyzMsYqyytSVLcx6EQSIXExTQTYnqluA1fMOah0PKY8J+qV2/GphJAUvt/z/Um+AOBSy3XX79tTgAAAABJRU5ErkJggg==',
+    'al': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAdCAMAAADvl95BAAAAPFBMVEX/AABnAACkAABEAAD2AAB/AADgAAABAAB0AABdAACaAACQAAATAADrAAC9AADCAACxAAAuAADKAAAZAAAlx7TxAAAAt0lEQVQYGd3BOXLEMAwEwCEJcACeOv7/VyuwN4NL8Xbja00AdQkgqwKYiPgh+RynyDnOLEdCpCb3ZWOvocs9VUTMjbx8jLRJc0MkNyOtkMVIaxmRSxM/kl6IdHN+uDVEjlT4Z5R0IFKX3fx126qINLXDCx/Fs2lDZBftTfnQ1rVsRGqGOPe4N12QKyLZLFuvZO2Wk2VEap99qpOus89eERE8mpHW8BD8a2opOvGCkIJXUsI7gm/3AyE0B0hs6PPBAAAAAElFTkSuQmCC',
+    'am': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAUBAMAAAANaGKIAAAAD1BMVEUAM6DZABLyqACiDTW2iij28IfTAAAAHklEQVQY02MQxAIY6CZojAUwDCxwwQIYlLAAugkCAEqQITXWYUwoAAAAAElFTkSuQmCC',
+    'az': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAUBAMAAAANaGKIAAAALVBMVEXvM0BQni8AteKFezROiqz6tbrwRVH+8fL4naTxV2HzZW/7x8vvO0f0dX73jZXov+ByAAAAN0lEQVQY02NQwgIY6CboggUwwEDqjmcMGCCUgWsOhmAVA2stcYIRDJyY2lEsMsYCGASxALoJAgC9Mikr8l0ABQAAAABJRU5ErkJggg==',
+    'ba': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAMAAADImI+JAAAAOVBMVEUAI5VBW7DS2OxedLzMqR0GKJc9V67+ywCfjDcTL4o3UqwrSKedqtf9/f4VNZ2yvN8lQqTf4/Jua1TIVZ/nAAAAeElEQVQoz4XPWQ6AIAxF0QKCCjjg/herMYShLfT9NTlpcgH+pQTnvqxkG/Sz1qpLMRLDb+YwQCUD3e1CIJKBAF5rjyULIUZSxEKuiP/IFI0gKRpBUjSGqGgMUdHkY180hW3RFLZFAqxFAqxF0sdSJMNcJMNc9JTzBSoWCO7gk5l3AAAAAElFTkSuQmCC',
+    'bd': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAYBAMAAAB6qqLzAAAAHlBMVEX0KkEAak6JRUYwXEq2OUPjLUEFZ03GNUPeL0JrTUfISCBBAAAAYklEQVQY02MQxAIYqCNo5BqijC6YxAAEaqiCwgUgQXZDFEEhBjBQRBE0gAgyowgqQASZUAQLIIIsKIIBEEEOFMEGbIIO2LRjtQjqpGAUQUmI4EQUQTGINxMJBwj2oKNqHAEAY1EgMcMScm8AAAAASUVORK5CYII=',
+    'bg': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAYAgMAAAD16ldTAAAACVBMVEXWJhIAlm7///+uJ0PXAAAAFUlEQVQY02NYBQcMVGWGwgF1mTQCAF49T7GuEQs4AAAAAElFTkSuQmCC',
+    'br': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAcCAMAAAAkyw3kAAAAkFBMVEUAlED/ywAwJoEOlzwemjdQSI83oDHjxQZKpC2fthhGN3NAM3VZU5fywAjEmyQ/NYf5yQFoU101K4OVd0OvuRRzdKTSwQuOshx8ryFjqifCvQ+p0MFGP4y8w8q+0tKXrLjwyATrxwXltRC+lyhkXp+JdW12XlWkgji0uM+rqnXr8vDS593K4tmZflSJj7ROQ3x/jyqZAAAA70lEQVQ4y82T2RKCMAxFTaEKBSwUcQEUF9y3//87IwVxpEp9cbyPmTNZbpJO56/U7WphxghgZLRzVg9QPasFM20oZX9MOpmDFwaOE4QeLCbv08UAfUYKsT5AbKq5sY8ceQhJf6zyZIiNeawGmYeB4atThhxiPzsektku4i6SW8VQ0hOAtStE6kZZMkVyI2NPTpmDypOqMo2SLGVVdGA2QAchLtnLKWqAdemAins+eifzaaN0PUzICTYniurpWb2hwp6lQzjFjJzQnC5V9lSGr8ppXC5Wbwx/WeH1wwr1j+KLM9M/XPkKvs4r6D/Xz3QDO1IMs+uu/zEAAAAASUVORK5CYII=',
+    'by': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAMAAADImI+JAAAASFBMVEUAfDDdWmDYQUnniI3rn6PicHbWOUHOFyA0YyzaT1b21dfgaG6Qa1XokJXlgoflf4XeYGbSKzTTLjfQICmdQjWKSzXxvL7xvb+w/E4wAAAAbklEQVQoz63SSRLAIAgEQEXQoHHJ/v+fpsgHnEM4d0kNjhO640jzcbESbwgslKNHoHZphMARuCoC/cEJgrsmxcLkmKEwpTFDqyUE8b/C0sHVcBg7z7nM5zv46oCxL4SglQKCVjMIWnEvBAo90IsvXK4Q3osKdDkAAAAASUVORK5CYII=',
+    'cn': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbCAMAAAA5zj1cAAAAOVBMVEXuHCX3jRL//wDuISPyURvvLCH6ugrwPh7xSRz0ZxjwNyD1ehX+6QP7wgn/+AH5ow793wX3lhHzXBqicYSuAAAAX0lEQVQYGe3BSRKCQBAAweplVgYB//9YY/QMdHgmk7+kxB1janvhhjD5mzvD+XHn3CKbriIJsG3lXMqqOipTMa4MVSegvo5d+KqdC61gwmQ5GyG9E+ALMS0XYhKPR9wHPPwBnsz8tAoAAAAASUVORK5CYII=',
+    'cz': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbCAMAAAA5zj1cAAAASFBMVEX////J1eIpV4slP3NiMFTMFR709/nXFBoRRX7rio0SRHx4lrZniK01YZGdITa6ydovPW6lIDIUR4BiXoPr7/SrHi+yHCyJo78AN5mYAAAAgElEQVQ4y43MVw6DMAAEUfouDqGX+98UAoowxfbO99NE1RhpmaTRIMmqECGlKfeE6QGZxCKk+RQaDE5p5Z3akN9YhOzdU96kc8q77BcNbg3lS09oMrz1gO0MBZoshwLbCRCge3eFaQcI0LuzoH93wsDuD9MaUGB4t0Nl94PSbmsFe0sUwB2zTMMAAAAASUVORK5CYII=',
+    'de': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAYAgMAAAD16ldTAAAACVBMVEUAAADdAAD/zgDGIigcAAAAFUlEQVQY02NgoBEIhQPqMlfBAVWZANYST7G6bxb2AAAAAElFTkSuQmCC',
+    'dk': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAeBAMAAACs80HuAAAAElBMVEXIEC7////WTGPYV2zJFjPigZEAQ1emAAAAJ0lEQVQoz2NgAANHQWEGDDDsBZXAQFFQVAkBGASxAEoFsVo0gkMeAIyVE9snzfM0AAAAAElFTkSuQmCC',
+    'ee': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAZBAMAAACx9nFWAAAAD1BMVEUAAAAAHDQAcs5AQED///80rM3yAAAAHklEQVQoz2NQwgIYBqGgIBbAMAiBMRbA4IIFDEJBACXuRRGWf4hoAAAAAElFTkSuQmCC',
+    'es': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbCAMAAAA5zj1cAAAApVBMVEX6vQCtFRnBPxP3tgCkSRTxsQC9miCtkjL3ugDcdwrVkwndpwauUEi3k3ecLQyvGx01YomtXy3Zhha+gw+4LiCzn4jKeBKyYgjmoAOkXUK/RhC1kJmmKh+0oKCbYwN5OAWWHxSVi0HypQNcdGsDAgC9g1j6vgSWhnLfsSXCn169cE24eBuaNwzQaiOYagW8bxWIOhqoKhPLdq4yUHR+UgVZLWaBHkAs3esWAAAAk0lEQVQ4y+WTVxLDIAxESQwBAwb33tKc3sv9j5YbWJp8JvurNzsrzYpMkCI/BU6RIt9phqIcJSOpEGBu7c2WA+iXOWmbtTmTACh42PdelSgwp+d2nXdvTjuAc3X5vL6qJo4XQEZ9qd8PXaR7yDE5GFOf6XbNRrmB8cgcKaUraJm5z4NiE4RLH3FyIUaG6Pb85XN9AIg9CvrV7UGSAAAAAElFTkSuQmCC',
+    'et': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAMAAADImI+JAAAAY1BMVEUHiTAUSqtqgW53iWVEnSbjRhaBkF3aEhr83QkPR69Ha4cnVp0ZUKKnp0POFCEHekuUm1A4YZHKvSuuHTp7KV5TNHtNRoEuPZdfMXMLXYMJamoLYHzw1hAkanVXdXozXpbhRRf5w2YuAAAArElEQVQoz83OyRKCMBBFUbqjjTcDBCdwxP//SrcESty48C7zTnWlqv6o9nq5XNvv7gYAt2/nYhQ6j8Q4P7opeoBHDQ+Pcql20+4CsXPWRZB7MZUwoWbJ5Wzm2K9Ah5g3sKcDW4EKQTMxaQC3ArP40aulpx89aQXuAaeqzmD+x+201xmsCyFkOBfLtqqLml4gBET6plxmsG4GEIFh5hawrg/H0+l4WDwv4Yd+D9+JchLxuc7iKwAAAABJRU5ErkJggg==',
+    'fi': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAYBAMAAAB6qqLzAAAAElBMVEW/ytoAL2z///8bRHw2W4sBL2zkHzVXAAAAKElEQVQY02NQAgFlQUERJQRgGISCYMAMFGRAAoKYQJR+glidNETCEwBPSDATCt0c6gAAAABJRU5ErkJggg==',
+    'fr': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbBAMAAAD8PtBdAAAAD1BMVEUAJlT////OESbvr7aqtsYrjF9NAAAAGUlEQVQoz2NgAAMWQTAwUgIDhlHBUUG8ggBpKyX5efKDZQAAAABJRU5ErkJggg==',
+    'gb': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAMAAADImI+JAAAANlBMVEX////w8vfyxcx8jbJCWpAOLHFVa5sBIWnIEC7WTGLnv8qAkLTheYpecqHx0digrMfz3+T21dqBS5WQAAAApUlEQVQoz8WTyxpFMAyEpyqOuhTv/7IntImmurAzC59kfsIIhA5wnn6iASMLgzbIT2Fk6joUaAUKBsiJm+kJ0iyuR1mQBam8Cex1dINkZ6EesSZwrR8JfdYWl7AcbCRw5ypytYmPpy6w3X6jL8HXL6PxOODgTPYEcnXmFe94cuBsdJzwpIFrRwK3WPkJLQqL2aUoUVisXjOvLizWWNyMVljrV0gz/wdhEi0lRIbcAAAAAElFTkSuQmCC',
+    'ge': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbCAMAAAA5zj1cAAAAPFBMVEX/////AQH/k5P/2tr/VVX/0ND/8PD/AAD/v7//VFT//Pz/o6P/eXn/5OT/6Oj/ra3/QED/bW3/AgL/goIzX1AkAAAAmElEQVQ4y9WUwRKDIAwFMTQsBRGx//+vvWpkKnZ66TsyO0wCmzhn8wR4uOtcgCH6HuhjMKAy98AZPWBJKq2qBbU2qqQ9CUC2YAbgcKN6RBcLLipb0WRqfPVr9LbrUHpgCeH2O0abFWA9HbuJoUx/AQ53fdvH0Z8Z9dEXJJztCcLi9/akTz4eQMk0ORsubcvyrY+jU/i7BfAG2HUPLD1uY6EAAAAASUVORK5CYII=',
+    'gr': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbBAMAAAD8PtBdAAAAElBMVEX///8NXq/l7vceabQ5e73T4vEDTXxUAAAAL0lEQVQoz2MQFBRmUBREBQwkCzowIAPiBaEgEMVM4gUptJ1Cv1MIBLEAEgQH1HYACa0Xnvxthh0AAAAASUVORK5CYII=',
+    'hk': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbCAMAAAA5zj1cAAAAVFBMVEXuHCX1eH794+T3mJzyU1rxRUv2io7/////+fn//v7uJC32g4j7vsH5pqn6t7rwOkL81dfzXGL/9PX0bnT3kJX7y8393N3+7e71fYLzY2nwNT35sLPTyISVAAAAmUlEQVQYGe3B13XDMBAEwEXcOyQSzJb679NugBC/9TyDbzeZjieycsIDQUmPBxyrVnwQABS7MPacPe75eWs/zcq188+ccKeTIpdcUeczkxF3JtXK1Znc3xSJBrccRawPoRlXPEaM1aOG1S024YOw+lZWXSrGXgsp+1sOTRiKdMp4SqPHSD94sqRNyAkjYZfZAHjZgme2hH/AL5JVBleYonGCAAAAAElFTkSuQmCC',
+    'hr': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAMAAADImI+JAAAAflBMVEUXF5b/i4v/z8//MzP/VFT/bGz/RET/////AABkZLlZk7H/f3//ubn/vLyOi6v1FRhdMoqHZ6isdo5rWaFPcpCmWosrhIr4DA7rsr6tmbGIO3ksFIf/q6v/X1//5OR7DFTgRlC+UVZWSYHnh456M3t+XR/rhozhPkchoeE/gXy+3cuTAAAAjUlEQVQoz9XNxw4DIQxFUQZiQ4Bhem/p5f9/MFGyMwuQssqVV09HMlORsV9g10XArGxGraumzALQteP2rK916wLw/qguWp/c8UDhjjTc4N15oDuTJBQSUQqkuweTxHwuCDlXaao4D0IUK+Ia8RoWC2AXCEL7fW09uCcVZgaYTUF35pX3iH3OYpom9p+9ACjyE1njVuFIAAAAAElFTkSuQmCC',
+    'hu': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAUBAMAAAANaGKIAAAAD1BMVEVHcFDOKTn///91lHzaXmqHQA4RAAAAHklEQVQY02MQxAIY6CboggUwKGEB9BM0xgIYBhQAADUyITX9PIBgAAAAAElFTkSuQmCC',
+    'id': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbAgMAAABzfiX9AAAACVBMVEX/AAD/////f3/sDLJDAAAAFUlEQVQY02NgGFxgFRwwhMLBYGACAOpnMc9afqfwAAAAAElFTkSuQmCC',
+    'ie': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAUBAMAAAANaGKIAAAAD1BMVEUWm2L/iD7///+y3sv/174BQJ8QAAAAGElEQVQY02NgAANmJTBwFAQDhlHBwSQIALIxHTlPIfkHAAAAAElFTkSuQmCC',
+    'il': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAdCAMAAADvl95BAAAAM1BMVEUAOLiOpuDe5fZ2k9k+aMn3+f1Kcc3///+/ze1aftEhUsEPQ7xjhdSmueYzX8bCz+7Aze2vtD63AAAAaElEQVQ4y+2TUQ7AIAhDUYGKOt39T7sLLINk/izZ+25KgZQQhMLCGoS+QHiZN3c0iwkr8+kKJZl11W6W5NmRy9Dj4FHYGZ0bARBq2cs4FQB0wneUkOMsgyMZ41sDWMxr72f+Kmyqwi0X1aYXnak9dEQAAAAASUVORK5CYII=',
+    'in': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbBAMAAAD8PtBdAAAAMFBMVEUEajj/aCD////f3/GpqNhPTa7MzOiOjMthX7f5+fxubLyFg8b4+Py+veF1dMD9/f41r+HyAAAATElEQVQoz2MQxAIYhoqgEhRoloZPgrHhgqZuKcEYgotNnK3QBfXb/J5koAsq722NuG2Ern2Z95YsDDOLTZzNMQRPuKX0YAiiuHMoAwA5/S6KfoLQ6QAAAABJRU5ErkJggg==',
+    'iq': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbBAMAAAD8PtBdAAAAMFBMVEXNESUAAAD///9+vJy83Mxkr4lxtpNUp33b7OSHwaMljVjV6d/1+veczLM/nG3k8erANtJ8AAAATUlEQVQoz2NgGMpACQtAETyELqh2aJLSlvtogiFKSUquFiiCh7ZNCU5SCUUVTH/+rrxk1ypjFMGpyca2Vz4be6IINuF2ElxQEAsYKoIAxoYwlops4bIAAAAASUVORK5CYII=',
+    'ir': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAXCAMAAABODP0nAAAAVFBMVEXaAAAjn0D////wkZHkSUme1KtfunRduHOo2bTjRERYtW7xmpriPT2k17DujIzxl5f+9PT96enxnZ30sLBDrVzfJyeKy5nrd3fsfn7tg4P4y8v0s7NKuoUCAAAAkElEQVQoz+WPRxLDMAhFlSBLVrOae+5/zyCcsrAXrBPKvIH/FyBuzBA/ZRyVtlprq9QbloDdoOyhj2LuuxC6nvKF7xw+8yzu58j5Ynk2pr0+9sQwuhpLLQxjWcGtHCNsw7AB58bsfebciF+nq68XBxAhDggAR4jQgI1FAuqLmKSRHkvKBmMaDEHS1hz6JP4ynkIfCksRzajdAAAAAElFTkSuQmCC',
+    'is': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAdBAMAAAAqZzNAAAAAGFBMVEX///8CUpzcHjXA1Ob40taZudfN3ezt8/jpsXWEAAAAMklEQVQoz2MQBAExJyVWQQRgGH6CxiBg7qTEbowADBDgpMSADJSwABIEsZqJ1faREfIAYs8yr+qW0IYAAAAASUVORK5CYII=',
+    'it': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbBAMAAAD8PtBdAAAAElBMVEXOKzcAkkb///+q28EBkkbvt7tlcfnnAAAAGUlEQVQoz2NwFAQBYSUwCGCAgFHBUUG8ggBTFC/I4rFoIQAAAABJRU5ErkJggg==',
+    'jp': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbCAMAAAA5zj1cAAAAOVBMVEW8AC3dfJPMPF7ILFHQTGvuvcjADzn////55urjkaXyzte9BTHqrbvDHEP++fr77/Hst8PmobHXZ4H4lhdsAAAAcUlEQVQ4y9XTuw6AIAyF4XKVclXf/2FNjDF0OMjgwj9/YWgLbZPRkjA4Zhc+YbB0Z8MYHp6efB7BmOgtRQyroQ6aCmEm0Q6hklBBqCXUEHoJPYRm9kUr4QkhS8gQttK70vBmHM1tRkyS/7me+Xtc+hdeTWcZDIhvaeAAAAAASUVORK5CYII=',
+    'kh': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAaCAMAAADyku75AAAAXVBMVEXgACXX09TTwMPS0tLke4rW1tbaACJxF2IDLqHj4+PLycreIUDWn6fh4ODLvL7Ozc3XETHZ2dnMxcbEdoHPjJbUq7LVGDjKSV3NtLjSbX3ae4vMsbXQRFu6qqy6pqpccB/uAAAAo0lEQVQ4y+WTOQ4CMQxFs9mQTJw9swL3PyYjqJBIlBpe8eXiFV+Wza6DsJ8SL4OwL8yBjZHzgDQxhsLha+ixCGRBynDat54XLM2YTco4k+01LSI+hDfGi3sUpSNukq9SAkjpON96Fb13xnAwxnm/tD20Lh11TWmtR3IWm+JOAETv4JH25g65jkBaA2h9ipq3djkpVapSytozalHqQxw+ir/8mSd3phfnaLovsAAAAABJRU5ErkJggg==',
+    'kr': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbCAMAAAA5zj1cAAAAvVBMVEX///8AR6DNLjrt7e6cnJwKCgoaGhrY2NiMjIxAQEB5eXmvr6+8vLyEhIQdQ5IgICCYmJivMUn59vfExMQ6OjrGxsaJiYlkZGReXl5wcHDQR1P55OYMT6TyyczH1ur+/f0RERGVlZWhoaEhISFoiLzZ4/HmvsZnOWx7n84HRZzlk5rOND/FLj3109XOMT3Ozs5HR0ff398zMzMgXqyFNl3dcXmWkrfkjpVKPXvCgpUmYq65zOXIqLuwvtqfudvB4UIoAAABKklEQVQ4y7WTWXeCMBCFmZCEQEBRW8oiKuC+Vbvv//9nFdLIaRPl+GDvS3KG73CTmRvD+D9Zpl4zLb02vHN6aq3nXOkgawfU/fNT06WsjVVuTzjB5PZ36ZpkJA9UczvahXb0s082XbHe2OFONccFpgGtvifLGCH0mFTeDqe5Yo75yCduuUlXSGiVCnOfcuWUlmeH5TLdIqltKsw9vUGsvHI3RrXiypydaPr0QHXWCG0apvMksRYsZmjZAI4fJFfq5bkBnMNsLTmA1wZwALCQGMDHCai6tfEGtVrDo7eWfRz0a/DzaB/rydTkVxUz4o+UyeQFo5mYtTm/B+iP38WsXZqpQbMjzg7pmUwMmR7GtejuyzT6ah59grU8Gqzw9IR7esLPfzNnv8KL6RtMsRLeZtvj3wAAAABJRU5ErkJggg==',
+    'kz': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAMAAADImI+JAAAANlBMVEUAq8KJznF+y3cbsrFCvJpNv5Qwt6VVwY//7C1gxIgNrrojtKxsx4I4uaHu6DZxyH6X0mm921N+8QkYAAAAn0lEQVQYGa3BOYIDIQwEwJbQgThn///ZtSMDTghchXuigiv8BK4EK644GQ5SLeGLh2NT3D084RSu2HgbOZMXHBoFVsVHfomKgzbDolTNb81QsOHH8VEpycgvbtSxCVJ86J8Ej5yp2WBsdBoW3KuEuKT5dGwaORYmFpKqR2fsYipWPVVhtmQ4+HTsSpg8Eyclw6FIT/gSpLjSWHFFXfBL/4qzBKnNC5pZAAAAAElFTkSuQmCC',
+    'lk': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAMAAADImI+JAAAAe1BMVEWNFTrccQXwpir6qh7xqCvwpyvcpyf/vikAU07rdACLEzicKzf9tiTRkyKEEjXuriXcqSn2tSX9vCe9cialVyWGHi6vVyyjRSzoqSSzXynDfSSOHDSbOS+QLi2WQSbcoCJ8ES+eMzKPOiWMKC7loiaxaCSmTirdmSXCiR4lgVLLAAABEElEQVQoz42S2W7DIBBFp2mSaUmAsBjwhhe8/f8X1rh9aGpT5bwgoaPhirmALwKIj8g9IvF8OR8SxetH5O1z5R27vAQAAs+Y7vRXtNwA1P5HYIzFoxJmJ97KibChYswqpT2Vw0QI2JrsxThHtgPnV9osXqtm1DHMoRhkqyk6x5UotNZ5UqxlS6lrOA3tpPuekqR4Z5lv6NL0xhhFFSREonlVDoI7J7efLlIi+KVXv1Yyp54mbSFoNL4H/jMx0FkIiYKrkQvEOpmx51lRUfQMiOMDhuTELI/bwHHNZrC+F8cZuyneE9W4dc12FqMMUNn9Cq3I40sky2I0FrI2lIel6PIb7CjzrWbPxT1dDtka/hpfXzgfThA9A20AAAAASUVORK5CYII=',
+    'lt': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAYAgMAAAD16ldTAAAACVBMVEUAakTBJy39uROFpPmTAAAAFUlEQVQY02NYBQcMVGXSCoTCAVWZADw2T7GdUBaTAAAAAElFTkSuQmCC',
+    'lu': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAYAgMAAAD16ldTAAAACVBMVEUAod7tKTn////17qLaAAAAFUlEQVQY02MIhQMGqjJXwQF1mTQCADw2T7EmcircAAAAAElFTkSuQmCC',
+    'lv': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAUAQMAAADFiO34AAAABlBMVEWdIjX///941e63AAAAEklEQVQI12NgIBH8BwEsJIkAAKwEE+3AWvguAAAAAElFTkSuQmCC',
+    'me': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAMAAADImI+JAAAAb1BMVEXjAAD/wADllQ7iJwTomQ7jAwDhLQbkbAv0rAXjUgrkXQrjeQ3wogjsngzgIAXkZAvkWArrggriFQPkSQjriwrnpA1lfXDjOAVypjePi0j4swRrkFKgjES+ii3IdCCZkDnLaR29jS7thwnRWhm8kS/nQ3OfAAAAnUlEQVQoz63SxxHDMAwEQAjMmVSOllP/NboCQ5yx770fHA6aykADVfkNtqwCCgCmnAQQF9ACMEQJYGnIypS9jD7JnpGw4xhLcX3suSGhxbW8HsddrVyRMAf93PdxdDokEpow6PF4L9qHloTSYli27eRo6KuFEXmY5yHFm6B7NB0qrRV3KGnYOZE5TzC1Vy+UYL1XdaOI7N8z+wIr8wEEVwbyZYrUMgAAAABJRU5ErkJggg==',
+    'mk': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAMAAADImI+JAAAAUVBMVEXYISbtoyvhWCjaKSXxvivgUyfqkSr46S7wuSv0yyzeSCb24C3dPyfiXSjkZyjaMCXneynywizsmirogSn11S335i7lcSnurivYICbphintqCskklz4AAAA2UlEQVQoz42TWRaDIAxFQYYgIKg4tftfaElBbYta34cnObmSgUCEgijKyKYaoN49TzGuRDTf6CC2UA/Qb44YVgxVISrXQx2AyyaTiFX7+aTiMZ/OyQB8snSsgn9iGR1DLjKXGMYSQzUcuEVDSvza6DbkWE1nJsyINUzmFEvozByljs3dL2ZqRWXrhM1N64BzC7kxZoVrJVW1IbAp/RJLi+I2hfdoCXYnYJEaZwyPMnXRjO+V6n3ZTDmeRevlcjwHAz+6l5tXeL4U37tzvWbrNt5c3L9P4ZmewgtmuwzwCdCZ6AAAAABJRU5ErkJggg==',
+    'mm': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbCAMAAAA5zj1cAAAASFBMVEX+ywDb8tvtRFM6tDnpKDg0sjLM7Ms0sjPqKDn////2naX82Nr+21D8/fVWv1Wr4Kv0jJXp9+n+8PLwZ3PqLDz/7ai147V9znwEGTPiAAAAmElEQVQ4y92Q3Q6DIAxGxermB/KnqO//plOnWWBYuVuycwFNc8LXUlV/Tt8XitNUKGpdmAzksttnigXsV7PNiB7wrEj2sSGwIvbSUv5FmhEx02X0oj+aXrgZjTg9Yfhl6DAF3W3tD/Hue8wZbVKx6SLk6sjtcHG/SUWFYezCOEDxYg1V77dCzYpOhnc/SMe/mC1zM17xS/EFx3gWYdKMbi4AAAAASUVORK5CYII=',
+    'mn': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAMAAADImI+JAAAAM1BMVEXaIDHiRSXwhxPcKC33pwvmWyDzlhAAZrJJTYb/0wDlUyL7uwbteBfqbRvnYB9IT4beNCpZBJz/AAAAZElEQVQoz63TSw6AMAgE0ALTWvqz9z+t2zbRZIzO+gUCgRDW5GPJGZ6zwXwnxDhoKGRFnRwcNRkDDe5CVeypcXAqNYynUtvwSEAASkHRESlYgU62dg5K6/HfYcj1vLnHT3B/hQso5gpTJ2zCGgAAAABJRU5ErkJggg==',
+    'mx': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAXCAMAAABODP0nAAAAh1BMVEUAaEfOESb///+qzMHvrrXR0rWKYUHe4dHy7+fW069pPyP8/PnBxKJwra/ur7a2upL19ezm28vRtKOng3HIrHHnzserlmmSblSgelzQ6OJRkpB4VDxkRjXDs4r889m4296Bp6mfZj9/Tie5r6i7083Dtq7b2MLcwpGUlI+Ogmu5iVulyszYwIRdbSBmAAAAfElEQVQoz+XTtxbCMAxAUUMid+P0XihpkPz/92U1A0dkzpvvIh2JEDfv6nS7uJHf0D8TVGH0oOkfUCQfKiVHYTe1RSOfMQYD1c60LmiuEKhTveVNPb4sAsVgljV7xyEgkENpqsrcgWHDMCiTrBeAr4drFtngbNdzHH5/4Q77sAk1toKo3AAAAABJRU5ErkJggg==',
+    'my': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAMAAADImI+JAAAAP1BMVEUAAGbPNjkWElwtJFPlf3/YPz9mADPyv7/////MAAD+ywBKO0hkUD3tvQd5YTXPpRKZeiiLby4NCmC1kR2kgyQNwyLcAAAAiElEQVQoz62ROw7DQAgFJ2AnMftf+/5nTWFLSYHWW2Q6xBMjABw2h6ulrYZvcHE4Oy0F6F36Wb4cAMhJAYkxylhtFSCUVMJwoloEtJpZ1VFQrAESk6UsQ/VegB5yy2M1Ug4AVb07T99Lvja+OThdfz7zduDp4KofDquDq3HV6yTzwf+rl0mm1R+RJBEw0tYURgAAAABJRU5ErkJggg==',
+    'mz': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbCAMAAAA5zj1cAAAAulBMVEUAAADVHy+pCynncxtAQED98H9/t7P84QDSEDQAcWiVCCPDDS/YLDE7Ag1PUFRvNELaWR7NETR2CBz62AHuoQ31vwfNDDDwqwzX06+mJD4FbmYjYF/BFziIMUXRDzMPaWMZAQbTFTLaNSrstxvmixLfaBprTUjLphxuVwp9fX1ycnL1x3HdRCf4zAUoAwnFKEaNmJzUxlTEgHcVDgBUBBOHcGJMRArq0SbX19asp4BhERCAYgCteAisrKwYLAGlAAAA2ElEQVQ4y43Rx1bDMBBAUckC9JBL4sQtjeD0Ru/t/3+LRSA72fPW94w0kpoML0UpBiMhZJwIIWlnKIPUg6kMpoxHIgikiRByNZkKoAa4u79o6LiMiSAs0s6ZPwW459wELgB6yh849bn+igMAgmsv1Iunzfx1sy5LAxDG3on6+yHZbt/fzN/2t96ji9Uu+dk9Hl3DxDB++aiqalW03BHXK/vLzHZd69Y6n8Eyg7Z3jGqAiGh/3tDpr+n2bVP/sF5YK4F6bkXwcGNF0FgrgTqzIjjLrQi2vMqpXyhaI3u2jbk/AAAAAElFTkSuQmCC',
+    'ng': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAUAgMAAACCKJcoAAAACVBMVEUAh1H///+q18VeAlDgAAAAFUlEQVQI12NgYGBQDQ2NYICAYcUEAOKRFw2YFuXeAAAAAElFTkSuQmCC',
+    'nl': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbAgMAAABzfiX9AAAACVBMVEX///8hRouuHChfbmbQAAAAFUlEQVQY02NYBQcMtGLSAYTCAa2YAJQLWaccQRfwAAAAAElFTkSuQmCC',
+    'no': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAdBAMAAAAqZzNAAAAAJFBMVEUAIFv///+6DC+/x9bNSmS6wtKircPAIUHGN1T//v56iqmMmrWaaF9zAAAAO0lEQVQoz2NQAoHCAIbEJiU4YBh+ghMFQQAoKAgHkgzGYLCBYbExAjBQCLCaidV2FxBwBAq6IMDwC3kAfHpfnYepGtcAAAAASUVORK5CYII=',
+    'np': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAxCAMAAACf+RsMAAAAqFBMVEVHcEwAN5IANZoANpMANZEAN5MANpMAOJMANpUAN5IAN5MAN5MAN5QAN5IAN5MAN5PcFDwAOJP///96I2JuJmelHVEjMYTKFkMXM4ngLlLCF0XdGUD85uv/+/z40dnxna7mVnPiOlzeIkjlTWxALXn1usbuip7+9vjnX3rqb4j62N/yp7bRFT+0GktYKXDsfJL98PL74OX2w82VH1eEIV73ydPsgZfzrrwXs67IAAAAEHRSTlMA3ghyLPAhQBjnjtdYtMSiHda7ywAAAblJREFUOMuN1Ol2gjAQBWAXcKnWTlCRGHZkt4K22vd/syYGZREw8/s7WeZOMvicDcQKyWNBqKKVJATX3yr6EIIAazScCkHYH9DXTAQC/GjyUgjC8YRWExEIsFXl8UgEwnGDFpIIBGCdGolAgF80XwpB1qn2+Jvw3qlxHyTkealTW/wFjCLLt3HfpSj0AOw0VBQ9w0A8Tjcv8VMYYIgNhZaJIXPKS9XjpxCb2GdO0QP7UulUPX52xkBPODRDp3L93aEaP4PkqhSV1Tu11cr4+a2t+xl1u9lT2qlH/EV7XC+LHWipZ6cqyey3rXXg8VfgTkVdReOvZk3leNpeUn0odqosCQ1un3xC/EZySDtjeUBwj+QwtXD455hRz5ocBvk5zBPD4bvPpXboXv2UR2hdrE7JVozCkM+EeXaLNSetEKeP6bkR6JJo7aZG8oCJHndJdsbYf0DLJtAh2dbOuXB5+RJ2WkNSSJL8cneGbwTl0DUk2xpDYOqKYeoYKsPbkMVTONuKGRte/RuqSQ5vLvgR2I03Q+XsdXo88vpg9tpw1v2bdch+WJFvYCnfQSoXd4kOmzdFPwsmkUhR+Q/ZIli4rTA2ZgAAAABJRU5ErkJggg==',
+    'ph': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAMAAADImI+JAAAAhFBMVEX////80RT+8bf95Xj/+dz+7qj9314AOKjOESb//Or93Ej81Sz39PfQGi7++vb+6Y3gaHV5l9LTKj07ZbwRRa4IPquou+LM1+7m6/f75+nplZnXPU7+65r+6Iz///siUrP/9tLtqbDkfon1y9BihMn209dZfcbaS1vvsbjCz+qVqtD20NSywA8qAAAAnUlEQVQoz43QyRaCQAxE0Qc0mICgIiKKCs7T//+fC5WNQnet70kq4d6MnALZo3CCmmh1cprYKiznDvCdsnGDyni2cIAmAKqLDQah2WpkhqsCmChOYn8HUBYD0A8jz/PCjYI/6a36Aw+p/E23OtwB7HORftgdc6xFhuDnPaupiA2iZOtUHCC3XMQCW4XzVWxBEx0u1020lfvCZy1OeQEPchhbsTsymgAAAABJRU5ErkJggg==',
+    'pk': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbCAMAAAA5zj1cAAAASFBMVEUBQRw0Z0ro7era494PTCnE08oIRiL///8AQBsYUzFtknxCclaAoI6dtqjy9fN5m4cjWzpdhm6Pq5v5+vlKd122yL5SfmWovrFMT0WcAAAAqUlEQVQ4y82T2RKDIAxFWQIxgIJr//9Pq8UqrQN0+mReuAlnCAmB4WGsbDcEm81YUwMBdrwM0pAcXAB7Sa9VQ0peQT66XanFn9mvoEQexdKNoXDHCbsoghfYFkCH6r3XAuk8qFAe1actuoDdV+ubHCgR+w8wl/qBKOAX0K8yKZZniwGxakW7ZyD/hHZzxDBpHazipaFwZ8xUpmeOkZmqg0vWGEt3/1x/g0+JGQvLRID/bQAAAABJRU5ErkJggg==',
+    'pl': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAZAgMAAAA+toT2AAAACVBMVEXcFDz////tip5hJkzaAAAAFElEQVQY02MIhQOGAWOuggOGQQAAG50ufcR4g+sAAAAASUVORK5CYII=',
+    'pt': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbCAMAAAA5zj1cAAAA3lBMVEX/AAAAZgDjeAn6AAAEYwDcogDtUwqbtwDmXhr5QT76fHz+/v62xOLf5PJ6pgC/zgCpvAD1LwCYswCjuADuYyutwwD6MC/1ZwDXxADjjADuSgDsAADllgDkqgDo3wDkswDvIwDZ1wDSqQBclgDopwDpxADoaxJ+rADcjwreTADrNwCKqwA1fgBRhgDM0gAZbQDq6gDrOgD8EhLvRAr22M3qk1L6OTbsfip4lMmZrNg7hADjFADRggDyBADkmDXcvzH0dFOTrhryRjl9jiS2ozbcXEvrMwAAWgDz9fry9PltbfP7AAAA0ElEQVQ4y+XTxxKCQBAEUNgl56CIAZUgihkQzDn//w95t8rBs/b5naZ7CPItxKf8MKRGEf4CDstl0+s47SLYNaj7KKqvexUYDjTuhuMY9zkvhOBkOg0ZIcsEJtzYGICKMbZ4UZJE3toiBoAGq3ElUZbFEkdXEQDH7ATNF8vlYo7ajg1AljXz/CnLD4unG1UA+gp11WeSNNMPnaAGQMo1zygVhBTtm806dEdFHVxOScLvWi5d0Iw2JI+9fq1RKep6paoaHbT0b9bjM/j/fuYzfAEwIRPN3DfXmAAAAABJRU5ErkJggg==',
+    'ro': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbBAMAAAD8PtBdAAAAD1BMVEXOESYAK3/80RaomTjtjxouJjzTAAAAGElEQVQoz2MQBANhJTBwYICAUcFRQbyCAK7MKQicBg83AAAAAElFTkSuQmCC',
+    'rs': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbCAMAAAA5zj1cAAABBVBMVEXGNjxJRGvlwMLRbj/jubvhxMXo2dn///8MQHYOQnfTkyLjoqTIUjTOXjT37u/z3d7w5OTHO0FLRm3XhnvNcyvHPDjViFDlrK7IPULTiy3XgobhzM3d1tfXmJvKcXXQkpbQfYD35ebXkmDir3DGRkvKR0vVd1v89vfNayrTf2buycvhqFjflZWgVmfNU1TgsLHMbzrQiCjn0dLCMjjQamvRlTDcvb7Zqqzq4uLTfoLdp6nCW1/TiIrdnmHTaVi1R0mUZ1DRf0XVeC+YRllOSW/etGvEpKrBlZ+7j5nEdhnPbVGteTi0hI6oaHesVEK0gIzYw8TRb3TKV0fTjnawijjcrJjQjZB8qrT0AAAA/ElEQVQ4y8XP1U7EUBCA4dJjS720WzfW3aUrsLi7vf+jcAPZhDQdbgj/7XyZyXDc31aUf+cqm6OKDrNa2TLPUfmgCji9ZMlSe9yWStDGYzREQ+QODsFPrgVBEIQG5HTn1p2+udMHJ3te+Gr3dPLy6vWW6Lm6V8hoC7t1bqCE71LHBuClIo6ptnBUZScfXtA0npE5Sf2zfHjlz6I1DkNCgNN3gR95rSSmT8DpR0rWtrqMNQLAe8pHCV58aDwAu6P+fIVXhMfZkH0nGtYkCJLmjaGwjLZQNeUiTbF80mT5kHUatRHlTWkfgnXDw7jf4xkEGWuJop297wfM6x/hJ8++KS46k8A4AAAAAElFTkSuQmCC',
+    'ru': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbAgMAAABzfiX9AAAACVBMVEUAOabVKx7///95ANL1AAAAFUlEQVQY02NYBQcMtGLSAYTCAa2YAJQLWaccQRfwAAAAAElFTkSuQmCC',
+    'sa': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbCAMAAAA5zj1cAAAAQlBMVEUAVDBvnoohakoTYD9bkHkGWDU7e2ACVTFDgWaBq5kmbU95pZJRinFVjXU1d1pLhm2Os6OiwbMtclRkl4EKWje50MYuwG0pAAAAnklEQVQ4y+XTuQ4DMQgEULABj+9r9/9/NV0qK0qRajP1k9AgoEBfJdBDoRJdpD5cpEtTUtJ0HWEraXNp1sCoq0ssUo/QbY3ZyoZUKa5ice9H2GXbkI6SknCrSFHkCCtszlmQMTJ2he98Hg0Doy1nc9y5GXuzcoQ2B3oemfdwbQgyO3feYwruIu+8Nu8V60FHoZ/K+BzfueOUf3iFH8EXincH0Y/Lci4AAAAASUVORK5CYII=',
+    'se': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAZAgMAAAA+toT2AAAACVBMVEUAUpP+ywB/j0kXq4KkAAAAGklEQVQY02NgYGCYmsAAA7RmhsIBSUy6OhIASfMjv9uXrDcAAAAASUVORK5CYII=',
+    'si': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAMAAADImI+JAAAAM1BMVEUAAP/a1/ynp/9uLr+/v/+hcM4qANX/////AAC/AEASEuxtJbiOjv9LS/8SEv9qauLr6/+FJ1TWAAAATElEQVQoz93MOw6AMAwE0XViOyH/+5+WgrSgbRASrx4NEgmvhdLmbEKEhlJgVDjGc6gX6yLd9B4217XUQYghRKaD10oNv3CQkEm/Ck8iCRCF/9URPQAAAABJRU5ErkJggg==',
+    'sk': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbCAMAAAA5zj1cAAAAYFBMVEULTqLvJi+tepjwNz/6ubyqgqHuICnuHCX////sGyUZTZ394ePzWWAqYqx+c6H7wMPqZG3sSVLJJDn4mJz7ysz4pajoNkFDcLF1gbHog4793t/2h4yfLVCiLU/4pqn5p6vdKimDAAAAqElEQVQ4y93NSQrDMBQE0S8rVkWD59mZ7n/LLAyGQCx5GVKb3jxouZ5M/hD6y56PwkoZY7rOGKOqODRA1wHmCG7l8Oq975+QS6wcQhiGEFIwQ9dhGEKtyRKwWXvv+7VJwFwBtxug4telBpYF0GUUTk37aJ1r720zSfzbiRNx4uLPIsW87VwcCcvWWIqIlCPfsztEZ0WRadIQVdeKM9BayylIxH1CfhS+ARdpGeOgHpAXAAAAAElFTkSuQmCC',
+    'so': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbBAMAAAD8PtBdAAAAJFBMVEVBj97///+exu9anuOLu+vb6vlMleDD3PX4+/6GuOrN4vd1ruc9QY5FAAAAT0lEQVQoz2NgGMSA2QCLIJMCFkHWACyChsIYQk5KheJKKmiC6YJAUIau1ENQsAXTckFBTOu5BAUXYAgmds4QwxB0NWCOxBDcwMDAzTDEAADNMwhkSNqHUwAAAABJRU5ErkJggg==',
+    'sy': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbBAMAAAD8PtBdAAAAKlBMVEX///8AAAAAej3OESb76+3zw8jniZTeW2raSVnRIzf0x8zrnqfidIHsoKljD70uAAAAQElEQVQoz2NQwgIYhoogTsDigEJAAPcFFAIMXCNaQ5AICGAzNk5AIqBg5SwUAgKKzVEICEjgQSFwAEEsYKgIAgCaTzULiSFuhgAAAABJRU5ErkJggg==',
+    'th': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbAgMAAABzfiX9AAAADFBMVEUtKkqlGTHMh5T09fiioZ6bAAAAIElEQVQY02MIhQMGgsxVcMDwHw4IM+kASHEOki9I8DwAW5h3iXM3AMAAAAAASUVORK5CYII=',
+    'tl': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAMAAADImI+JAAAASFBMVEUAAAChfRteSQ/3wCr2nygJBwUsIgfaKRz/xyzjUB/TpSTY2Ng0NDR1dXVbOg7LhCCampr///9WVlbBwcH4+PhOTk6BgYFkZGTLD0Z9AAAAeklEQVQoz5XT2xqAEBAE4CkpohId3v9N0/EO017/n2F3YdQdVUA7aQ5CVo2mIFCLMr0g2l6V6A1jvCpQvFWLPD3NHk+84nP0hGFzwxOfphF4Mxv5xacoYJ2ZF0vAeMewDpKIhrdPL0uPkWx7fjScHSG5FOyasYvLfoUD7jwUBc8QxYoAAAAASUVORK5CYII=',
+    'tm': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbCAMAAAA5zj1cAAABXFBMVEUAhD3ULS6xVC96QzcGhkE8oWqPYjAzcDcqcDm6aS/SJjCdRS/FNi6pRi9vuZGs18AummDZQC6nUS5SbT6ERTGwZzCHUkvAQS96WzHaRS2EVzitYzBdSDKnWDHSSi1FpXGPyaqGTzGDTDx0UEg6cTbAPTPdTC6/Uy+oMTG5dC+CPjOWXFCNSztZTzSOdD0rbTe1lpmiXV+4Oy2vcDvbWSyZNDCLPi9/OTCne221nZOcdF1oajc9cDZKXjQ3WTUgk1XC4dDH5NQTjUuiPC9/ZEeMUDu6ZDC4YTB5cDSAZ1HXOS+ghYJnVD9QSThAYTaEc2yJZGeBX1O2Vy9+VTHdTy6kej2VSjKkOy/SJi+AZi5WcUC/gzKXjXSaUEJtRjRrXy+lY1TRUS2pXzDFSC6bQEC7Ri2Jb1S2hXani1JaZzNhXzSWg1vqfS3LfS83fz5PZDuHaDN/XFDuiC1hhEtbSmH7AAABMklEQVQYGYXB5VYCURgF0DN57wBDdyupWDQCdndjd3e9/1qO/h759sYvFpHUwka/DxQWLK/7/SNzoPClVGpzrXcWBgVdDA+sFFcXh2ZgSMgKEvhHeqG0Fe4JzMOQlBU47TDHNNu2O5fRAEWZhmEK5liP6lE9QTcAOSkDzkmY44Mda6zW64VBBuCwwxzzqkdhz44Vf5wOhwxz6T6b6M4F+vBLsU/gPyyii6K47wOFec+jZ9FDKyi8Hr1p1geroLDaoyRJLSsoTNNjMVHXQGlHbEJICPhAYfHg++eYeg0K//geaj2/XYEyXBkbl8afLkFhWvzr9SWugdLWSuE7/60GCus8lBv3Jzoo/LRZHCk08qDwzOjoxfGeDRQeslT784ILFJ7dPbAIlWVQuCXrEkIuC7r4AbCnJKjkThDgAAAAAElFTkSuQmCC',
+    'tr': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbCAMAAAA5zj1cAAAARVBMVEXjChf70dPqRlDnMDvnLDflIi383N7jCxj////kFCHmJjL4v8Pwe4LvbnbtZW3sUlv+8PHlHSn0naL3trrpO0XyjZPyiZBeDlMuAAAAjUlEQVQ4y+WTyxKDIAwAw0NYQETR9v8/tQenehHl3ObE7OxAQhLx0hVeflZctOkQ/egAlf2DODhQU1zKdC/6BHk/xVvxBfWgw9AUPRAOapNYcy0aUCfVzC5ciwXWLwsVKI2nI7iTbrNTjRtl7sxRRnj3VC2SYP/qYB86o6BuIY65r9er7pse+4c7cyd+AOKjBXOHX0j9AAAAAElFTkSuQmCC',
+    'tw': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbCAMAAAA5zj1cAAAAPFBMVEX+AAAAAJSAAEqbm9YNDZm2tuH+/v8uLqdOTrQ/P651dcUeHqBtbcHBwebs7PeBAUrn5/Tm5vTT0+3Q0OxOVgUiAAAAaUlEQVQ4y+2RSwqAMAxEq5NpE+vf+9/VunClkgoufQSyeQwkE5obwh1vxdSkMjUi+56+KJ1iGKCdeImJc4zLGfksGhgLhHmJGYeI7B4DchxJuMeIbMBalvseM1XTqmayfFTh1F4JPz817I2ZAvisYi9BAAAAAElFTkSuQmCC',
+    'tz': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbCAMAAAA5zj1cAAAAclBMVEUAAADezR8NptOwkg70yhUiHAIXEwEetToAo9380RZ3YwpHsaTnzRxRvDEDAwDFpBH50BfWyjNfTwjswxQmtjijxiNqWAm9nBCXvmUvJwQttzZivi6SwyY0rbRTRQfNqhEFBACHu3GpwVezxyHnvxR9uno462DgAAAAwklEQVQ4y43M2RaCIBRAUVQ0LjmPaaVW9v+/GGQr9SLgeT5rk5OpawheQOYMW/eCqSfEOq45wyi4YuH0I+JIuz92FRT5ahs5JYe4ATJi52JO0zdTxwhxfgLZnSljWQHF3MNlyhg50Pgqh0fJ1XscGvXcZsQcqSlcXKaMgks2XAPZmTE8lreU8ljL/Ucb9xvt3DxiLmjAQdx3xFxeqJwcHRjaNeftcXKkfLRzcjzEyXHLPV1mHQUX6rj12E8GbhktnOgDZmwc2UAyvogAAAAASUVORK5CYII=',
+    'ua': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbAgMAAABzfiX9AAAACVBMVEUAW7v/1QCAmF1B+3A0AAAAFUlEQVQY02NgGFxgFRwwhMLBYGACAOpnMc9afqfwAAAAAElFTkSuQmCC',
+    'un': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbCAMAAAA5zj1cAAAAOVBMVEUAnttQvOYwsOJBt+RvyOsLot17ze0CntsUpt4hqt+V1/Bcweg3s+OG0e655PWi3PL1/P7Q7fnF6fdfz72MAAAArklEQVQ4y+XTtxXDMAwEUCISiUHaf1gvYMqubdT/obgDWm9fTW+/DpHsIxTqguYmQvIEkc3F0Gm4cZ2hKEsVEcAcpipHmFniAF4whhDDEcJyM5oxLyXHdYY5MTM2656ZNfMIOZxvTrw2mHvweaMW72l67UQrPW+sCCP2vPdAi6hzjiPUjdCXua7xELitUCTA1jWWPFWIGkwAxKH42HV3HiACg/3z9Vhr9oc/8xa+AAPCB1zdfbV3AAAAAElFTkSuQmCC',
+    'us': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAVBAMAAADGNLEtAAAALVBMVEX////GU3LZjKGzGUINM2PsxtAYPWotT3hed5enma46WoBPa46zGkMkR3Jrgp+6ntXWAAAAiklEQVQY02Nwc0lJcQMSxghgw+CRVdaWkVXWooQEGFxaPLxKWjxcGJCBn1fJExAWRAJglUuAKlEEPdyXgA1A0e62LTu9bFt2CopF3iCh9LItKE5yX5tVe31tVgmq9pL0NLcy95RQJMAAdiUQo2ifCQUoKrECY0xgw6CEBWDXLogFYBfECrBahM1JAItMTcEiMDpsAAAAAElFTkSuQmCC',
+    'uz': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAUBAMAAAANaGKIAAAAJFBMVEUwgfcwhzj///+re2areK43hPdyp/hamviCs/mpy/xHjvfm8P7YfxOJAAAASklEQVQY02NgYGAPYABBFMA+lZUhNbUBVZCzgAFTJXcAQ1VqQgKqIEcDawAQoAoylKWlZ7WimumCBTAoYQH0EzTGAhgEsQC6CQIAdRErqdkY5wwAAAAASUVORK5CYII=',
+    'vn': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbBAMAAAD8PtBdAAAAMFBMVEX/AAD/6wD/1QD/OAD/ggD/SgD/nAD/4QD/GgD/6gD/WgD/CQD/vAD/kwD/IgD/QQDiVXETAAAAY0lEQVQoz2NgoDvg3oBFkDUAiyBbAhbB7dVYBANFsQhelEUX6REEgxOoop4gsSloSvkVBQWFDNAN6BQUnIFhj6GgoDCGoKOQogiGoGL2NiF0MeYqBobl6BZxPWBg4FvAMGgBAGCuDd0kl5lmAAAAAElFTkSuQmCC',
+    'za': 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAbCAMAAAA5zj1cAAAAhFBMVEUAd0ngPDEAFIkAAAD///+/3dH/uBwUfEUIe0+8pyf8/vw3lHBhjzcxIwXU6ODwtB7iRjwNII+SxbHpcWmhoCyIYg6DXg7XmxfSmBYrjmd6uKCYoM/87Ovm6PP1v7vl7u7osiBJV6vzsa3d7edMijuLwaxIiTyEvaerstheRAo7SqT87+6ZeG5DAAAAyElEQVQ4y63T2RaCIBAG4IkhKsvM9t0W29///YIsRByQi/7r/3yHZQZAZR3x/ajlDRRZDflrElJsRmEAJbr1oCB6nW+ze4v4yYnCUiQa7XtQwLkw0IsTBcS4gp4dqCxiFR1zEv0UMV6Iw1WjGSdSFBFnQkxLtF3Pr1hFqaCOiXqL+DDu9AdRnTEPOGPgrSWX5AHvaP/MJmW1EH+9ezJGFe3poThVtOZxd2R0rAl3cKpo7oyTU0W9hZzfU9ZYlFzm4XRRLrWXk3kD8dcRLMX+MrkAAAAASUVORK5CYII='
+  };
+  function flagUrl(lang) { var png = FLAG_PNG[flagCode(lang)]; return png ? 'data:image/png;base64,' + png : ''; }
 
   function languageList() {
     var value = text(storage('opensubtitles_languages', 'ru,en')).toLowerCase();
@@ -373,10 +453,10 @@
     if (!track || (track.__opensubsDraw && track.onDraw)) return track;
     var lang = inferLanguage(track);
     if (!lang) return track;
-    track.language = lang;
+    try { track.language = lang; } catch (e) {} // read-only in a browser's own TextTrack
     var oldDraw = track.onDraw;
     track.onDraw = function (node) {
-      if (oldDraw) try { oldDraw(node); } catch (e) {}
+      if (oldDraw) try { oldDraw(node, track); } catch (e) {}
       drawTrack(node, track);
     };
     track.__opensubsDraw = true;
@@ -428,14 +508,24 @@
   }
   function sameTrack(a, b) { return a && b && (a.url && b.url ? a.url === b.url : a.label === b.label && a.language === b.language); }
   function mergeTracks(data) {
-    var out = sourceTracks(data).slice();
+    // Lampa without tools/patch-lampa-subtitles.mjs clones the list, and the video's own tracks (no url) stop working in it
+    if (!window.lx_subtitles_patched && nativeSubs.some(function (x) { return x && !x.url && x.index !== -1; })) return;
+    var was = nativeSubs.filter(function (x) { return x && x.selected && x.index !== -1; })[0];
+    // a copy: the mark must not stay in the source's own list
+    var out = sourceTracks(data).map(function (x) {
+      if (!sameTrack(x, was)) return x;
+      var copy = {};
+      Object.keys(x).forEach(function (key) { copy[key] = x[key]; });
+      copy.selected = true;
+      return copy;
+    });
     nativeSubs.forEach(function (item) {
       item = decorateTrackObject(item);
       if (!item || item.index === -1 || out.some(function (x) { return sameTrack(x, item); })) return;
       if (!item.url) return out.push(item);
       var copy = {};
       Object.keys(item).forEach(function (key) {
-        if (key !== 'ready' && key !== 'mode') copy[key] = item[key];
+        if (key !== 'ready' && key !== 'mode' && key !== 'dddSubDraw') copy[key] = item[key];
       });
       out.push(copy);
     });
@@ -444,7 +534,12 @@
     });
     if (!out.length) return;
     if (Lampa.Player && typeof Lampa.Player.subtitles === 'function') {
-      try { Lampa.Player.subtitles(out); return; } catch (e) {}
+      try {
+        Lampa.Player.subtitles(out);
+        // Lampa stops the shown track when it gets a new list, and does not start the selected one
+        (current && current.subs || []).forEach(function (x) { if (x.selected && x.index !== -1) x.mode = 'showing'; });
+        return;
+      } catch (e) {}
     }
     if (current && current.data) current.data.subtitles = out;
   }
@@ -475,6 +570,7 @@
   }
   function onSubs(e) {
     if (!current || !e || !Array.isArray(e.subs)) return;
+    current.subs = e.subs;
     var installed = e.subs.filter(function (track) { return track && track.opensubtitles; });
     if (installed.length) {
       current.installed = installed.map(decorateTrackObject);
@@ -529,25 +625,29 @@
       });
     });
   }
-  function prepare(first, playlist, done) {
-    done = typeof done === 'function' ? done : function () {};
-    if (!enabled()) { if (first) first.__opensubtitlesPrepared = true; return done(); }
-    if (first && first.__opensubtitlesPrepared) return done();
-    if (!externalAndroid()) {
-      if (first) first.__opensubtitlesPrepared = true;
-      return done();
-    }
-    var list = (playlist || []).filter(function (item, index, all) { return item && all.indexOf(item) === index; });
-    if (first && list.indexOf(first) < 0) list.unshift(first);
-    var left = list.length;
-    var finished = false;
-    var finish = function () { if (finished) return; finished = true; list.forEach(function (item) { item.__opensubtitlesPrepared = true; item.__opensubtitlesPending = false; }); done(); };
-    var timer = setTimeout(finish, 10000);
-    list.forEach(function (item) {
-      item.__opensubtitlesPending = true;
-      prepareExternalItem(item, function () { if (!--left) { clearTimeout(timer); finish(); } });
-    });
-    if (!list.length) { clearTimeout(timer); finish(); }
+  // Only for the external Android player: it takes the subtitles with the video, so they are looked for before it opens.
+  // Only the started episode gets them: a whole season would take a hundred requests.
+  // Back starts without them: the callers have already noted the video as started.
+  function prepare(first, done) {
+    if (!first || first.__opensubtitlesPrepared || !enabled() || !externalAndroid()) return done();
+    if (preparing) return;
+    preparing = true;
+    var over = false;
+    var finish = function () {
+      if (over) return;
+      over = true;
+      preparing = false;
+      Lampa.Loading.stop();
+      first.__opensubtitlesPrepared = true;
+      // TorBox's playlist holds its own object for the started episode, and DDD reads the subtitles from there
+      (Array.isArray(first.playlist) ? first.playlist : []).forEach(function (x) {
+        if (x && x !== first && x.url === first.url) x.subtitles = first.subtitles;
+      });
+      done();
+    };
+    Lampa.Loading.start(finish, 'Ищу субтитры… «Назад» — смотреть без них');
+    setTimeout(finish, 10000);
+    prepareExternalItem(first, finish);
   }
   function cardLanguageItems(results) {
     var counts = {};
@@ -659,7 +759,7 @@
   function showCardSubtitleLanguages(e) {
     var card = e && e.data && e.data.movie;
     if (!card && e && e.activity) card = e.activity.movie || e.activity.card;
-    if (!card) return;
+    if (!card || !enabled()) return;
     var render = e.object && e.object.activity && e.object.activity.render ? e.object.activity.render() : e.activity && e.activity.render ? e.activity.render() : null;
     var node = cardInfoNode(render);
     var requestId = (node.data('opensubs-request') || 0) + 1;
@@ -820,7 +920,7 @@
     if (!document.getElementById('opensubs-card-style')) { var css = document.createElement('style'); css.id = 'opensubs-card-style'; css.textContent = '.opensubs-full-info{opacity:.85}.opensubs-full-info span{white-space:nowrap}.opensubs-card-icon{width:24px;height:24px;vertical-align:-6px;margin-right:.35em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}.opensubs-card-content{display:flex;align-items:center;white-space:nowrap;opacity:1!important}.opensubs-card-count{font-size:.95em;margin-left:.25em}.opensubs-card-flag{width:22px;height:14px;object-fit:cover;border-radius:3px;vertical-align:-2px;margin-left:.2em;box-shadow:0 1px 2px rgba(0,0,0,.35)}.opensubs-card-flag--missing{opacity:.5;filter:grayscale(1)}.opensubs-track-flag{width:28px;height:18px;object-fit:cover;border-radius:4px;vertical-align:-4px;margin-right:.55em;box-shadow:0 1px 3px rgba(0,0,0,.35)}'; document.head.appendChild(css); }
     Lampa.SettingsApi.addComponent({ component: 'opensubtitles', name: 'Субтитры', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16v11H4z"/><path d="M8 20h8M12 16v4"/><path d="M7 9h10M7 12h6"/></svg>' });
     Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_enabled', type: 'trigger', default: true }, field: { name: 'Субтитры', description: 'Автоматически добавлять внешние субтитры при запуске видео' } });
-    Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_home_enabled', type: 'trigger', default: false }, field: { name: '\u0420\u044f\u0434 \u043d\u0430 \u0433\u043b\u0430\u0432\u043d\u043e\u0439', description: '\u041f\u043e\u043a\u0430\u0437\u044b\u0432\u0430\u0442\u044c \u043f\u043e\u043f\u0443\u043b\u044f\u0440\u043d\u044b\u0435 \u0444\u0438\u043b\u044c\u043c\u044b, \u0434\u043b\u044f \u043a\u043e\u0442\u043e\u0440\u044b\u0445 \u0435\u0441\u0442\u044c \u0441\u0443\u0431\u0442\u0438\u0442\u0440\u044b \u043d\u0430 \u0432\u0430\u0448\u0438 \u043f\u0440\u0435\u0434\u043f\u043e\u0447\u0438\u0442\u0430\u0435\u043c\u044b\u0435 \u044f\u0437\u044b\u043a\u0438.' } });
+    Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_home_enabled', type: 'trigger', default: false }, field: { name: 'Популярное с субтитрами', description: 'Популярные фильмы, для которых есть субтитры на ваших языках: ряд на главной и вкладка в поиске (вкладка — после перезапуска).' } });
     Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_languages_picker', type: 'button' }, field: { name: 'Предпочитаемые языки', description: 'Выберите языки в селекторе. Они будут первыми в меню субтитров.' }, onRender: function (item) { item.find('.settings-param__value').text(preferredCodes().map(function (x) { return x.toUpperCase(); }).join(', ')); }, onChange: function () { openPreferredLanguages(''); } });
     Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_provider_title', type: 'title' }, field: { name: 'OpenSubtitles' } });
     Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_api_key', type: 'input', values: '', default: '', placeholder: 'API key' }, field: { name: 'OpenSubtitles API key (необязательно)' , description: 'Ключ OpenSubtitles.com. На LampaX сервере задаётся через OPENSUBTITLES_API_KEY.' } });
@@ -831,11 +931,8 @@
     Lampa.Player.__opensubtitlesHook = true;
     var play = Lampa.Player.play;
     Lampa.Player.play = function (data) {
-      if (!data || data.__opensubtitlesPrepared) return play.apply(this, arguments);
-      if (data.__opensubtitlesPending) return;
       var self = this;
-      var list = Array.isArray(data.playlist) ? data.playlist : [data];
-      prepare(data, list, function () { play.call(self, data); });
+      prepare(data, function () { play.call(self, data); });
     };
   }
   function searchPublic(item, done) {
@@ -946,6 +1043,8 @@
     });
   }
   function installPopularSearch() {
+    var on = storage('opensubtitles_home_enabled', false);
+    if (on !== true && on !== 'true') return;
     if (!Lampa.Search || typeof Lampa.Search.addSource !== 'function' || !Lampa.Search.listener || popularSource) return;
     popularSource = {
       title: '',
@@ -973,6 +1072,7 @@
     });
   }
   window.OpenSubtitles = {
+    enabled: enabled,
     summary: summaryPublic,
     prepare: prepare,
     metadata: metadata,

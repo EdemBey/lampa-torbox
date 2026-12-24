@@ -1,6 +1,7 @@
 ﻿// Keyless SubtitleDB provider for LampaX.
 // Lookup uses the TMDB/IMDb ids already present in Lampa cards; no user API key is needed.
 import { toWebVtt } from './opensubtitles.mjs';
+import { readCapped } from './yani.mjs';
 
 export const SUBTITLEDB_API = 'https://api.thesubtitledb.org';
 const CLIENT = 'lampax/0.3';
@@ -55,6 +56,8 @@ export function normalizeSubtitleDb(bundle) {
   return rows.map((row) => {
     const id = Number(row && row.id);
     if (!Number.isInteger(id) || id <= 0) return null;
+    // toWebVtt reads these only: the frame-based .sub would come out empty
+    if (row.format && !/^(srt|vtt|ass|ssa)$/i.test(row.format)) return null;
     const language = languageCode(row.language);
     const release = String(row.release_name || row.release || row.format || '').trim();
     return {
@@ -113,8 +116,9 @@ async function download(id) {
   if (!/^\d+$/.test(String(id || ''))) throw new Error('bad SubtitleDB id');
   const url = SUBTITLEDB_API + '/get/' + encodeURIComponent(id) + '?client=' + encodeURIComponent(CLIENT);
   const r = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(20000) });
-  const body = Buffer.from(await r.arrayBuffer());
   if (!r.ok) throw new Error(`SubtitleDB download ${r.status}`);
+  const body = await readCapped(r.body, 5e6);
+  if (!body) throw new Error('SubtitleDB file is too large');
   return toWebVtt(body.toString('utf8'));
 }
 

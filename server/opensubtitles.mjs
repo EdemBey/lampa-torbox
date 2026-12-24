@@ -1,7 +1,8 @@
 ﻿// OpenSubtitles REST API proxy used by the LampaX subtitle plugin.
 // The API key stays on the helper server; clients receive normalized search results
 // and temporary WebVTT URLs only when a subtitle is selected.
-import { readBody } from './body.mjs';
+import { viaTunnel } from './static.mjs';
+import { readCapped } from './yani.mjs';
 
 export const OPEN_SUBTITLES_API = 'https://api.opensubtitles.com/api/v1';
 const DEFAULT_UA = 'LampaX OpenSubtitles/1.0';
@@ -101,10 +102,6 @@ export function normalizeSubtitleResults(jsonBody, options = {}) {
   return out;
 }
 
-export function subtitleFile(jsonBody, options = {}) {
-  return normalizeSubtitleResults(jsonBody, { ...options, limit: 1 })[0] || null;
-}
-
 export function safeDownloadUrl(value) {
   try {
     const u = new URL(String(value || ''));
@@ -187,56 +184,31 @@ async function downloadFile(fileId) {
 
 async function fileResponse(url) {
   const response = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(20000) });
-  const buf = Buffer.from(await response.arrayBuffer());
   if (!response.ok) throw new Error(`OpenSubtitles file ${response.status}`);
+  const buf = await readCapped(response.body, 5e6);
+  if (!buf) throw new Error('OpenSubtitles file is too large');
   return buf;
 }
 
 export async function handleOpenSubtitles(req, res, url) {
   if (!url.pathname.startsWith('/opensubtitles/')) return false;
-  if (req.method !== 'GET' && req.method !== 'POST') { send(res, 405, 'method not allowed'); return true; }
-  if (url.pathname === '/opensubtitles/status' && req.method === 'GET') { json(res, 200, { enabled: !!apiKey() }); return true; }
-  if (!apiKey()) { send(res, 503, 'OPENSUBTITLES_API_KEY is not configured'); return true; }
+  if (req.method !== 'GET') { send(res, 405, 'method not allowed'); return true; }
+  // the owner's key has a daily quota: not for whoever knows the tunnel's address
+  const enabled = !!apiKey() && !viaTunnel(req);
+  if (url.pathname === '/opensubtitles/status') { json(res, 200, { enabled }); return true; }
+  if (!enabled) { send(res, 503, 'OPENSUBTITLES_API_KEY is not configured'); return true; }
   try {
-    if (url.pathname === '/opensubtitles/search' && req.method === 'GET') {
+    if (url.pathname === '/opensubtitles/search') {
       const raw = await searchRaw(url.search);
       const items = normalizeSubtitleResults(raw, { languages: url.searchParams.get('languages'), limit: url.searchParams.get('limit') });
       json(res, 200, { items, total: items.length });
       return true;
     }
-    if (url.pathname === '/opensubtitles/subtitles' && req.method === 'GET') {
-      json(res, 200, await searchRaw(url.search));
-      return true;
-    }
-    if ((url.pathname === '/opensubtitles/download.vtt' || url.pathname === '/opensubtitles/auto.vtt') && req.method === 'GET') {
-      let fileId = url.searchParams.get('file_id');
-      if (url.pathname.endsWith('/auto.vtt')) {
-        const result = subtitleFile(await searchRaw(url.search), { languages: url.searchParams.get('languages') });
-        fileId = result && String(result.fileId);
-      }
+    if (url.pathname === '/opensubtitles/download.vtt') {
+      const fileId = url.searchParams.get('file_id');
       if (!/^\d+$/.test(String(fileId || ''))) { send(res, 400, 'bad file_id'); return true; }
       const link = await downloadFile(Number(fileId));
       const body = toWebVtt((await fileResponse(link)).toString('utf8'));
-      send(res, 200, body, 'text/vtt; charset=utf-8', { 'Cache-Control': 'private, max-age=300' });
-      return true;
-    }
-    if (url.pathname === '/opensubtitles/download' && req.method === 'POST') {
-      const raw = await readBody(req, 65536);
-      if (!raw) { send(res, 413, 'request too large'); return true; }
-      let body;
-      try { body = JSON.parse(raw.toString('utf8')); } catch { send(res, 400, 'invalid JSON'); return true; }
-      if (!/^\d+$/.test(String(body && body.file_id || ''))) { send(res, 400, 'bad file_id'); return true; }
-      const response = await request(OPEN_SUBTITLES_API + '/download', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ file_id: Number(body.file_id), sub_format: body.sub_format === 'srt' ? 'srt' : 'vtt' }),
-      });
-      send(res, response.status, await response.text(), 'application/json; charset=utf-8');
-      return true;
-    }
-    if (url.pathname === '/opensubtitles/file' && req.method === 'GET') {
-      const target = safeDownloadUrl(url.searchParams.get('url'));
-      if (!target) { send(res, 400, 'bad subtitle url'); return true; }
-      const body = toWebVtt((await fileResponse(target)).toString('utf8'));
       send(res, 200, body, 'text/vtt; charset=utf-8', { 'Cache-Control': 'private, max-age=300' });
       return true;
     }

@@ -2445,7 +2445,7 @@
       };
 
       if (window.OpenSubtitles && typeof window.OpenSubtitles.prepare === 'function') {
-        return window.OpenSubtitles.prepare(first, playlist, play);
+        return window.OpenSubtitles.prepare(first, play);
       }
       play();
     }
@@ -24100,6 +24100,7 @@
           return;
         }
         subtitleRetry = 0;
+        if (!OpenSubtitles.enabled()) return subtitleStat.hide();
         var box = stats.find('.online-mod-variants__subtitle-stat');
         if (!box.length) return;
         box.find('b').text('\u2026');
