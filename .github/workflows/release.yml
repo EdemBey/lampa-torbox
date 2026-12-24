@@ -1,0 +1,53 @@
+# A new version: push an annotated tag, its text is what is new:
+#   git tag -a v1.2.0 --cleanup=whitespace -m "…" && git push origin v1.2.0
+# The Windows and Mac programs are built and tested from it, then the release of that version is made with all four files. Old
+# releases stay as they were; https://github.com/EdemBey/lampa-torbox/releases/latest/download/<file> is always the newest one.
+# The same tag also gives the Docker image its version (docker.yml).
+name: Release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    uses: ./.github/workflows/windows.yml
+  mac:
+    uses: ./.github/workflows/mac.yml
+
+  release:
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # the tag's own text: checkout fetches the commit only
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+          path: files
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mac-*
+          merge-multiple: true
+          path: files
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch -q --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          {
+            git tag -l --format='%(contents)' "$GITHUB_REF_NAME"
+            echo
+            echo '### Какой файл скачать'
+            echo '- **Windows:** `LampaServer-Setup.exe` (установщик) или `lampa-server-windows.zip` (без установки). Если появится «Windows защитила ваш компьютер»: «Подробнее» → «Выполнить в любом случае».'
+            echo '- **Mac с M1 и новее:** `LampaServer-Mac-AppleSilicon.dmg`. **Mac с Intel:** `LampaServer-Mac-Intel.dmg`. Нужна macOS 13.5 или новее. Перетащите LampaX Server в «Программы»; при первом запуске: Системные настройки → Конфиденциальность и безопасность → «Всё равно открыть».'
+            echo '- **Linux:** команда в [инструкции](https://github.com/EdemBey/lampa-torbox#быстрый-старт).'
+          } > notes.md
+          gh release create "$GITHUB_REF_NAME" files/LampaServer-Setup.exe files/lampa-server-windows.zip files/LampaServer-Mac-AppleSilicon.dmg files/LampaServer-Mac-Intel.dmg \
+            -R "$GITHUB_REPOSITORY" --verify-tag --latest --title "LampaX Server ${GITHUB_REF_NAME#v}" --notes-file notes.md

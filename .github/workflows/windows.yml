@@ -1,7 +1,6 @@
 # The Windows server: the folder of tools/build-windows.sh (built on Linux) gets LampaServer.exe (server/windows/LampaServer.cs,
 # the tray program, compiled on Windows), then becomes the portable zip and the installer (server/windows/setup.iss). Both are
-# started on a real Windows runner, then published to the release «windows»:
-# https://github.com/EdemBey/lampa-torbox/releases/download/windows/lampa-server-windows.zip and …/LampaServer-Setup.exe
+# started on a real Windows runner. Called by release.yml for a version's tag; on master it only builds and tests.
 name: Windows
 
 on:
@@ -9,11 +8,11 @@ on:
     branches: [master]
     paths: ['server/**', 'plugin/**', 'tools/build-ultra.mjs', 'tools/build-windows.sh', '.github/workflows/windows.yml']
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
-# Not cancelled by the next push (it waits instead): --clobber deletes the old files before the new ones are up.
 concurrency:
   group: windows-${{ github.ref }}
   cancel-in-progress: false
@@ -47,12 +46,13 @@ jobs:
       - shell: pwsh
         run: |
           Expand-Archive folder\lampa-server-windows.zip -DestinationPath out
+          $version = if ($env:GITHUB_REF -match '^refs/tags/v(.+)$') { $Matches[1] } else { '0.0.${{ github.run_number }}' }
           # the C# compiler of the .NET Framework every Windows has
           & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /optimize /target:winexe /win32icon:server\windows\lampa.ico /out:out\lampa-server\LampaServer.exe server\windows\LampaServer.cs
           if ($LASTEXITCODE) { throw 'csc failed' }
           New-Item dist -ItemType Directory | Out-Null
           Compress-Archive out\lampa-server dist\lampa-server-windows.zip
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DSrc=$PWD\out\lampa-server" "/DVersion=1.1.${{ github.run_number }}" /O"$PWD\dist" server\windows\setup.iss
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DSrc=$PWD\out\lampa-server" "/DVersion=$version" /O"$PWD\dist" server\windows\setup.iss
           if ($LASTEXITCODE) { throw 'ISCC failed' }
       - uses: actions/upload-artifact@v4
         with:
@@ -141,24 +141,3 @@ jobs:
           $u = Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
           for ($n = 0; $n -lt 15 -and (Test-Path $app); $n++) { Start-Sleep 2 }
           check 'uninstalls a running server: processes, folder and firewall rules gone, settings kept' (-not (Get-Process LampaServer, node, TorrServer -EA 0 | ? Path -like "$app\*") -and $u.ExitCode -eq 0 -and -not (Test-Path $app) -and -not (Get-NetFirewallRule -DisplayName 'Lampa Server*' -EA 0) -and (Test-Path "$env:LOCALAPPDATA\Lampa Server\settings.txt"))
-
-  release:
-    needs: [smoke, installer]
-    if: github.ref == 'refs/heads/master'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: windows
-      # one fixed release, its files replaced on every build: the download links never change
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          notes='LampaServer-Setup.exe — установщик: Далее, Готово; значок Lampa в трее у часов с адресом для браузера и Media Station X, запуск вместе с Windows, доступ из домашней сети без вопросов файрвола. lampa-server-windows.zip — то же без установки: распакуйте и запустите LampaServer.exe. Оба пересобираются с каждым изменением сервера; Windows может предупредить «Windows защитила ваш компьютер»: «Подробнее» → «Выполнить в любом случае».'
-          gh release view windows -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create windows -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title 'Сервер для Windows' --notes "$notes"
-          gh release edit windows -R "$GITHUB_REPOSITORY" --title 'Сервер для Windows' --notes "$notes"
-          gh release upload windows lampa-server-windows.zip LampaServer-Setup.exe -R "$GITHUB_REPOSITORY" --clobber
-          # the tag follows too, so the release's «Source code» archives are this build's code, not the first one's
-          gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/windows" -f sha="$GITHUB_SHA" -F force=true >/dev/null
