@@ -1,6 +1,7 @@
 # A new version: push an annotated tag, its text is what is new:
 #   git tag -a v1.2.0 --cleanup=whitespace -m "…" && git push origin v1.2.0
-# The Windows and Mac programs are built and tested from it, then the release of that version is made with all four files. Old
+# First start the Apple silicon app on such a Mac (ARCHS=arm64 sh tools/build-mac.sh): here it is built, but nothing can run it.
+# The Windows and Mac programs are built from the tag, the Windows and Intel ones tested, then the release of that version is made with all four files. Old
 # releases stay as they were; https://github.com/EdemBey/lampa-torbox/releases/latest/download/<file> is always the newest one.
 # The same tag also gives the Docker image its version (docker.yml).
 name: Release
