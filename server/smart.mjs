@@ -196,6 +196,8 @@ export function masterPlaylist(d, query) {
 // Sync (Intel) is untested: both encode on the CPU until a GOP fix for AMF and a test on an Intel card.
 const SYS_ENC = {
   h264_nvenc: ['-preset', 'p4', '-rc', 'vbr', '-cq', '23', '-b:v', '0', '-forced-idr', '1', '-profile:v', 'high'],
+  // a Mac: -g over a segment's frames, or ffmpeg's default of 12 adds key frames; -q:v needs Apple silicon, so an Intel Mac fails the probe and stays on the CPU
+  h264_videotoolbox: ['-q:v', '65', '-g', '600', '-profile:v', 'high'],
 };
 
 // Pure: ffmpeg arguments for the x264/GPU job: the video and every audio track from segment `seg` on, subtitle cues on pipes 3..
@@ -206,6 +208,7 @@ export function ffmpegArgs({ src, dir, seg, d, hw: enc }) {
   const vaapi = hw === 'h264_vaapi';
   const a = ['-hide_banner', '-nostdin', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1'];
   if (vaapi) a.push(...(d.hwdec ? ['-hwaccel', 'vaapi', '-hwaccel_output_format', 'vaapi', '-hwaccel_device', VAAPI_DEV] : []), '-vaapi_device', VAAPI_DEV);
+  if (hw === 'h264_videotoolbox') a.push('-hwaccel', 'videotoolbox'); // ffmpeg decodes on the CPU itself what the Mac cannot
   a.push('-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5');
   if (t) a.push('-ss', String(t));
   a.push('-i', src);

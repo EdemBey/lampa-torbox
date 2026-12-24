@@ -141,6 +141,9 @@ for (const [enc, idr] of [['h264_nvenc', '-forced-idr']]) {
   assert.equal(a[a.indexOf(idr) + 1], '1');
   assert.ok(!a.includes('libx264') && !a.includes('-hwaccel') && !a.includes('-vaapi_device') && a.includes('-force_key_frames'), enc);
 }
+// a Mac: decoded by VideoToolbox too, one key frame a segment
+a = ffmpegArgs({ src: 's', dir: '/d', seg: 0, d: decide(mk('hevc', ['dts']), caps('gpu=1'), { enc: 'h264_videotoolbox', decoders: [] }, false), hw: 'h264_videotoolbox' });
+assert.ok(a[a.indexOf('-hwaccel') + 1] === 'videotoolbox' && a.indexOf('-hwaccel') < a.indexOf('-i') && a[a.indexOf('-g') + 1] === '600' && a.includes('-force_key_frames'));
 // a card the client did not ask for, or a copy job, leaves the card alone
 assert.ok(ffmpegArgs({ src: 's', dir: '/d', seg: 0, d: decide(mk('hevc', ['dts']), caps(), null, false), hw: 'h264_nvenc' }).includes('libx264'));
 a = copyArgs(decide(mk('hevc', ['dts', 'ac3'], [sub('subrip', 'rus')]), caps('hevc=1'), null, true));
@@ -167,7 +170,7 @@ assert.deepEqual(parseCues('\n\n00:00:01.500 --> 00:00:03.000\nHi\n\n00:01:00.00
   const res = { writeHead() {}, end(b) { out = b; } };
   assert.equal(handleSmart({ method: 'GET' }, res, new URL('http://x/smart/caps'), 'http://t'), true);
   for (let i = 0; i < 50 && !out; i++) await new Promise((r) => setTimeout(r, 100));
-  assert.match(JSON.parse(out).gpu, process.platform === 'win32' ? /^(none|nvenc)$/ : fs.existsSync('/dev/dri/renderD128') ? /^vaapi$/ : /^none$/);
+  assert.match(JSON.parse(out).gpu, process.platform === 'win32' ? /^(none|nvenc)$/ : fs.existsSync('/dev/dri/renderD128') ? /^vaapi$/ : /^(none|videotoolbox)$/);
 }
 
 // real Matroska through the index and the cutter (needs ffmpeg on the machine)
@@ -303,7 +306,7 @@ await assert.rejects(cut(Readable.from([Buffer.from([0, 0, 0, 1, 0x6d, 0x64, 0x6
   assert.deepEqual(await pick(true, ['h264_vaapi', 'h264_nvenc']), ['h264_vaapi', 'h264_vaapi']);
   assert.deepEqual(await pick(true, ['h264_nvenc']), ['h264_nvenc', 'h264_vaapi,h264_nvenc']);
   assert.deepEqual(await pick(false, ['h264_nvenc']), ['h264_nvenc', 'h264_nvenc']);
-  assert.deepEqual(await pick(true, []), [null, 'h264_vaapi,h264_nvenc']);
+  assert.deepEqual(await pick(true, []), [null, 'h264_vaapi,h264_nvenc,h264_videotoolbox']);
 }
 await gpuInfo();
 console.log('smart OK');
