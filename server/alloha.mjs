@@ -6,6 +6,7 @@
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import { readFileSync, writeFileSync, renameSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import http from 'node:http';
 import { Readable, pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
@@ -19,6 +20,7 @@ import { handleSmart } from './smart.mjs';
 import { yaniTarget, readCapped } from './yani.mjs';
 import { handleOpenSubtitles } from './opensubtitles.mjs';
 import { handleSubtitleDb } from './subtitledb.mjs';
+import { kpFinder, kpQuery, nameCards } from './kp.mjs';
 
 const PORT = Number(process.env.PORT || 8790);
 // Alloha drops a session a few minutes in when its requests do not come from a browser, and
@@ -115,6 +117,8 @@ export function tokenFor(own, sent, kept) {
 const STATE = process.env.ALLOHA_STATE || '';
 let keptToken = '';
 try { keptToken = STATE ? readFileSync(STATE, 'utf8').trim() : ''; } catch { /* none kept yet */ }
+// what the server has found by itself, beside the token's file
+const findKp = kpFinder(STATE && join(dirname(STATE), 'kp.json'));
 function keepToken(t) {
   keptToken = t;
   if (!STATE) return;
@@ -148,16 +152,6 @@ export function searchQuery(q) {
   if (/^\d+$/.test(kp)) return 'kp=' + kp;
   const imdb = q.get('imdb') || '';
   return /^tt\d+$/.test(imdb) ? 'imdb=' + imdb : '';
-}
-
-// The cards Alloha's API has under a name (list=1), in the shape online_mod's title search reads. They carry the Kinopoisk id
-// when Kinopoisk's own API is silent.
-export function nameCards(body) {
-  let j;
-  try { j = JSON.parse(body); } catch { return []; }
-  return (Array.isArray(j?.data) ? j.data : []).filter((c) => c && +c.id_kp > 0)
-    .map((c) => ({ kp_id: +c.id_kp, imdb_id: c.id_imdb || '', title: c.name || '', orig_title: c.original_name || '', year: String(c.year || ''),
-      serial: /сериал|шоу/i.test(c.category || '') }));
 }
 
 // Alloha's answer in onomovie's shape: {data: [{type: 'Alloha', iframeUrl}]}, or no players.
@@ -744,6 +738,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) http.createServer(async 
       const answer = !token ? { data: [] } : turbo ? await apiGet(token, query).then(searchAnswer, () => ({ data: [] })) : searchAnswer(await apiGet(token, query));
       if (turbo) answer.data.push({ type: 'Turbo', iframeUrl: turbo });
       return send(res, 200, JSON.stringify(answer), 'application/json; charset=utf-8');
+    }
+    if (url.pathname === '/kp') {
+      const { token } = tokenFor(process.env.ALLOHA_TOKEN || '', q.get('token'), keptToken);
+      const query = kpQuery(q);
+      if (!query) return send(res, 400, 'bad query');
+      if (!token) return send(res, 503, 'no ALLOHA_TOKEN');
+      const kp = await findKp(query, (by) => apiGet(token, by));
+      return send(res, 200, JSON.stringify({ kp }), 'application/json; charset=utf-8');
     }
     if (url.pathname === '/names') {
       const { token } = tokenFor(process.env.ALLOHA_TOKEN || '', q.get('token'), keptToken);

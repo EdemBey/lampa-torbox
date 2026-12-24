@@ -3125,6 +3125,68 @@
     }
     // @end ru-title
 
+    // @module kp-table
+    // The Kinopoisk id by the IMDb id from our own table (github.com/EdemBey/kp-mirror: Wikidata's, daily, a few KB a file).
+    // Asked before Kinopoisk's unofficial API, which has a daily limit and may be silent. 0: not in the table, or no answer.
+    var KP_FILES = {};
+    var kp_table_down = 0; // no answer: not asked for two minutes, so that no source waits for it again
+    function kpByImdb(imdb, done) {
+      var n = /^tt\d+$/.test(imdb || '') ? +imdb.slice(2) : 0;
+      if (!n) return done(0);
+      var name = ('00' + n % 1024).slice(n % 1024 > 999 ? -4 : -3);
+      var file = KP_FILES[name];
+      if (!file && Date.now() < kp_table_down) return done(0);
+      if (file) return file.wait ? file.wait.push([n, done]) : done(+file.ids[n] || 0);
+      file = KP_FILES[name] = { wait: [[n, done]] };
+      var finish = function finish(ids) {
+        var wait = file.wait;
+        file.wait = null;
+        file.ids = ids || {};
+        if (!ids) {
+          delete KP_FILES[name];
+          kp_table_down = Date.now() + 120000;
+        }
+        wait.forEach(function (w) {
+          try { w[1](+file.ids[w[0]] || 0); } catch (e) {} // one source's error must not leave the others waiting
+        });
+      };
+      var net = new Lampa.Reguest();
+      net.timeout(5000);
+      net.silent('https://edembey.github.io/kp-mirror/i/' + name + '.json', finish, function () { finish(null); });
+    }
+    // What the table lacks (new titles): the helper asks Alloha by the ids, then by the exact name and year, and remembers it
+    // (server/kp.mjs). One question a card for all the sources; 0: not found, no helper or no answer.
+    var KP_HELPER = {};
+    var kp_helper_down = 0;
+    function kpByHelper(movie, name, done) {
+      var server = helperServer();
+      if (!server || !movie.id) return done(0);
+      var tv = !!movie.name;
+      var tmdb = !movie.source || movie.source === 'tmdb' || movie.source === 'cub' ? movie.id : '';
+      var url = server + '/kp?type=' + (tv ? 'tv' : 'movie') + '&imdb=' + encodeURIComponent(movie.imdb_id || '') + '&tmdb=' + tmdb
+        + '&name=' + encodeURIComponent(name || '') + '&year=' + String(movie.release_date || movie.first_air_date || '').slice(0, 4);
+      var had = KP_HELPER[url];
+      if (!had && Date.now() < kp_helper_down) return done(0);
+      if (had) return had.wait ? had.wait.push(done) : done(had.id);
+      had = KP_HELPER[url] = { wait: [done] };
+      var finish = function finish(json) {
+        var wait = had.wait;
+        had.wait = null;
+        had.id = +(json && json.kp) || 0;
+        if (!json) {
+          delete KP_HELPER[url];
+          kp_helper_down = Date.now() + 120000;
+        }
+        wait.forEach(function (f) {
+          try { f(had.id); } catch (e) {} // one source's error must not leave the others waiting
+        });
+      };
+      var net = new Lampa.Reguest();
+      net.timeout(8000);
+      net["native"](url + helperToken(), finish, function () { finish(null); });
+    }
+    // @end kp-table
+
     // @module kp-decide
     // LampaX KpRatings.decide: the Kinopoisk card a TMDB title is, from the KP API's answer (films?imdbId= items, or
     // search-by-keyword films). Only a sure match: the IMDb id, else one card named as the title (originals first) in its
@@ -3230,10 +3292,16 @@
         }, net);
       };
       if (!imdb) return byTitle();
-      get('api/v2.2/films?imdbId=' + encodeURIComponent(imdb), function (json) {
-        var items = json && json.items || [];
-        if (items.length) finish(items);else byTitle();
-      }, byTitle, net);
+      kpByImdb(imdb, function (id) {
+        if (id) {
+          KP_OF[key] = id;
+          return done(id);
+        }
+        get('api/v2.2/films?imdbId=' + encodeURIComponent(imdb), function (json) {
+          var items = json && json.items || [];
+          if (items.length) finish(items);else byTitle();
+        }, byTitle, net);
+      });
     };
 
     function helperToken() {
@@ -21090,15 +21158,30 @@
         };
 
         var letgo = function letgo() {
-          // the card's own id, or the one another source's search has found (LampaX KpId.cached)
-          var kp_id = +object.movie.kinopoisk_id || own_title && KP_SURE[(object.movie.name ? 'tv' : 'movie') + object.movie.id];
+          // the card's own id, the title picked for this source before, or the one another source's search has found (LampaX KpId.cached)
+          var picked = own_title && similarTitles.of(object.movie, balanser, 'find') || {};
+          var kp_id = +object.movie.kinopoisk_id || +(picked.kp_id || picked.kinopoisk_id || picked.kinopoiskId || picked.filmId) || own_title && KP_SURE[(object.movie.name ? 'tv' : 'movie') + object.movie.id];
           if (!object.clarification && kp_id && kp_sources.indexOf(balanser) >= 0) {
             _this5.extendChoice();
 
             sources[balanser].search(object, kp_id);
-          } else if (!object.clarification && object.movie.imdb_id && kp_sources.indexOf(balanser) >= 0) {
-            kp_search_imdb();
-          } else if (search_sources.indexOf(balanser) >= 0) {
+          } else if (!object.clarification && (object.movie.imdb_id || own_title) && kp_sources.indexOf(balanser) >= 0) {
+            var run = find_run;
+            var found = function found(id) {
+              if (!network || run !== find_run) return; // the screen was closed or another source picked meanwhile
+              if (!id) return object.movie.imdb_id ? kp_search_imdb() : unknown();
+              rememberKp(object.movie, { kp_id: id }, own_title);
+              _this5.extendChoice();
+              sources[balanser].search(object, id);
+            };
+            kpByImdb(object.movie.imdb_id, function (id) {
+              id || !own_title ? found(id) : kpByHelper(object.movie, query, found);
+            });
+          } else unknown();
+        };
+
+        var unknown = function unknown() {
+          if (search_sources.indexOf(balanser) >= 0) {
             _this5.extendChoice();
 
             sources[balanser].search(object);
