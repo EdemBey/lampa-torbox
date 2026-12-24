@@ -11,6 +11,9 @@
   var nativeSubs = [];
   var openSubs = [];
   var session = 0;
+  var popularSource = null;
+  var popularCache = {};
+  var popularGeneration = 0;
 
   function storage(name, def) {
     try { return Lampa.Storage.get(name, def); } catch (e) { return def; }
@@ -844,7 +847,8 @@
     });
   }
   function summaryPublic(item, done) {
-    var meta = metadata(item, item.card);
+    var card = item && item.card ? item.card : item;
+    var meta = metadata(item && item.card ? item : {}, card);
     var base = server();
     function combine(summary, tracks) {
       var counts = summary && summary.languages || {};
@@ -870,6 +874,83 @@
       });
     });
   }
+  function searchPopularWithSubtitles(done) {
+    var languages = languageList();
+    var key = languages.join(',') + '|' + text(storage('language', 'ru'));
+    var cached = popularCache[key];
+    if (cached && cached.until > Date.now()) return done(cached.rows.slice());
+    if (!languages.length || !window.Lampa || !Lampa.TMDB || !Lampa.TMDB.api || !Lampa.TMDB.key) return done([]);
+    var tmdbKey;
+    var language = text(storage('tmdb_lang', storage('language', 'ru')));
+    var endpoint;
+    try {
+      tmdbKey = typeof Lampa.TMDB.key === 'function' ? Lampa.TMDB.key() : Lampa.TMDB.key;
+      endpoint = Lampa.TMDB.api('movie/popular?api_key=' + encodeURIComponent(tmdbKey) + '&language=' + encodeURIComponent(language) + '&page=1');
+    } catch (e) { return done([]); }
+    var generation = ++popularGeneration;
+    request(endpoint, 'GET', null, '', function (answer) {
+      if (generation !== popularGeneration) return;
+      var candidates = Array.isArray(answer && answer.results) ? answer.results.filter(function (item) {
+        return item && item.id;
+      }).slice(0, 20) : [];
+      var rows = [];
+      var at = 0;
+      var active = 0;
+      function next() {
+        if (generation !== popularGeneration) return;
+        while (active < 4 && at < candidates.length) {
+          (function (card) {
+            card.media_type = 'movie';
+            active++;
+            summaryPublic(card, function (summary) {
+              active--;
+              if (generation !== popularGeneration) return;
+              var found = (summary.languages || []).filter(function (item) { return languages.indexOf(item.language) >= 0; });
+              if (found.length) {
+                card.source = 'tmdb';
+                card.__opensubsLanguages = found.map(function (item) { return item.language; });
+                rows.push(card);
+              }
+              if (at >= candidates.length && active === 0) {
+                rows.sort(function (a, b) { return b.__opensubsLanguages.length - a.__opensubsLanguages.length || Number(b.popularity || 0) - Number(a.popularity || 0); });
+                popularCache[key] = { rows: rows.slice(), until: Date.now() + 15 * 60 * 1000 };
+                done(rows.slice());
+              } else next();
+            });
+          })(candidates[at++]);
+        }
+        if (!candidates.length && !active) done([]);
+      }
+      next();
+    }, function () { if (generation === popularGeneration) done([]); });
+  }
+  function installPopularSearch() {
+    if (!Lampa.Search || typeof Lampa.Search.addSource !== 'function' || !Lampa.Search.listener || popularSource) return;
+    popularSource = {
+      title: '',
+      params: { lazy: true, card_view: 6, nofound: '\u041d\u0435\u0442 \u043f\u043e\u043f\u0443\u043b\u044f\u0440\u043d\u044b\u0445 \u0444\u0438\u043b\u044c\u043c\u043e\u0432 \u0441 \u0432\u0430\u0448\u0438\u043c\u0438 \u0441\u0443\u0431\u0442\u0438\u0442\u0440\u0430\u043c\u0438' },
+      search: function (params, done) {
+        searchPopularWithSubtitles(function (rows) {
+          var group = { title: '\u041f\u043e\u043f\u0443\u043b\u044f\u0440\u043d\u043e\u0435 \u0441 \u0441\u0443\u0431\u0442\u0438\u0442\u0440\u0430\u043c\u0438', type: 'mixed', results: rows, total: rows.length, total_pages: 1 };
+          done(rows.length ? [group] : []);
+        });
+      }
+    };
+    function updateTitle() {
+      var languages = languageList();
+      popularSource.title = '\u041f\u043e\u043f\u0443\u043b\u044f\u0440\u043d\u043e\u0435 \u0441 \u0441\u0443\u0431\u0442\u0438\u0442\u0440\u0430\u043c\u0438' + (languages.length ? ' · ' + languages.map(function (lang) { return lang.toUpperCase(); }).join(', ') : '');
+      popularSource.params.start_typing = languages.length ? '\u041f\u043e\u0438\u0441\u043a \u0444\u0438\u043b\u044c\u043c\u043e\u0432 \u0441 \u0432\u0430\u0448\u0438\u043c\u0438 \u0441\u0443\u0431\u0442\u0438\u0442\u0440\u0430\u043c\u0438...' : '\u0412\u044b\u0431\u0435\u0440\u0438\u0442\u0435 \u044f\u0437\u044b\u043a\u0438 \u0432 \u043d\u0430\u0441\u0442\u0440\u043e\u0439\u043a\u0430\u0445 \u0441\u0443\u0431\u0442\u0438\u0442\u0440\u043e\u0432';
+    }
+    updateTitle();
+    Lampa.Search.addSource(popularSource);
+    Lampa.Search.listener.follow('sources', function (event) {
+      if (!event || !event.sources || !event.sources.listener) return;
+      updateTitle();
+      event.sources.listener.follow('create', function (entry) {
+        if (entry && entry.source === popularSource && entry.result) entry.result.search('popular subtitles', true);
+      });
+    });
+  }
   window.OpenSubtitles = {
     summary: summaryPublic,
     prepare: prepare,
@@ -885,6 +966,7 @@
     addSettings();
     installPlayerHook();
     installCardInfo();
+    installPopularSearch();
     setTimeout(function () {
       var a = active();
       if (a && a.component === 'full') showCardSubtitleLanguages({ activity: a });

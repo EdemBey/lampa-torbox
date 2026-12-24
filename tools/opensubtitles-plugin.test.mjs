@@ -100,3 +100,58 @@ test('card counts all languages, episode uses only its own track totals', () => 
   settings.opensubtitles_languages = 'none';
   assert.equal(window.OpenSubtitles.preferred().length, 0);
 });
+
+test('search source shows only popular cards with preferred subtitle languages', () => {
+  const settings = { opensubtitles_server: 'http://localhost:8790', opensubtitles_languages: 'en', language: 'ru' };
+  const handlers = {};
+  const added = [];
+  const Lampa = {
+    Storage: { get: (key, fallback) => settings[key] ?? fallback },
+    TMDB: { key: () => 'tmdb-key', api: path => 'https://tmdb.test/' + path },
+    Search: {
+      addSource: source => added.push(source),
+      listener: { follow: (name, callback) => { handlers[name] = callback; } }
+    },
+    Player: { listener: { follow() {} } },
+    PlayerVideo: { listener: { follow() {} } }
+  };
+  class XMLHttpRequest {
+    open(method, url) { this.url = new URL(url); }
+    setRequestHeader() {}
+    send() {
+      const result = this.url.hostname === 'tmdb.test'
+        ? (assert.match(this.url.pathname, /movie\/popular$/), { results: [
+            { id: 10, media_type: 'movie', title: 'Has English', popularity: 50 },
+            { id: 11, media_type: 'tv', name: 'Russian only', popularity: 40 },
+            { id: 12, media_type: 'person', name: 'Not a title', popularity: 90 }
+          ] })
+        : this.url.pathname.endsWith('/status') ? { enabled: false }
+        : this.url.searchParams.get('tmdb_id') === '10'
+          ? { total: 14, languages: { en: 14 } }
+          : { total: 4, languages: { ru: 4 } };
+      this.status = 200;
+      this.responseText = JSON.stringify(result);
+      this.onload();
+    }
+  }
+  const timers = [];
+  const window = { Lampa, appready: true };
+  vm.runInNewContext(plugin, { window, Lampa, XMLHttpRequest, setTimeout: callback => timers.push(callback) });
+  assert.equal(added.length, 1);
+  const source = added[0];
+  assert.equal(source.title, 'Популярное с субтитрами · EN');
+  let result;
+  let create;
+  handlers.sources({ sources: { listener: { follow: (name, callback) => { create = callback; } } } });
+  create({ source, result: { search(query, immediately) {
+    assert.equal(query, 'popular subtitles');
+    assert.equal(immediately, true);
+    source.search({ query }, data => { result = data; });
+  } } });
+  assert.equal(result.length, 1);
+  assert.deepEqual(Array.from(result[0].results, card => card.id), [10]);
+  assert.deepEqual(Array.from(result[0].results[0].__opensubsLanguages), ['en']);
+  assert.match(result[0].title, /Популярное с субтитрами/);
+  assert.equal(source.params.lazy, true);
+  assert.equal(timers.length, 1);
+});
