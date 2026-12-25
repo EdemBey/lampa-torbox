@@ -7,6 +7,7 @@
     'Не удалось понять, какая это серия': ['Could not tell which episode this is', 'Не вдалося зрозуміти, яка це серія', 'Не ўдалося зразумець, якая гэта серыя'],
     'Ищу субтитры': ['Looking for subtitles', 'Шукаю субтитри', 'Шукаю субтытры'],
     ' к S': [' for S', ' до S', ' да S'],
+    'Субтитры найдены по названию: ': ['Subtitles found by title: ', 'Субтитри знайдено за назвою: ', 'Субтытры знойдзены па назве: '],
     'Субтитры не найдены': ['No subtitles found', 'Субтитри не знайдено', 'Субтытры не знойдзены'],
     'Найденные субтитры не удалось добавить к этому видео': ['The subtitles found could not be added to this video', 'Знайдені субтитри не вдалося додати до цього відео', 'Знойдзеныя субтытры не ўдалося дадаць да гэтага відэа'],
     'Субтитры найдены, они в меню субтитров': ['Subtitles found: they are in the subtitles menu', 'Субтитри знайдено, вони в меню субтитрів', 'Субтытры знойдзены, яны ў меню субтытраў'],
@@ -295,13 +296,17 @@
     var movieTitle = text(m.original_title || m.title || m.name);
     var title = movieTitle || text(item && (item.original_title || item.title || item.name));
     var imdb = text(item && (item.imdb_id || item.imdb)) || text(m.imdb_id || m.imdb);
-    var tmdb = text(item && (item.tmdb_id || item.tmdb)) || text(m.id && m.source !== 'kp' ? m.id : '');
+    // Only TMDB's own cards carry its number in id: a YummyAnime card has yani's there and the matched one in tmdb
+    var matched = m.source === 'yani' && m.tmdb || null;
+    var own = !m.source || m.source === 'tmdb' || m.source === 'cub';
+    var tmdb = text(item && (item.tmdb_id || item.tmdb)) || text(matched ? matched.id : own ? m.id : '');
     imdb = imdb.replace(/^tt/i, '');
     tmdb = /^\d+$/.test(tmdb) ? tmdb : '';
     if (!title && !imdb && !tmdb) return null;
     var key = (imdb ? 'imdb:' + imdb : tmdb ? 'tmdb:' + tmdb : 'title:' + title.toLowerCase()) + ':' + season + ':' + episode;
-    var mediaType = season || episode || m.media_type === 'tv' || m.original_name || (m.name && !m.title && m.media_type !== 'movie') ? 'tv' : 'movie';
-    return { title: title, imdb: imdb, tmdb: tmdb, season: season, episode: episode, mediaType: mediaType, key: key };
+    var mediaType = season || episode || (matched && matched.method === 'tv') || m.media_type === 'tv' || m.original_name || (m.name && !m.title && m.media_type !== 'movie') ? 'tv' : 'movie';
+    var year = text(m.release_date || m.first_air_date).slice(0, 4);
+    return { title: title, year: year, imdb: imdb, tmdb: tmdb, season: season, episode: episode, mediaType: mediaType, key: key };
   }
   function query(meta, lang, limit) {
     var q = [];
@@ -313,6 +318,7 @@
     if (meta.season) add('season_number', meta.season);
     if (meta.episode) add('episode_number', meta.episode);
     if (meta.title) add('query', meta.title);
+    if (/^\d{4}$/.test(meta.year)) add('year', meta.year);
     return q.join('&');
   }
   function request(url, method, body, key, done, fail) {
@@ -419,7 +425,7 @@
     request(base + '/subtitles/search?' + query(meta, lang, lang ? 20 : 1) + '&type=' + meta.mediaType, 'GET', null, '', function (answer) {
       if (!lang) return finish([], answer);
       var list = normalizeRows(answer, lang);
-      list.forEach(function (x) { x.via = 'subtitledb'; });
+      list.forEach(function (x) { x.via = 'subtitledb'; x.matched = answer.matched; });
       finishKeyless(list);
     }, function () { if (lang) finishKeyless([]); else finish([]); });
   }
@@ -619,6 +625,9 @@
         applySearch(resolved, results, my, function () {
           if (!openSubs.length) return Lampa.Noty.show(T('Субтитры не найдены'));
           if (!playback.installed) return Lampa.Noty.show(T('Найденные субтитры не удалось добавить к этому видео'));
+          // found by the name, not by an id: say which film it was, it may be the wrong one
+          var byName = results.filter(function (x) { return x.matched; })[0];
+          if (byName) return Lampa.Noty.show(T('Субтитры найдены по названию: ') + byName.matched);
           if (Lampa.Controller.enabled().name === 'player_panel') $('.player-panel__subs').trigger('hover:enter');
           else Lampa.Noty.show(T('Субтитры найдены, они в меню субтитров'));
         });

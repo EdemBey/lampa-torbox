@@ -5,6 +5,8 @@ import { readCapped } from './yani.mjs';
 
 export const SUBTITLEDB_API = 'https://api.thesubtitledb.org';
 const CLIENT = 'lampax/0.3';
+// title search for a source with neither id; keyless, knows names in several languages
+const CINEMETA_API = 'https://v3-cinemeta.strem.io/catalog';
 const CACHE_TTL = 5 * 60 * 1000;
 const cache = new Map();
 const languageCodes = { zh: 'zh-cn', zt: 'zh-tw', pb: 'pt-br', pt: 'pt-pt' };
@@ -80,7 +82,7 @@ export function normalizeSubtitleDb(bundle) {
 async function fetchJson(url) {
   const r = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(12000) });
   const body = await r.text();
-  if (!r.ok) throw new Error(`SubtitleDB ${r.status}: ${body.slice(0, 300)}`);
+  if (!r.ok) throw Object.assign(new Error(`SubtitleDB ${r.status}: ${body.slice(0, 300)}`), { status: r.status });
   try { return JSON.parse(body); } catch { throw new Error('SubtitleDB returned invalid JSON'); }
 }
 
@@ -96,7 +98,38 @@ export function subtitleDbResult(bundle, params) {
   return { items, total: Number(bundle?.subtitles?.total) || items.length, languages, provider: 'subtitledb' };
 }
 
+const bare = (value) => String(value || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+
+// A wrong film is worse than none: the year has to agree, and with no year the name does.
+export function pickTitle(metas, title, year) {
+  const rows = (Array.isArray(metas) ? metas : []).filter((m) => /^tt\d+$/.test(String(m?.imdb_id || '')));
+  const sameYear = (m) => !!year && String(m.releaseInfo || '').startsWith(String(year));
+  const sameName = (m) => bare(m.name) === bare(title);
+  return rows.find((m) => sameName(m) && (!year || sameYear(m))) || rows.find(sameYear) || null;
+}
+
+async function byTitle(params) {
+  const type = params.type === 'tv' || params.season_number || params.episode_number ? 'series' : 'movie';
+  const url = `${CINEMETA_API}/${type}/top/search=${encodeURIComponent(params.query)}.json`;
+  return pickTitle((await fetchJson(url))?.metas, params.query, params.year);
+}
+
 async function search(params) {
+  let matched;
+  if (!params.imdb_id && !params.tmdb_id && params.query) {
+    const found = await byTitle(params);
+    if (!found) return subtitleDbResult(null, params);
+    params.imdb_id = found.imdb_id;
+    matched = found.name + (found.releaseInfo ? ` (${String(found.releaseInfo).slice(0, 4)})` : '');
+  }
+  const result = await searchById(params).catch((error) => {
+    if (matched && error.status === 404) return subtitleDbResult(null, params);
+    throw error;
+  });
+  return matched ? { ...result, matched } : result;
+}
+
+async function searchById(params) {
   if (params.episode_number && !params.tmdb_id && params.imdb_id) {
     const lookup = subtitleDbTarget({ imdb_id: params.imdb_id, limit: 1 });
     if (lookup) params.tmdb_id = (await fetchJson(lookup))?.title?.tmdb_id;
@@ -133,6 +166,7 @@ export async function handleSubtitleDb(req, res, url) {
         type: url.searchParams.get('type'), season_number: url.searchParams.get('season_number'),
         episode_number: url.searchParams.get('episode_number'), languages: url.searchParams.get('languages'),
         limit: url.searchParams.get('limit'),
+        query: url.searchParams.get('query'), year: url.searchParams.get('year'),
       });
       json(res, 200, result);
       return true;
