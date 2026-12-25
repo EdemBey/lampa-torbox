@@ -3,6 +3,7 @@
 // and temporary WebVTT URLs only when a subtitle is selected.
 import { viaTunnel } from './static.mjs';
 import { readCapped } from './yani.mjs';
+import { byTitle } from './subtitledb.mjs';
 
 export const OPEN_SUBTITLES_API = 'https://api.opensubtitles.com/api/v1';
 const DEFAULT_UA = 'LampaX OpenSubtitles/1.0';
@@ -168,6 +169,43 @@ async function searchRaw(search) {
   try { return JSON.parse(body); } catch { throw new Error('OpenSubtitles returned invalid search JSON'); }
 }
 
+const FILLER = new Set(['the', 'and', 'part', 'season', 'episode', 'movie', 'film', 'ova', 'special']);
+// accents and apostrophes are spelled both ways in release names: «Pokémon», «Ocean's»
+const words = (value) => String(value || '').normalize('NFKD').replace(/[\p{M}'’]/gu, '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const telling = (value) => words(value).filter((w) => w.length > 2 && !FILLER.has(w));
+const EXACT = ['imdb_id', 'parent_imdb_id', 'tmdb_id', 'moviehash', 'filename', 'season_number', 'episode_number'];
+
+function wordsOf(row) {
+  const a = row?.attributes || {};
+  const f = a.feature_details || {};
+  return new Set(words([a.release, a.files?.[0]?.file_name, f.title, f.movie_name, f.parent_title].join(' ')));
+}
+
+const naming = (rows, wanted) => rows.filter((row) => { const has = wordsOf(row); return wanted.every((w) => has.has(w)); });
+
+// A title alone gets anything back from OpenSubtitles («Re:Zero» for an OVA of another show): keep only the rows that name
+// what was asked for. A special is not under its own title there but inside its show: «Show - Special» looks there next
+async function searchByTitle(params) {
+  const title = String(params.get('query')).normalize('NFKC');
+  const rows = (await searchRaw(params)).data || [];
+  // the short words and numbers tell a sequel apart («Toy Story 3»), but not every release has them
+  let found = naming(rows, words(title));
+  if (!found.length && telling(title).length) found = naming(rows, telling(title));
+  const split = !found.length && /^(.+)(?:\s[-–—]\s|:\s)(.+)$/.exec(title);
+  if (split) {
+    const show = await byTitle({ query: title, type: 'tv', typed: '1' }).catch(() => null);
+    const own = new Set(words(`${split[1]} ${show?.name || ''}`));
+    const wanted = telling(split[2]).filter((w) => !own.has(w));
+    if (show && wanted.length) {
+      const inside = new URLSearchParams(params);
+      inside.set('parent_imdb_id', show.imdb_id);
+      inside.set('query', split[2]);
+      found = ((await searchRaw(inside)).data || []).filter((row) => { const has = wordsOf(row); return wanted.some((w) => has.has(w)); });
+    }
+  }
+  return { data: found };
+}
+
 async function downloadFile(fileId) {
   const response = await request(OPEN_SUBTITLES_API + '/download', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -199,7 +237,8 @@ export async function handleOpenSubtitles(req, res, url) {
   if (!enabled) { send(res, 503, 'OPENSUBTITLES_API_KEY is not configured'); return true; }
   try {
     if (url.pathname === '/opensubtitles/search') {
-      const raw = await searchRaw(url.search);
+      const q = url.searchParams;
+      const raw = q.get('query') && !EXACT.some((k) => q.get(k)) ? await searchByTitle(q) : await searchRaw(q);
       const items = normalizeSubtitleResults(raw, { languages: url.searchParams.get('languages'), limit: url.searchParams.get('limit') });
       json(res, 200, { items, total: items.length });
       return true;

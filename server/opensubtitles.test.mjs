@@ -51,5 +51,33 @@ await status2({ 'cf-connecting-ip': '1.2.3.4' });
 assert.equal(answer.enabled, false);
 await status2({});
 assert.equal(answer.enabled, true);
+// a title alone: a special is looked for inside its show, and rows that do not name what was asked are dropped
+const realFetch = globalThis.fetch;
+const asked = [];
+const release = (id, name) => ({ attributes: { language: 'en', release: name, files: [{ file_id: id }] } });
+globalThis.fetch = async (input) => {
+  const u = new URL(input);
+  asked.push(u);
+  if (u.hostname === 'v3-cinemeta.strem.io') return new Response(JSON.stringify({ metas: [{ imdb_id: 'tt13293588', name: 'Mushoku Tensei: Jobless Reincarnation' }] }));
+  const data = u.searchParams.get('parent_imdb_id')
+    ? [release(1, 'Mushoku Tensei S01E24 - Eris the Goblin Slayer'), release(2, 'Mushoku Tensei Isekai Ittara Honki Dasu - 01')]
+    : [release(3, 'This Is Spinal Tap'), release(4, 'Alien.Romulus.2024'), release(5, 'Toy Story 1995'), release(6, 'Toy Story 3'), release(7, 'Ocean\'s Eleven')];
+  return new Response(JSON.stringify({ data }));
+};
+const find = async (query) => {
+  await handleOpenSubtitles({ method: 'GET', headers: {} }, { writeHead() {}, end(b) { answer = JSON.parse(b); } }, new URL('http://x/opensubtitles/search?languages=en&query=' + encodeURIComponent(query)));
+  return answer.items.map((x) => x.fileId);
+};
+assert.deepEqual(await find('Mushoku Tensei: Isekai Ittara Honki Dasu - Eris no Goblin Toubatsu'), [1]);
+assert.equal(asked.at(-1).searchParams.get('parent_imdb_id'), '13293588');
+assert.deepEqual(await find('Alien: Romulus'), [4]);
+assert.deepEqual(await find('Volk'), []);
+assert.deepEqual(await find('Toy Story 3'), [6]);
+assert.deepEqual(await find('Oceans Eleven'), [7]);
+// a film with a colon is found by its title and never looked for inside a show
+asked.length = 0;
+assert.deepEqual(await find('Alien: Romulus'), [4]);
+assert.equal(asked.length, 1);
+globalThis.fetch = realFetch;
 if (old === undefined) delete process.env.OPENSUBTITLES_API_KEY; else process.env.OPENSUBTITLES_API_KEY = old;
 console.log('opensubtitles: ok');

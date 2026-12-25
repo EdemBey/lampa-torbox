@@ -109,7 +109,7 @@ export function pickTitle(metas, title, year, typed) {
   return rows.find((m) => sameName(m) && (!year || sameYear(m))) || (rows[0] && (sameYear(rows[0]) || typed && !year) ? rows[0] : null);
 }
 
-async function byTitle(params) {
+export async function byTitle(params) {
   const type = params.type === 'tv' || params.season_number || params.episode_number ? 'series' : 'movie';
   const url = `${CINEMETA_API}/${type}/top/search=${encodeURIComponent(params.query)}.json`;
   const key = url + '|' + (params.year || '') + '|' + (params.typed || '');
