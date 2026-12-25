@@ -395,6 +395,29 @@
     out.sort(function (a, b) { return Number(b.forced) - Number(a.forced) || Number(b.downloadCount) - Number(a.downloadCount) || a.label.localeCompare(b.label); });
     return out;
   }
+  // With no server of one's own, or one without subtitles (the phone app's helper), SubtitleDB is asked from here: it
+  // allows any origin, and Lampa reads its SRT itself. By id only
+  var SUBTITLEDB = 'https://api.thesubtitledb.org';
+  function subtitleDb(meta, lang, done) {
+    var tail = '?client=lampax/0.3';
+    var params = tail + '&limit=20&lang=' + encodeURIComponent(lang);
+    var path = '';
+    if (meta.episode) {
+      if (meta.tmdb) path = '/v1/by-tmdb/tv/' + meta.tmdb + '/season/' + meta.season + '/episode/' + meta.episode;
+    } else if (meta.imdb) path = '/v1/by-imdb/tt' + meta.imdb;
+    else if (meta.tmdb) path = '/v1/by-tmdb/' + meta.mediaType + '/' + meta.tmdb;
+    if (!path) return done([]);
+    request(SUBTITLEDB + path + params, 'GET', null, '', function (answer) {
+      var out = [];
+      (answer && answer.subtitles && answer.subtitles.items || []).forEach(function (row) {
+        if (!row || !/^\d+$/.test(text(row.id)) || row.format && !/^(srt|vtt|ass|ssa)$/i.test(row.format)) return;
+        var release = text(row.release_name || row.release);
+        out.push({ fileId: parseInt(row.id, 10), via: 'subtitledb', url: SUBTITLEDB + '/get/' + row.id + tail, language: lang,
+          release: release, label: release || lang, forced: !!row.forced, hearingImpaired: !!row.hearing_impaired, downloadCount: 0 });
+      });
+      done(out);
+    }, function () { done([]); });
+  }
   function searchOne(meta, lang, done) {
     var base = server();
     var key = (base || 'direct') + '|' + meta.mediaType + '|' + meta.key + '|' + lang;
@@ -411,9 +434,12 @@
       waiting.forEach(function (cb) { try { cb(list.slice(), summary); } catch (e) {} });
     };
     var askDirect = function () {
-      var apiKey = text(storage('opensubtitles_api_key', ''));
-      if (!apiKey) return finish([]);
-      request(API + '/subtitles?' + query(meta, lang, 20), 'GET', null, apiKey, function (answer) { var list = normalizeRows(answer, lang); list.forEach(function (x) { x.via = 'direct'; }); finish(list); }, function () { finish([]); });
+      if (!lang) return finish([]);
+      subtitleDb(meta, lang, function (found) {
+        var apiKey = text(storage('opensubtitles_api_key', ''));
+        if (!apiKey) return finish(found);
+        request(API + '/subtitles?' + query(meta, lang, 20), 'GET', null, apiKey, function (answer) { var list = normalizeRows(answer, lang); list.forEach(function (x) { x.via = 'direct'; }); finish(found.concat(list)); }, function () { finish(found); });
+      });
     };
     if (!base) return askDirect();
     var keyless = [];
@@ -437,7 +463,10 @@
       var list = normalizeRows(answer, lang);
       list.forEach(function (x) { x.via = 'subtitledb'; x.matched = answer.matched; });
       finishKeyless(list);
-    }, function () { if (lang) finishKeyless([]); else finish([]); });
+    }, function (status) {
+      if (!lang) return finish([]);
+      if (status === 404) askDirect(); else finishKeyless([]);
+    });
   }
   function searchMeta(meta, langs, done) {
     if (!meta || !langs.length) return done([]);
@@ -479,7 +508,7 @@
   }
   function subtitleUrl(item) {
     var base = server();
-    if (!base || item.via === 'direct') return item.url || '';
+    if (!base || item.url || item.via === 'direct') return item.url || '';
     if (item.via === 'subtitledb') return base + '/subtitles/download.vtt?id=' + encodeURIComponent(item.fileId);
     return base + '/opensubtitles/download.vtt?file_id=' + encodeURIComponent(item.fileId);
   }
@@ -599,7 +628,7 @@
     var direct = results.some(function (x) { return x && x.via === 'direct'; });
     if (direct) return materializeDirect(meta, results, function (tracks) {
       if (my !== session || !current) return;
-      openSubs = tracks;
+      openSubs = makeTracks(results.filter(function (x) { return x && x.via !== 'direct'; }), meta).concat(tracks);
       mergeTracks(current.data);
       done();
     });
@@ -863,13 +892,17 @@
   }
 
   function keepKey(value) {
+    searchCache = {}; // what was found without this key
     var base = server();
     if (!base) return;
     request(base + '/opensubtitles/key', 'POST', { key: text(value) }, '', function () {
       delete statusCache[base];
       searchCache = {};
       Lampa.Noty.show(T(text(value) ? 'Ключ сохранён на сервере' : 'Ключ удалён с сервера'));
-    }, function (status) { Lampa.Noty.show(T(status === 403 ? 'Ключ меняется только из домашней сети, по локальному адресу сервера' : 'Сервер не принял ключ')); });
+    }, function (status) {
+      // a helper that keeps no key (the phone app's): it stays on the device and is used from here
+      if (status !== 404) Lampa.Noty.show(T(status === 403 ? 'Ключ меняется только из домашней сети, по локальному адресу сервера' : 'Сервер не принял ключ'));
+    });
   }
 
   function addSettings() {
