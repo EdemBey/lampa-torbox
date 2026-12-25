@@ -113,7 +113,7 @@
     'body.lxm .full-start-new__buttons>.full-start__button>span{display:block!important;max-width:100%;margin:.5em 0 0!important;padding:0 .2em;box-sizing:border-box;font-size:.95em;line-height:1.2;text-align:center;opacity:.8!important;white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis}',
     // Lampa's «…» and the button editor's pencil carry no label of their own
     'body.lxm .full-start-new__buttons>.button--options:after,body.lxm .full-start-new__buttons>.button--edit-order:after{display:block;margin-top:.5em;font-size:.95em;line-height:1.2;opacity:.8}',
-    'body.lxm .full-start-new__buttons>.button--options:after{content:"' + (Lampa.Lang.selected(['ru', 'uk', 'be']) ? 'Ещё' : 'More') + '"}',
+    'body.lxm .full-start-new__buttons>.button--options:after{content:"' + (Lampa.Lang.selected(['uk']) ? 'Ще' : ru() ? 'Ещё' : 'More') + '"}',
     'body.lxm .full-start-new__buttons>.button--edit-order:after{content:"' + (Lampa.Lang.selected(['ru', 'uk', 'be']) ? 'Кнопки' : 'Buttons') + '"}',
     // the way in: first and over the whole width, white as Lampa's focused button
     'body.lxm .full-start-new__buttons>.view--online_mod_resume,body.lxm .full-start-new__buttons>.view--online_mod{-webkit-box-ordinal-group:0;order:-1;flex:0 0 100%!important;width:100%;-webkit-flex-direction:row;flex-direction:row;-webkit-box-pack:center;justify-content:center;padding:1em!important;margin:0 0 .3em!important;border-radius:.8em;background:#fff!important;color:#000}',
@@ -253,7 +253,7 @@
     Lampa.Storage.set(LOG, log);
   }
   function dayName(day) {
-    if (!day) return ru() ? 'Ранее' : 'Earlier';
+    if (!day) return Lampa.Lang.selected(['uk']) ? 'Раніше' : ru() ? 'Ранее' : 'Earlier';
     var today = dayOf(Date.now());
     var cap = Lampa.Utils.capitalizeFirstLetter;
     if (day >= today) return cap(Lampa.Lang.translate('watch_history_today'));

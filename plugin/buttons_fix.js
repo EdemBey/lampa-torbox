@@ -154,8 +154,8 @@
     if (e.type !== 'complite' || !e.body || !e.data || e.body.find('.lx-no-episodes').length) return;
     var row = e.body.find('.full-start-new__buttons, .full-start__buttons').first();
     if (!row.length || !noEpisodes(e.data.movie, Lampa.Utils.countSeasons)) return;
-    var ru = ['ru', 'uk'].indexOf(Lampa.Storage.get('language', 'ru')) >= 0;
-    row.after($('<div class="lx-no-episodes" style="padding:.6em .8em;opacity:.7">' + (ru ? 'Серий пока нет.' : 'No episodes out yet.') + '</div>'));
+    var lang = Lampa.Storage.get('language', 'ru');
+    row.after($('<div class="lx-no-episodes" style="padding:.6em .8em;opacity:.7">' + (lang === 'uk' ? 'Серій поки немає.' : lang === 'ru' ? 'Серий пока нет.' : 'No episodes out yet.') + '</div>'));
   });
 
   var add = Lampa.Controller.add;

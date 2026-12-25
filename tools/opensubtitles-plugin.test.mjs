@@ -267,6 +267,7 @@ test('nothing is asked for before «Найти субтитры»; the episode i
   };
   assert.equal(asked({ title: 'S2 / Серия 3 - 100 дней' }), '2x3');
   assert.equal(asked({ title: 'Сезон 2 / Серия 4' }), '2x4');
+  assert.equal(asked({ title: 'Сезон 2, серія 10' }), '2x10');
   assert.equal(asked({ title: 'Show · S2 E5' }), '2x5');
   assert.equal(asked({ title: 'x', season: 2, episode: 6 }), '2x6');
   // TMDB's numbers of the timeline, not the source's own

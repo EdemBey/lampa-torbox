@@ -245,7 +245,7 @@
     // online_mod's «S2 / Серия 3 - Name» (formatEpisodeTitle), «Сезон 2 / 5 серия»; the word for an episode is in any language
     m = /(?:^|[^a-zа-яё0-9])(?:S|сезон|season)\s*(\d{1,3}) \/ \D*(\d{1,4})/i.exec(s);
     if (m) return { season: number(m[1]), episode: number(m[2]) };
-    m = /(?:сезон|season)\s*(\d+).*?(?:серия|episode|эпизод)\s*(\d+)/i.exec(s);
+    m = /(?:сезон|season)\s*(\d+).*?(?:серия|серія|episode|эпизод|епізод)\s*(\d+)/i.exec(s);
     return m ? { season: number(m[1]), episode: number(m[2]) } : null;
   }
   function metadata(item, card) {
