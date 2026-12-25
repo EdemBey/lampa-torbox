@@ -39,4 +39,7 @@ assert.equal(pickTitle(metas, 'Волк', '1999'), null);
 assert.equal(pickTitle(metas, 'The Matrix', '').imdb_id, 'tt2');
 assert.equal(pickTitle(metas, 'Matrix', ''), null);
 assert.equal(pickTitle(metas, 'The Matrix', '1950'), null);
+// a typed, unfinished name takes the first of the list
+assert.equal(pickTitle(metas, 'matri', '', '1').imdb_id, 'tt1');
+assert.equal(pickTitle(metas, 'matri', '1950', '1'), null);
 console.log('subtitledb: ok');

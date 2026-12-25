@@ -101,22 +101,22 @@ export function subtitleDbResult(bundle, params) {
 const bare = (value) => String(value || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
 // A wrong film is worse than none: the year has to agree, and with no year the name does.
-export function pickTitle(metas, title, year) {
+export function pickTitle(metas, title, year, typed) {
   const rows = (Array.isArray(metas) ? metas : []).filter((m) => /^tt\d+$/.test(String(m?.imdb_id || '')));
   const sameYear = (m) => !!year && String(m.releaseInfo || '').startsWith(String(year));
   const sameName = (m) => bare(m.name) === bare(title);
   // the list is fuzzy: without the name only its first row is trusted («Волк» 2021 would find Volkonogov further down)
-  return rows.find((m) => sameName(m) && (!year || sameYear(m))) || (rows[0] && sameYear(rows[0]) ? rows[0] : null);
+  return rows.find((m) => sameName(m) && (!year || sameYear(m))) || (rows[0] && (sameYear(rows[0]) || typed && !year) ? rows[0] : null);
 }
 
 async function byTitle(params) {
   const type = params.type === 'tv' || params.season_number || params.episode_number ? 'series' : 'movie';
   const url = `${CINEMETA_API}/${type}/top/search=${encodeURIComponent(params.query)}.json`;
-  const key = url + '|' + (params.year || '');
+  const key = url + '|' + (params.year || '') + '|' + (params.typed || '');
   const old = cache.get(key); // one request a language: the title is looked up once
   if (old && old.until > Date.now()) return old.result;
   // the promise is kept: the languages are asked all at once
-  const result = fetchJson(url).then((body) => pickTitle(body?.metas, params.query, params.year));
+  const result = fetchJson(url).then((body) => pickTitle(body?.metas, params.query, params.year, params.typed));
   if (cache.size >= 500) cache.delete(cache.keys().next().value);
   cache.set(key, { until: Date.now() + CACHE_TTL, result });
   result.catch(() => cache.delete(key));
@@ -175,7 +175,7 @@ export async function handleSubtitleDb(req, res, url) {
         type: url.searchParams.get('type'), season_number: url.searchParams.get('season_number'),
         episode_number: url.searchParams.get('episode_number'), languages: url.searchParams.get('languages'),
         limit: url.searchParams.get('limit'),
-        query: url.searchParams.get('query'), year: url.searchParams.get('year'),
+        query: url.searchParams.get('query'), year: url.searchParams.get('year'), typed: url.searchParams.get('typed'),
       });
       json(res, 200, result);
       return true;

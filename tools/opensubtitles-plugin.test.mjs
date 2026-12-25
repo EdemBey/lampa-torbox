@@ -277,6 +277,8 @@ test('nothing is asked for before «Найти субтитры»; the episode i
   assert.equal(asked({ title: 'Сезон 2 / 9 серия' }), '2x9');
   assert.equal(asked({ title: 'Серия 7' }), null);
   assert.match(w.notes.pop(), /какая это серия/);
+  // the episode «Где смотреть» was opened on, a special included
+  assert.equal(asked({ title: 'x', season: 3, episode: 9, ddd_place: { season: 0, episode: 2 } }), '0x2');
   // a YummyAnime card: its id is yani's, TMDB's is in tmdb; with no match, no number at all
   Object.keys(show).forEach(key => delete show[key]);
   Object.assign(show, { id: 5768, source: 'yani', name: 'Anime', original_name: 'Anime', tmdb: { id: 209867, method: 'tv' } });
@@ -289,6 +291,28 @@ test('nothing is asked for before «Найти субтитры»; the episode i
   Object.keys(show).forEach(key => delete show[key]);
   Object.assign(show, { id: 170, title: '28 Days Later', original_title: '28 Days Later', imdb_id: 'tt0289043' });
   assert.equal(asked({ title: '28.Days.Later.2002.mkv', season: 0, episode: 28 }), 'nullxnull');
+});
+
+test('a typed title is searched instead of the card, without its ids', () => {
+  const events = {};
+  const listener = { follow(name, callback) { events[name] = callback; } };
+  let menu, typing = 'x';
+  const w = world({ opensubtitles_server: 'http://s', opensubtitles_languages: 'ru' }, { PlayerVideo: { listener }, Player: { listener, subtitles() {} },
+    Select: { show(params) { menu = params; } }, Input: { edit(params, done) { done(typing); } } });
+  events.start({ title: 'x', imdb_id: 'tt0133093' });
+  w.OpenSubtitles.find();
+  menu.items[1].onSelect(); // Back: the value comes back untouched, nothing is typed
+  menu.items[0].onSelect();
+  w.run();
+  assert.equal(w.requests.find(url => url.pathname === '/subtitles/search').searchParams.get('typed'), null);
+  w.requests.length = 0;
+  typing = 'Akira (1988)';
+  menu.items[1].onSelect();
+  assert.equal(menu.items[1].title, 'Название: Akira (1988)');
+  menu.items[0].onSelect();
+  w.run();
+  const asked = w.requests.find(url => url.pathname === '/subtitles/search').searchParams;
+  assert.deepEqual(['query', 'year', 'typed', 'type', 'imdb_id'].map(key => asked.get(key)), ['Akira', '1988', '1', 'movie', null]);
 });
 
 test('a card asks for nothing; «Найти субтитры» asks for the languages first and only for the marked ones', () => {
