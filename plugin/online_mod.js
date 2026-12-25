@@ -2403,6 +2403,42 @@
       });
       if (have) setDddHeader(first, 'X-DDD-Audio', dddAscii(JSON.stringify(out)));
     }
+    // @module ddd-ids
+    // X-DDD-Ids: TMDB's number of what DDD plays, so its «Find subtitles» needs no name. By the playlist's index as the segments are.
+    function dddIds(card, playlist) {
+      var yani = card && card.source === 'yani';
+      var id = yani ? card.tmdb && card.tmdb.id : card && (!card.source || card.source === 'tmdb' || card.source === 'cub') && card.id;
+      if (!/^\d+$/.test(String(id || ''))) return null;
+      var tv = yani ? card.tmdb.method === 'tv' : !!(card.name || card.original_name);
+      var out = {};
+      var have = false;
+      var index = 0;
+      playlist.forEach(function (item) {
+        if (!item || !item.url) return;
+        var at = String(index++);
+        if (!tv) {
+          out[at] = { tmdb: Number(id), type: 'movie' };
+          have = true;
+          return;
+        }
+        // the timeline carries TMDB's numbers when they are proven; else the source's own, as the plugin's search takes them
+        var line = item.timeline && item.timeline.card && item.timeline.season !== undefined ? item.timeline : item;
+        var season = parseInt(line.season, 10);
+        var episode = parseInt(line.episode, 10);
+        if (isNaN(season) || isNaN(episode)) {
+          var m = /(?:^|\s)(?:S|Сезон|Season)\s*(\d{1,3}) \/ \D*(\d{1,4})/i.exec(item.title || '');
+          if (!m) return;
+          season = Number(m[1]);
+          episode = Number(m[2]);
+        }
+        if (!(episode > 0)) return;
+        out[at] = { tmdb: Number(id), type: 'tv', season: season, episode: episode };
+        have = true;
+      });
+      return have ? out : null;
+    }
+    // @end ddd-ids
+
     function startPlayer(first, playlist) {
       if (!first) return;
 
@@ -2416,6 +2452,11 @@
       if (isExternalAndroidPlayer() && first.voiceoverPath) setDddHeader(first, 'X-DDD-Voiceover-Path', first.voiceoverPath);
       if (isExternalAndroidPlayer()) attachSkipSegments(first, playlist && playlist.length ? playlist : [first]);
       if (isExternalAndroidPlayer()) attachAudio(first, playlist && playlist.length ? playlist : [first]);
+      if (isExternalAndroidPlayer()) {
+        var activity = Lampa.Activity && Lampa.Activity.active ? Lampa.Activity.active() : null;
+        var ids = dddIds(activity && (activity.movie || activity.card), playlist && playlist.length ? playlist : [first]);
+        if (ids) setDddHeader(first, 'X-DDD-Ids', JSON.stringify(ids));
+      }
 
       if (isExternalAndroidPlayer() && playlist && playlist.length > 1) {
         attachQualitySources(first, playlist);

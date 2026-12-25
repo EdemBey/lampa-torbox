@@ -34,7 +34,8 @@ assert.equal(await handleSubtitleDb({ method: 'GET' }, res, new URL('http://x/su
 assert.equal(status, 200);
 const metas = [{ imdb_id: 'tt1', name: 'The Matrix Reloaded', releaseInfo: '2003' }, { imdb_id: 'tt2', name: 'The Matrix', releaseInfo: '1999' }];
 assert.equal(pickTitle(metas, 'the matrix', '1999').imdb_id, 'tt2');
-assert.equal(pickTitle(metas, 'Матрица', '1999').imdb_id, 'tt2');
+assert.equal(pickTitle(metas, 'Матрица', '2003').imdb_id, 'tt1');
+assert.equal(pickTitle(metas, 'Волк', '1999'), null);
 assert.equal(pickTitle(metas, 'The Matrix', '').imdb_id, 'tt2');
 assert.equal(pickTitle(metas, 'Matrix', ''), null);
 assert.equal(pickTitle(metas, 'The Matrix', '1950'), null);

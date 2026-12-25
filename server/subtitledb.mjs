@@ -105,13 +105,20 @@ export function pickTitle(metas, title, year) {
   const rows = (Array.isArray(metas) ? metas : []).filter((m) => /^tt\d+$/.test(String(m?.imdb_id || '')));
   const sameYear = (m) => !!year && String(m.releaseInfo || '').startsWith(String(year));
   const sameName = (m) => bare(m.name) === bare(title);
-  return rows.find((m) => sameName(m) && (!year || sameYear(m))) || rows.find(sameYear) || null;
+  // the list is fuzzy: without the name only its first row is trusted («Волк» 2021 would find Volkonogov further down)
+  return rows.find((m) => sameName(m) && (!year || sameYear(m))) || (rows[0] && sameYear(rows[0]) ? rows[0] : null);
 }
 
 async function byTitle(params) {
   const type = params.type === 'tv' || params.season_number || params.episode_number ? 'series' : 'movie';
   const url = `${CINEMETA_API}/${type}/top/search=${encodeURIComponent(params.query)}.json`;
-  return pickTitle((await fetchJson(url))?.metas, params.query, params.year);
+  const key = url + '|' + (params.year || '');
+  const old = cache.get(key); // one request a language: the title is looked up once
+  if (old && old.until > Date.now()) return old.result;
+  const result = pickTitle((await fetchJson(url))?.metas, params.query, params.year);
+  if (cache.size >= 500) cache.delete(cache.keys().next().value);
+  cache.set(key, { until: Date.now() + CACHE_TTL, result });
+  return result;
 }
 
 async function search(params) {

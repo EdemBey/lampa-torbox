@@ -303,9 +303,11 @@
     imdb = imdb.replace(/^tt/i, '');
     tmdb = /^\d+$/.test(tmdb) ? tmdb : '';
     if (!title && !imdb && !tmdb) return null;
-    var key = (imdb ? 'imdb:' + imdb : tmdb ? 'tmdb:' + tmdb : 'title:' + title.toLowerCase()) + ':' + season + ':' + episode;
-    var mediaType = season || episode || (matched && matched.method === 'tv') || m.media_type === 'tv' || m.original_name || (m.name && !m.title && m.media_type !== 'movie') ? 'tv' : 'movie';
     var year = text(m.release_date || m.first_air_date).slice(0, 4);
+    // yani says which kind the matched TMDB card is; TMDB numbers films and shows apart
+    if (matched && matched.method === 'movie') season = episode = 0;
+    var key = (imdb ? 'imdb:' + imdb : tmdb ? 'tmdb:' + tmdb : 'title:' + title.toLowerCase() + ':' + year) + ':' + season + ':' + episode;
+    var mediaType = matched && matched.method ? matched.method : season || episode || m.media_type === 'tv' || m.original_name || (m.name && !m.title && m.media_type !== 'movie') ? 'tv' : 'movie';
     return { title: title, year: year, imdb: imdb, tmdb: tmdb, season: season, episode: episode, mediaType: mediaType, key: key };
   }
   function query(meta, lang, limit) {
@@ -318,7 +320,6 @@
     if (meta.season) add('season_number', meta.season);
     if (meta.episode) add('episode_number', meta.episode);
     if (meta.title) add('query', meta.title);
-    if (/^\d{4}$/.test(meta.year)) add('year', meta.year);
     return q.join('&');
   }
   function request(url, method, body, key, done, fail) {
@@ -422,7 +423,8 @@
         }, function () { finish(keyless); });
       });
     };
-    request(base + '/subtitles/search?' + query(meta, lang, lang ? 20 : 1) + '&type=' + meta.mediaType, 'GET', null, '', function (answer) {
+    // the year is for the server's title search only: OpenSubtitles filters by it, and a show's year is its first season's
+    request(base + '/subtitles/search?' + query(meta, lang, lang ? 20 : 1) + '&type=' + meta.mediaType + (/^\d{4}$/.test(meta.year) ? '&year=' + meta.year : ''), 'GET', null, '', function (answer) {
       if (!lang) return finish([], answer);
       var list = normalizeRows(answer, lang);
       list.forEach(function (x) { x.via = 'subtitledb'; x.matched = answer.matched; });
@@ -627,7 +629,7 @@
           if (!playback.installed) return Lampa.Noty.show(T('Найденные субтитры не удалось добавить к этому видео'));
           // found by the name, not by an id: say which film it was, it may be the wrong one
           var byName = results.filter(function (x) { return x.matched; })[0];
-          if (byName) return Lampa.Noty.show(T('Субтитры найдены по названию: ') + byName.matched);
+          if (byName) return Lampa.Noty.show(T('Субтитры найдены по названию: ') + byName.matched.replace(/&/g, '&amp;').replace(/</g, '&lt;'));
           if (Lampa.Controller.enabled().name === 'player_panel') $('.player-panel__subs').trigger('hover:enter');
           else Lampa.Noty.show(T('Субтитры найдены, они в меню субтитров'));
         });
