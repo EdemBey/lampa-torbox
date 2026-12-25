@@ -8,6 +8,7 @@
     'Ищу субтитры': ['Looking for subtitles', 'Шукаю субтитри', 'Шукаю субтытры'],
     ' к S': [' for S', ' до S', ' да S'],
     'Субтитры найдены по названию: ': ['Subtitles found by title: ', 'Субтитри знайдено за назвою: ', 'Субтытры знойдзены па назве: '],
+    'Название': ['Title', 'Назва', 'Назва'],
     'Субтитры не найдены': ['No subtitles found', 'Субтитри не знайдено', 'Субтытры не знойдзены'],
     'Найденные субтитры не удалось добавить к этому видео': ['The subtitles found could not be added to this video', 'Знайдені субтитри не вдалося додати до цього відео', 'Знойдзеныя субтытры не ўдалося дадаць да гэтага відэа'],
     'Субтитры найдены, они в меню субтитров': ['Subtitles found: they are in the subtitles menu', 'Субтитри знайдено, вони в меню субтитрів', 'Субтытры знойдзены, яны ў меню субтытраў'],
@@ -20,7 +21,11 @@
     'Предпочитаемые языки': ['Preferred languages', 'Бажані мови', 'Пажаданыя мовы'],
     'На каких языках искать субтитры. Те же языки можно выбрать в плеере перед поиском.': ['Which languages to look for subtitles in. The same can be picked in the player before a search.', 'Якими мовами шукати субтитри. Ті самі мови можна вибрати в плеєрі перед пошуком.', 'На якіх мовах шукаць субтытры. Тыя ж мовы можна выбраць у плэеры перад пошукам.'],
     'OpenSubtitles API key (необязательно)': ['OpenSubtitles API key (optional)', 'OpenSubtitles API key (необов’язково)', 'OpenSubtitles API key (неабавязкова)'],
-    'Ключ OpenSubtitles.com. На LampaX сервере задаётся через OPENSUBTITLES_API_KEY.': ['An OpenSubtitles.com key. On a LampaX server it is set with OPENSUBTITLES_API_KEY.', 'Ключ OpenSubtitles.com. На сервері LampaX задається через OPENSUBTITLES_API_KEY.', 'Ключ OpenSubtitles.com. На серверы LampaX задаецца праз OPENSUBTITLES_API_KEY.'],
+    'Ключ OpenSubtitles.com. Если есть свой сервер LampaX, он сохранится на нём.': ['An OpenSubtitles.com key. With your own LampaX server it is kept there.', 'Ключ OpenSubtitles.com. Якщо є власний сервер LampaX, він збережеться на ньому.', 'Ключ OpenSubtitles.com. Калі ёсць свой сервер LampaX, ён захаваецца на ім.'],
+    'Ключ сохранён на сервере': ['The key is saved on the server', 'Ключ збережено на сервері', 'Ключ захаваны на серверы'],
+    'Сервер не принял ключ': ['The server did not accept the key', 'Сервер не прийняв ключ', 'Сервер не прыняў ключ'],
+    'Ключ удалён с сервера': ['The key is removed from the server', 'Ключ видалено з сервера', 'Ключ выдалены з сервера'],
+    'Ключ меняется только из домашней сети, по локальному адресу сервера': ['The key is changed from the home network only, by the server\'s local address', 'Ключ змінюється лише з домашньої мережі, за локальною адресою сервера', 'Ключ мяняецца толькі з хатняй сеткі, па лакальным адрасе сервера'],
     'Адрес сервера субтитров': ['Subtitle server address', 'Адреса сервера субтитрів', 'Адрас сервера субтытраў'],
     'Оставьте пустым для адреса из настройки Lampac/Alloha.': ['Leave empty to use the address from the Lampac/Alloha setting.', 'Залиште порожнім для адреси з налаштування Lampac/Alloha.', 'Пакіньце пустым для адраса з налады Lampac/Alloha.'],
     'Нет популярных фильмов с вашими субтитрами': ['No popular films with your subtitles', 'Немає популярних фільмів із вашими субтитрами', 'Няма папулярных фільмаў з вашымі субтытрамі'],
@@ -291,6 +296,9 @@
       var fromTitle = episodeFromTitle(item && item.title);
       if (fromTitle) { season = fromTitle.season; episode = fromTitle.episode; }
     }
+    // online_mod's proven TMDB place of the episode; season 0 is the specials
+    var placed = item && item.ddd_place;
+    if (placed) { season = number(placed.season); episode = number(placed.episode); }
     // a film's file name may look like an episode: 28.Days.Later, DTS5.1
     if (m.title && !m.name && !m.original_name && !m.number_of_seasons && !m.seasons) season = episode = 0;
     var movieTitle = text(m.original_title || m.title || m.name);
@@ -308,16 +316,16 @@
     if (matched && matched.method === 'movie') season = episode = 0;
     var key = (imdb ? 'imdb:' + imdb : tmdb ? 'tmdb:' + tmdb : 'title:' + title.toLowerCase() + ':' + year) + ':' + season + ':' + episode;
     var mediaType = matched && matched.method ? matched.method : season || episode || m.media_type === 'tv' || m.original_name || (m.name && !m.title && m.media_type !== 'movie') ? 'tv' : 'movie';
-    return { title: title, year: year, imdb: imdb, tmdb: tmdb, season: season, episode: episode, mediaType: mediaType, key: key };
+    return { placed: !!placed, title: title, year: year, imdb: imdb, tmdb: tmdb, season: season, episode: episode, mediaType: mediaType, key: key };
   }
   function query(meta, lang, limit) {
     var q = [];
     function add(k, v) { if (v !== undefined && v !== null && text(v)) q.push(encodeURIComponent(k) + '=' + encodeURIComponent(text(v))); }
     add('languages', lang);
     add('limit', limit || 20);
-    if (meta.imdb && meta.season && meta.episode) add('parent_imdb_id', meta.imdb); else if (meta.imdb) add('imdb_id', meta.imdb);
+    if (meta.imdb && meta.episode && (meta.season || meta.placed)) add('parent_imdb_id', meta.imdb); else if (meta.imdb) add('imdb_id', meta.imdb);
     if (meta.tmdb) add('tmdb_id', meta.tmdb);
-    if (meta.season) add('season_number', meta.season);
+    if (meta.season || meta.placed && meta.episode) add('season_number', String(meta.season));
     if (meta.episode) add('episode_number', meta.episode);
     if (meta.title) add('query', meta.title);
     return q.join('&');
@@ -424,7 +432,7 @@
       });
     };
     // the year is for the server's title search only: OpenSubtitles filters by it, and a show's year is its first season's
-    request(base + '/subtitles/search?' + query(meta, lang, lang ? 20 : 1) + '&type=' + meta.mediaType + (/^\d{4}$/.test(meta.year) ? '&year=' + meta.year : ''), 'GET', null, '', function (answer) {
+    request(base + '/subtitles/search?' + query(meta, lang, lang ? 20 : 1) + '&type=' + meta.mediaType + (/^\d{4}$/.test(meta.year) ? '&year=' + meta.year : '') + (meta.typed ? '&typed=1' : ''), 'GET', null, '', function (answer) {
       if (!lang) return finish([], answer);
       var list = normalizeRows(answer, lang);
       list.forEach(function (x) { x.via = 'subtitledb'; x.matched = answer.matched; });
@@ -608,7 +616,7 @@
   // «Найти субтитры» in the player's subtitle menu (ddd_player.js): the languages first, nothing is asked for before «Искать»
   function findSubtitles() {
     Lampa.Controller.toggle('player_panel'); // the menu it was pressed in is closed
-    chooseLanguages(searchSubtitles);
+    chooseLanguages(searchSubtitles, current);
   }
   function searchSubtitles() {
     Lampa.Controller.toggle('player_panel');
@@ -617,8 +625,8 @@
     if (!current) return;
     var playback = current;
     var my = session;
-    var meta = metadata(playback.data);
-    if (meta && meta.mediaType === 'tv' && !(meta.season && meta.episode)) return Lampa.Noty.show(T('Не удалось понять, какая это серия'));
+    var meta = typedMeta(metadata(playback.data), playback.typed);
+    if (meta && meta.mediaType === 'tv' && !(meta.episode && (meta.season || meta.placed))) return Lampa.Noty.show(T('Не удалось понять, какая это серия'));
     var mine = playback.search = {}; // a new search replaces the one still running
     Lampa.Noty.show(T('Ищу субтитры') + (meta && meta.episode ? T(' к S') + meta.season + ' E' + meta.episode : '') + '…');
     resolveMetadata(meta, function (resolved) {
@@ -785,7 +793,37 @@
     ['cy', 'Welsh']
   ];
   // Settings → Субтитры, and the player before a search (then `go`: the first line that starts it)
-  function chooseLanguages(go) {
+  // What the user typed instead of the card's title: no ids then, «Title», «Title 1999» or «Title S2E3»
+  function typedMeta(meta, typed) {
+    if (!typed) return meta;
+    var marker = /[ ._-]*S(\d{1,2})[ ._-]*E(\d{1,3})\s*$/i.exec(typed);
+    var title = marker ? typed.slice(0, marker.index) : typed;
+    // in parentheses only: «Blade Runner 2049» is a name
+    var year = /\s*\(((?:19|20)\d\d)\)\s*$/.exec(title);
+    if (year) title = title.slice(0, year.index);
+    title = text(title);
+    // the episode being played stays; a special (season 0) is looked for as a film of its own. A show with an unknown
+    // episode stays a show, so that it is said rather than a film's subtitles loaded
+    var special = !!meta && meta.placed && !meta.season;
+    var show = !!marker || !!meta && meta.mediaType === 'tv' && !special;
+    var season = marker ? number(marker[1]) : show ? meta.season : 0;
+    var episode = marker ? number(marker[2]) : show ? meta.episode : 0;
+    year = year ? year[1] : '';
+    return { typed: true, title: title, year: year, imdb: '', tmdb: '', season: season, episode: episode,
+      mediaType: show ? 'tv' : 'movie', key: 'typed:' + title.toLowerCase() + ':' + year + ':' + season + ':' + episode };
+  }
+  function editTitle(playback, back, done) {
+    var meta = metadata(playback.data);
+    var shown = playback.typed || meta && meta.title || '';
+    Lampa.Input.edit({ title: T('Название'), value: shown, free: true, nosave: true }, function (value) {
+      Lampa.Controller.toggle(back);
+      if (playback !== current) return; // the episode changed or the player closed while typing
+      // Back answers with the value untouched: that types nothing. Empty: the card's own again
+      if (text(value) !== shown) playback.typed = text(value);
+      done();
+    });
+  }
+  function chooseLanguages(go, playback) {
     var back = Lampa.Controller.enabled().name;
     var chosen = languageList();
     var names;
@@ -801,9 +839,17 @@
     var order = chosen.concat(['ru', 'en', 'uk']);
     var rank = function (row) { var at = order.indexOf(row.language); return at < 0 ? order.length : at; };
     rows.sort(function (a, b) { return rank(a) - rank(b) || a.title.localeCompare(b.title, storage('language', 'ru')); });
+    var head = go ? [{ title: T('Искать'), onSelect: go }] : [];
+    if (go && playback && Lampa.Input && Lampa.Input.edit) {
+      var meta = metadata(playback.data);
+      head.push({ title: T('Название') + ': ' + (playback.typed || meta && meta.title || '—').replace(/&/g, '&amp;').replace(/</g, '&lt;'), onSelect: function () {
+        Lampa.Controller.toggle(back);
+        editTitle(playback, back, function () { chooseLanguages(go, playback); });
+      } });
+    }
     Lampa.Select.show({
       title: T('Языки субтитров'),
-      items: (go ? [{ title: T('Искать'), onSelect: go }] : []).concat(rows),
+      items: head.concat(rows),
       onCheck: function (row) {
         var next = languageList().filter(function (lang) { return lang !== row.language; });
         if (row.checked) next.push(row.language);
@@ -816,6 +862,16 @@
     });
   }
 
+  function keepKey(value) {
+    var base = server();
+    if (!base) return;
+    request(base + '/opensubtitles/key', 'POST', { key: text(value) }, '', function () {
+      delete statusCache[base];
+      searchCache = {};
+      Lampa.Noty.show(T(text(value) ? 'Ключ сохранён на сервере' : 'Ключ удалён с сервера'));
+    }, function (status) { Lampa.Noty.show(T(status === 403 ? 'Ключ меняется только из домашней сети, по локальному адресу сервера' : 'Сервер не принял ключ')); });
+  }
+
   function addSettings() {
     if (!Lampa.SettingsApi) return;
     if (!document.getElementById('opensubs-style')) { var css = document.createElement('style'); css.id = 'opensubs-style'; css.textContent = '.opensubs-track-flag{width:28px;height:18px;object-fit:cover;border-radius:4px;vertical-align:-4px;margin-right:.55em;box-shadow:0 1px 3px rgba(0,0,0,.35)}'; document.head.appendChild(css); }
@@ -824,7 +880,7 @@
     Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_home_enabled', type: 'trigger', default: false }, field: { name: T('Популярное с субтитрами'), description: T('Популярные фильмы, для которых есть субтитры на ваших языках: ряд на главной и вкладка в поиске (вкладка — после перезапуска).') } });
     Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_languages_picker', type: 'button' }, field: { name: T('Предпочитаемые языки'), description: T('На каких языках искать субтитры. Те же языки можно выбрать в плеере перед поиском.') }, onRender: function (item) { item.find('.settings-param__value').text(languageList().map(function (x) { return x.toUpperCase(); }).join(', ')); }, onChange: function () { chooseLanguages(); } });
     Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_provider_title', type: 'title' }, field: { name: 'OpenSubtitles' } });
-    Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_api_key', type: 'input', values: '', default: '', placeholder: 'API key' }, field: { name: T('OpenSubtitles API key (необязательно)') , description: T('Ключ OpenSubtitles.com. На LampaX сервере задаётся через OPENSUBTITLES_API_KEY.') } });
+    Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_api_key', type: 'input', values: '', default: '', placeholder: 'API key' }, field: { name: T('OpenSubtitles API key (необязательно)') , description: T('Ключ OpenSubtitles.com. Если есть свой сервер LampaX, он сохранится на нём.') }, onChange: keepKey });
     Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_server', type: 'input', values: '', default: '', placeholder: 'http://192.168.1.50:8790' }, field: { name: T('Адрес сервера субтитров'), description: T('Оставьте пустым для адреса из настройки Lampac/Alloha.') } });
   }
   function searchPublic(item, done) {

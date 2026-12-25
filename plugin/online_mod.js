@@ -2404,8 +2404,23 @@
       if (have) setDddHeader(first, 'X-DDD-Audio', dddAscii(JSON.stringify(out)));
     }
     // @module ddd-ids
+    // ddd_place: the item's episode as TMDB numbers it, for both subtitle searches. A timeline linked to the card is proven and
+    // wins; else the episode «Где смотреть» played the row for (ddd_pin). Lampa's split of a single season is counted back.
+    function placeItems(card, items, tmdbOf) {
+      items.forEach(function (item) {
+        if (!item) return;
+        delete item.ddd_place;
+        var view = item.timeline;
+        var line = view && view.card && view.season !== undefined ? view : view && view.ddd_pin;
+        if (!card || !line || !(Number(line.episode) > 0)) return;
+        // specials (season 0) are not part of the split
+        var place = Number(line.season) ? tmdbOf(card, Number(line.season), Number(line.episode)) : { season: 0, number: Number(line.episode) };
+        if (place.number > 0) item.ddd_place = { season: place.season, episode: place.number };
+      });
+    }
+
     // X-DDD-Ids: TMDB's number of what DDD plays, so its «Find subtitles» needs no name. By the playlist's index as the segments are.
-    function dddIds(card, playlist, tmdbOf) {
+    function dddIds(card, playlist) {
       var yani = card && card.source === 'yani';
       var id = yani ? card.tmdb && card.tmdb.id : card && (!card.source || card.source === 'tmdb' || card.source === 'cub') && card.id;
       if (!/^\d+$/.test(String(id || ''))) return null;
@@ -2421,13 +2436,9 @@
           have = true;
           return;
         }
-        // Only a proven place: the timeline is linked to the card then. The source's own numbering may be another season's.
-        // Its numbers are Lampa's, which splits some single TMDB seasons: tmdbOf counts them back.
-        var line = item.timeline;
-        if (!line || !line.card || line.season === undefined) return;
-        var place = tmdbOf(card, Number(line.season), Number(line.episode));
-        if (!(place.number > 0)) return;
-        out[at] = { tmdb: Number(id), type: 'tv', season: place.season, episode: place.number };
+        var place = item.ddd_place; // the source's own numbering may be another season's: never sent
+        if (!place) return;
+        out[at] = { tmdb: Number(id), type: 'tv', season: place.season, episode: place.episode };
         have = true;
       });
       return have ? out : null;
@@ -2438,6 +2449,9 @@
       if (!first) return;
 
       first.continue_play = true;
+      var activity = Lampa.Activity && Lampa.Activity.active ? Lampa.Activity.active() : null;
+      var card = activity && (activity.movie || activity.card);
+      placeItems(card, [first].concat(playlist || []), function (c, s, e) { return watch.tmdbOf(c, s, e); });
       attachExternalQualities(first);
 
       // Voiceovers that are separate streams of one video (Alloha): DDD asks an item's own url
@@ -2448,9 +2462,7 @@
       if (isExternalAndroidPlayer()) attachSkipSegments(first, playlist && playlist.length ? playlist : [first]);
       if (isExternalAndroidPlayer()) attachAudio(first, playlist && playlist.length ? playlist : [first]);
       if (isExternalAndroidPlayer()) {
-        var activity = Lampa.Activity && Lampa.Activity.active ? Lampa.Activity.active() : null;
-        var card = activity && (activity.movie || activity.card);
-        var ids = dddIds(card, playlist && playlist.length ? playlist : [first], function (c, s, e) { return watch.tmdbOf(c, s, e); });
+        var ids = dddIds(card, playlist && playlist.length ? playlist : [first]);
         var json = ids && JSON.stringify(ids);
         // a player that does not know the header sends it on with every video request: a huge playlist goes without it
         if (json && json.length < 4000) setDddHeader(first, 'X-DDD-Ids', json);
@@ -23645,6 +23657,8 @@
         if (rowEntry && rowEntry.element && rowEntry.element.watch_pending) {
           watch.diag('pv-pending', { b: balancer, pin: pin, es: rowEntry.element.season, ee: rowEntry.element.episode });
         }
+        // kept on the row's own timeline, so a late start cannot take the pin of a screen opened after it
+        if (pin && rowEntry && rowEntry.element && rowEntry.element.timeline) rowEntry.element.timeline.ddd_pin = pin;
         over = true;
         clearTimeout(timer);
         var started = false;
