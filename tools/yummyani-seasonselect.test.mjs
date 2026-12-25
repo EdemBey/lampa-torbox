@@ -2,8 +2,8 @@
 import assert from 'node:assert';
 import { read, slice } from './_slice.mjs';
 
-const { seasonSelectItems, ovaSeason, seasonNeighbour, zeroEpisode, withZero, seasonKey } = new Function(
-  slice(read('yummyani.js'), 'ova-select') + 'return { seasonSelectItems, ovaSeason, seasonNeighbour, zeroEpisode, withZero, seasonKey };')();
+const { seasonSelectItems, ovaSeason, seasonNeighbour, zeroEpisode, withZero, seasonKey } = new Function('T',
+  slice(read('yummyani.js'), 'ova-select') + 'return { seasonSelectItems, ovaSeason, seasonNeighbour, zeroEpisode, withZero, seasonKey };')((s) => s);
 const { zeroRow, zeroVerdict } = new Function(slice(read('online_mod.js'), 'zero-row') + 'return { zeroRow, zeroVerdict };')();
 
 const lampa = [3, 2, 1].map((n) => ({ title: 'Сезон ' + n, season: n, selected: n === 3 }));

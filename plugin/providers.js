@@ -5,6 +5,18 @@
 (function () {
   'use strict';
 
+  // The Russian text -> [English, Ukrainian, Belarusian]; any other interface language reads English
+  var SAY = {
+    'На': ['On', 'На', 'На'],
+    'Выкл': ['Off', 'Вимк', 'Выкл'],
+    'Страна': ['Country', 'Країна', 'Краіна'],
+    'Страница фильма: где смотреть его в этой стране (TMDB, JustWatch)': ['A film page: where to watch it in this country (TMDB, JustWatch)', 'Сторінка фільму: де дивитися його в цій країні (TMDB, JustWatch)', 'Старонка фільма: дзе глядзець яго ў гэтай краіне (TMDB, JustWatch)']
+  };
+  function T(ru) {
+    var lang = Lampa.Storage.get('language', 'ru'), said = SAY[ru];
+    return lang === 'ru' || !said ? ru : said[lang === 'uk' ? 1 : lang === 'be' ? 2 : 0];
+  }
+
   if (window.lx_providers_plugin) return;
   window.lx_providers_plugin = true;
 
@@ -47,9 +59,6 @@
   }
   // @end providers-core
 
-  function ru() {
-    return Lampa.Lang.selected(['ru', 'uk', 'be']);
-  }
   function country() {
     var c = String(Lampa.Storage.get(COUNTRY, '') || '');
     return CODES.indexOf(c) >= 0 ? c : '';
@@ -82,7 +91,7 @@
     if (!details.length || render.find('.lx-where').length) return;
     var type = m.name || m.first_air_date || m.number_of_seasons ? 'tv' : 'movie';
     providers(type, m.id, function (j) {
-      var text = line(j, c, ru() ? 'На' : 'On');
+      var text = line(j, c, T('На'));
       if (!text || render.find('.lx-where').length) return;
       details.after($('<div class="lx-where"></div>').text(text));
     });
@@ -93,7 +102,7 @@
     Lampa.Listener.follow('full', function (e) {
       if (e.type === 'complite') try { film(e); } catch (err) {}
     });
-    var values = { off: ru() ? 'Выкл' : 'Off' };
+    var values = { off: T('Выкл') };
     CODES.map(function (c) { return [c, countryName(c)]; })
       .sort(function (a, b) { return a[1].localeCompare(b[1]); })
       .forEach(function (p) { values[p[0]] = p[1]; });
@@ -101,8 +110,8 @@
       component: 'more',
       param: { name: COUNTRY, type: 'select', default: 'off', values: values },
       field: {
-        name: ru() ? 'Страна' : 'Country',
-        description: ru() ? 'Страница фильма: где смотреть его в этой стране (TMDB, JustWatch)' : 'A film page: where to watch it in this country (TMDB, JustWatch)'
+        name: T('Страна'),
+        description: T('Страница фильма: где смотреть его в этой стране (TMDB, JustWatch)')
       }
     });
   }

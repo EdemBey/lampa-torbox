@@ -5,6 +5,17 @@
 (function () {
   'use strict';
 
+  // The Russian text -> [English, Ukrainian, Belarusian]; any other interface language reads English
+  var SAY = {
+    'Вышла в вашей озвучке': ['Out in your voice', 'Вийшла у вашій озвучці', 'Выйшла ў вашай агучцы'],
+    'Новая серия': ['New episode', 'Нова серія', 'Новая серыя'],
+    'Ничего нового по сериалам, которые вы смотрите, в ближайшие четыре недели.': ['Nothing new for the series you watch in the next four weeks.', 'Нічого нового за серіалами, які ви дивитеся, у найближчі чотири тижні.', 'Нічога новага па серыялах, якія вы глядзіце, у бліжэйшыя чатыры тыдні.']
+  };
+  function T(ru) {
+    var lang = Lampa.Storage.get('language', 'ru'), said = SAY[ru];
+    return lang === 'ru' || !said ? ru : said[lang === 'uk' ? 1 : lang === 'be' ? 2 : 0];
+  }
+
   if (window.lx_news_plugin) return;
   window.lx_news_plugin = true;
 
@@ -114,12 +125,6 @@
   var STORE = 'lx_news_state';
   var PROBES = (window.lx_news_probes = window.lx_news_probes || {}); // balancer name -> function (card, season, episode, done(voices|null))
 
-  function ru() {
-    return Lampa.Lang.selected(['ru', 'uk', 'be']);
-  }
-  function L(r, e) {
-    return ru() ? r : e;
-  }
   function state() {
     var s = Lampa.Storage.get(STORE, '{}');
     if (typeof s === 'string') { try { s = JSON.parse(s); } catch (e) { s = {}; } }
@@ -176,7 +181,7 @@
       from: 'lampax',
       time: time,
       title: (card.name || card.original_name) + ' · S' + s + ' E' + e,
-      text: kind === 'voice' ? L('Вышла в вашей озвучке', 'Out in your voice') + (voice ? ' · ' + voice : '') : L('Новая серия', 'New episode'),
+      text: kind === 'voice' ? T('Вышла в вашей озвучке') + (voice ? ' · ' + voice : '') : T('Новая серия'),
       // a series always: Lampa opens a notice's card as a film unless the card carries its seasons, and a bookmarked or
       // history card doesn't (a series' id then opened an unrelated film)
       method: 'tv',
@@ -256,7 +261,7 @@
       var entries = coming(items, today), byDay = {};
       entries.forEach(function (x) { (byDay[x.day] = byDay[x.day] || []).push(x); });
       if (!entries.length) {
-        box.append('<div class="lxs__empty">' + L('Ничего нового по сериалам, которые вы смотрите, в ближайшие четыре недели.', 'Nothing new for the series you watch in the next four weeks.') + '</div>');
+        box.append('<div class="lxs__empty">' + T('Ничего нового по сериалам, которые вы смотрите, в ближайшие четыре недели.') + '</div>');
         return;
       }
       var locale = Lampa.Storage.get('language', 'ru');

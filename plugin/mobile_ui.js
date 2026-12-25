@@ -12,6 +12,33 @@
 (function () {
   'use strict';
 
+  // The Russian text -> [English, Ukrainian, Belarusian]; any other interface language reads English
+  var SAY = {
+    'Ещё': ['More', 'Ще', 'Яшчэ'],
+    'Кнопки': ['Buttons', 'Кнопки', 'Кнопкі'],
+    'Ранее': ['Earlier', 'Раніше', 'Раней'],
+    'Содержимое': ['Content', 'Вміст', 'Змесціва'],
+    'Карточка': ['Title page', 'Картка', 'Картка'],
+    'Тема оформления': ['Theme', 'Тема оформлення', 'Тэма афармлення'],
+    'Фон': ['Background', 'Фон', 'Фон'],
+    'Стекло': ['Glass', 'Скло', 'Шкло'],
+    'Эффекты оформления': ['Theme effects', 'Ефекти оформлення', 'Эфекты афармлення'],
+    'Снег и гирлянда': ['Snow and garland', 'Сніг і гірлянда', 'Снег і гірлянда'],
+    'Быстродействие': ['Performance', 'Швидкодія', 'Хуткадзейнасць'],
+    'Другое': ['Other', 'Інше', 'Іншае'],
+    'Проверить обновление': ['Check for an update', 'Перевірити оновлення', 'Праверыць абнаўленне'],
+    'Версия ': ['Version ', 'Версія ', 'Версія '],
+    'История по дням': ['History by day', 'Історія за днями', 'Гісторыя па днях'],
+    'Плитки постеров по дням: Сегодня, Вчера, дата; серия и сколько осталось. Выключено: список Lampa': ['Poster tiles by day: Today, Yesterday, the date; the episode and the time left. Off: Lampa\'s list', 'Плитки постерів за днями: Сьогодні, Вчора, дата; серія і скільки залишилося. Вимкнено: список Lampa', 'Пліткі постараў па днях: Сёння, Учора, дата; серыя і колькі засталося. Выключана: спіс Lampa'],
+    'Короткие видео CUB: пункт меню, ряд на главной и вкладка на телефоне, при любом языке интерфейса': ['CUB short videos: the menu item, the main-screen row and the phone tab, in any interface language', 'Короткі відео CUB: пункт меню, ряд на головній і вкладка на телефоні, за будь-якої мови інтерфейсу', 'Кароткія відэа CUB: пункт меню, рад на галоўнай і ўкладка на тэлефоне, пры любой мове інтэрфейсу'],
+    'Мобильный интерфейс': ['Mobile interface', 'Мобільний інтерфейс', 'Мабільны інтэрфейс'],
+    'На телефоне: ряды сеткой с «Ещё», «Начать просмотр» вместо «Смотреть онлайн/торрент», Shots и История (по дням, с закладками) в нижней панели, без повторов в шапке': ['On a phone: rows as a grid with More, Start watching in place of Watch online/torrent, Shots and History (by day, with bookmarks) in the bottom bar, no repeats in the header', 'На телефоні: ряди сіткою з «Ще», «Почати перегляд» замість «Дивитися онлайн/торент», Shots та Історія (за днями, із закладками) в нижній панелі, без повторів у шапці', 'На тэлефоне: рады сеткай з «Яшчэ», «Пачаць прагляд» замест «Глядзець анлайн/торэнт», Shots і Гісторыя (па днях, з закладкамі) у ніжняй панэлі, без паўтораў у шапцы']
+  };
+  function T(ru) {
+    var lang = Lampa.Storage.get('language', 'ru'), said = SAY[ru];
+    return lang === 'ru' || !said ? ru : said[lang === 'uk' ? 1 : lang === 'be' ? 2 : 0];
+  }
+
   if (window.lx_mobile_ui) return;
   window.lx_mobile_ui = true;
 
@@ -113,8 +140,8 @@
     'body.lxm .full-start-new__buttons>.full-start__button>span{display:block!important;max-width:100%;margin:.5em 0 0!important;padding:0 .2em;box-sizing:border-box;font-size:.95em;line-height:1.2;text-align:center;opacity:.8!important;white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis}',
     // Lampa's «…» and the button editor's pencil carry no label of their own
     'body.lxm .full-start-new__buttons>.button--options:after,body.lxm .full-start-new__buttons>.button--edit-order:after{display:block;margin-top:.5em;font-size:.95em;line-height:1.2;opacity:.8}',
-    'body.lxm .full-start-new__buttons>.button--options:after{content:"' + (Lampa.Lang.selected(['uk']) ? 'Ще' : ru() ? 'Ещё' : 'More') + '"}',
-    'body.lxm .full-start-new__buttons>.button--edit-order:after{content:"' + (Lampa.Lang.selected(['ru', 'uk', 'be']) ? 'Кнопки' : 'Buttons') + '"}',
+    'body.lxm .full-start-new__buttons>.button--options:after{content:"' + T('Ещё') + '"}',
+    'body.lxm .full-start-new__buttons>.button--edit-order:after{content:"' + T('Кнопки') + '"}',
     // the way in: first and over the whole width, white as Lampa's focused button
     'body.lxm .full-start-new__buttons>.view--online_mod_resume,body.lxm .full-start-new__buttons>.view--online_mod{-webkit-box-ordinal-group:0;order:-1;flex:0 0 100%!important;width:100%;-webkit-flex-direction:row;flex-direction:row;-webkit-box-pack:center;justify-content:center;padding:1em!important;margin:0 0 .3em!important;border-radius:.8em;background:#fff!important;color:#000}',
     'body.lxm .full-start-new__buttons>.view--online_mod_resume>svg,body.lxm .full-start-new__buttons>.view--online_mod>svg{width:1.6em!important;height:1.6em!important;padding:0;background:none!important;color:#000}',
@@ -145,9 +172,6 @@
     return Lampa.Storage.get(KEY, true) !== false && document.body.classList.contains('true--mobile');
   }
 
-  function ru() {
-    return Lampa.Lang.selected(['ru', 'uk', 'be']);
-  }
 
   // Lampa binds hover:enter with addEventListener too: jQuery's trigger() reaches only jQuery's own handlers, a native
   // event reaches both
@@ -253,7 +277,7 @@
     Lampa.Storage.set(LOG, log);
   }
   function dayName(day) {
-    if (!day) return Lampa.Lang.selected(['uk']) ? 'Раніше' : ru() ? 'Ранее' : 'Earlier';
+    if (!day) return T('Ранее');
     var today = dayOf(Date.now());
     var cap = Lampa.Utils.capitalizeFirstLetter;
     if (day >= today) return cap(Lampa.Lang.translate('watch_history_today'));
@@ -377,7 +401,7 @@
       fire(item[0]);
       var tries = 0;
       var pick = setInterval(function () {
-        var feed = $('.selectbox-item').filter(function () { return /ленту|feed/i.test($(this).text()); }).first();
+        var feed = $('.selectbox-item').filter(function () { return /ленту|feed|стрічк|стужк/i.test($(this).text()); }).first();
         if (feed.length || ++tries > 20) {
           clearInterval(pick);
           if (feed.length) fire(feed[0]);
@@ -492,10 +516,10 @@
     IFACE.forEach(function (g) {
       var els = g[1].map(function (n) { return byName[n]; }).filter(Boolean);
       if (!els.length) return;
-      if (g[0]) out.push($('<div class="settings-param-title"><span></span></div>').find('span').text(g[0]).end()[0]);
+      if (g[0]) out.push($('<div class="settings-param-title"><span></span></div>').find('span').text(T(g[0])).end()[0]);
       out = out.concat(els);
     });
-    if (rest.length && !$(rest[0]).hasClass('settings-param-title')) out.push($('<div class="settings-param-title lxm-other"><span>Другое</span></div>')[0]);
+    if (rest.length && !$(rest[0]).hasClass('settings-param-title')) out.push($('<div class="settings-param-title lxm-other"><span>' + T('Другое') + '</span></div>')[0]);
     box.append(out.concat(rest));
   }
 
@@ -503,7 +527,7 @@
   // By data-action (any language); plugins' items without one by their title. Lampa keeps the order by title in menu_sort
   // and the user's Edit wins afterwards
   var MENU = [
-    'main', 'movie', 'tv', 'lx_shows', 'cartoon', 'anime', 'YummyAnime', 'Русское', // what to watch
+    'main', 'movie', 'tv', 'lx_shows', 'cartoon', 'anime', 'YummyAnime', 'lx_rus', // what to watch
     'Shots', 'feed', 'relise', 'lx_collections', 'timetable', // what's new
     'favorite', 'history', 'subscribes', 'mytorrents', // the user's own
     'catalog', 'filter', 'myperson', 'Спорт', 'achievements' // tools and the rest
@@ -537,7 +561,7 @@
     Lampa.SettingsApi.addParam({
       component: 'lxm_app',
       param: { name: 'lxm_app_update', type: 'button' },
-      field: { name: ru() ? 'Проверить обновление' : 'Check for an update', description: (ru() ? 'Версия ' : 'Version ') + version },
+      field: { name: T('Проверить обновление'), description: T('Версия ') + version },
       onChange: function () { AndroidJS.checkUpdate(); }
     });
     document.body.classList.add('lxm-app');
@@ -595,14 +619,14 @@
     Lampa.SettingsApi.addParam({
       component: 'interface',
       param: { name: DAYS, type: 'trigger', default: true },
-      field: { name: 'История по дням', description: 'Плитки постеров по дням: Сегодня, Вчера, дата; серия и сколько осталось. Выключено: список Lampa' }
+      field: { name: T('История по дням'), description: T('Плитки постеров по дням: Сегодня, Вчера, дата; серия и сколько осталось. Выключено: список Lampa') }
     });
     Lampa.Favorite.listener.follow('add', logPlay); // a title's first play
     Lampa.Favorite.listener.follow('added', logPlay); // and each later one
     Lampa.SettingsApi.addParam({
       component: 'interface',
       param: { name: SHOTS, type: 'trigger', default: true },
-      field: { name: 'Shots', description: ru() ? 'Короткие видео CUB: пункт меню, ряд на главной и вкладка на телефоне, при любом языке интерфейса' : 'CUB short videos: the menu item, the main-screen row and the phone tab, in any interface language' },
+      field: { name: 'Shots', description: T('Короткие видео CUB: пункт меню, ряд на главной и вкладка на телефоне, при любом языке интерфейса') },
       onChange: function () { try { location.reload(); } catch (e) {} }
     });
     shotsSetup();
@@ -611,7 +635,7 @@
     Lampa.SettingsApi.addParam({
       component: 'interface',
       param: { name: KEY, type: 'trigger', default: true },
-      field: { name: 'Мобильный интерфейс', description: 'На телефоне: ряды сеткой с «Ещё», «Начать просмотр» вместо «Смотреть онлайн/торрент», Shots и История (по дням, с закладками) в нижней панели, без повторов в шапке' },
+      field: { name: T('Мобильный интерфейс'), description: T('На телефоне: ряды сеткой с «Ещё», «Начать просмотр» вместо «Смотреть онлайн/торрент», Shots и История (по дням, с закладками) в нижней панели, без повторов в шапке') },
       onChange: function () { try { location.reload(); } catch (e) {} }
     });
     apply();

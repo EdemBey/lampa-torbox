@@ -1,6 +1,51 @@
 (function () {
   'use strict';
 
+  // The Russian text -> [English, Ukrainian, Belarusian]; any other interface language reads English
+  var SAY = {
+    'Аниме сезона': ['Anime of the season', 'Аніме сезону', 'Анімэ сезона'],
+    'Онгоинги': ['Ongoing', 'Онґоінги', 'Ангаінгі'],
+    'Популярное': ['Popular', 'Популярне', 'Папулярнае'],
+    'Топ 100': ['Top 100', 'Топ 100', 'Топ 100'],
+    'Фильмы': ['Films', 'Фільми', 'Фільмы'],
+    'Случайное': ['Random', 'Випадкове', 'Выпадковае'],
+    'Сезон ': ['Season ', 'Сезон ', 'Сезон '],
+    'Сезоны ': ['Seasons ', 'Сезони ', 'Сезоны '],
+    ' · в Lampa — внутри сериала': [' · in Lampa: inside the series', ' · у Lampa — всередині серіалу', ' · у Lampa — унутры серыяла'],
+    '«{name}» — в Lampa нет отдельной карточки. Ищи в сериале: «Спецвыпуски» (сезон 0)': ['“{name}” has no page of its own in Lampa. Look in the series: Specials (season 0)', '«{name}» — у Lampa немає окремої картки. Шукай у серіалі: «Спецвипуски» (сезон 0)', '«{name}» — у Lampa няма асобнай карткі. Шукай у серыяле: «Спецвыпускі» (сезон 0)'],
+    ', серия ': [', episode ', ', серія ', ', серыя '],
+    '«{name}» нет в Kodik': ['“{name}” is not on Kodik', '«{name}» немає в Kodik', '«{name}» няма ў Kodik'],
+    'Онлайн': ['Online', 'Онлайн', 'Анлайн'],
+    'YummyAnime: не удалось получить данные': ['YummyAnime: could not get the data', 'YummyAnime: не вдалося отримати дані', 'YummyAnime: не ўдалося атрымаць даныя'],
+    'Случайное аниме': ['Random anime', 'Випадкове аніме', 'Выпадковае анімэ'],
+    'YummyAnime не ответил. Назад и откройте снова.': ['YummyAnime did not answer. Go back and open it again.', 'YummyAnime не відповів. Поверніться назад і відкрийте знову.', 'YummyAnime не адказаў. Вярніцеся назад і адкрыйце зноў.'],
+    'YummyAnime: «{name}» не найдено в TMDB': ['YummyAnime: “{name}” was not found on TMDB', 'YummyAnime: «{name}» не знайдено в TMDB', 'YummyAnime: «{name}» не знойдзена ў TMDB'],
+    'Сериал': ['Series', 'Серіал', 'Серыял'],
+    'Полнометражный фильм': ['Feature film', 'Повнометражний фільм', 'Поўнаметражны фільм'],
+    'Спешл': ['Special', 'Спешл', 'Спешл'],
+    'Короткометражный фильм': ['Short film', 'Короткометражний фільм', 'Кароткаметражны фільм'],
+    'Малометражный сериал': ['Short series', 'Малометражний серіал', 'Маламетражны серыял'],
+    'Неизвестно': ['Unknown', 'Невідомо', 'Невядома'],
+    'адаптация манги': ['manga adaptation', 'адаптація манґи', 'адаптацыя мангі'],
+    'адаптация ранобэ': ['light novel adaptation', 'адаптація ранобе', 'адаптацыя ранобэ'],
+    'адаптация игры': ['game adaptation', 'адаптація гри', 'адаптацыя гульні'],
+    'продолжение': ['sequel', 'продовження', 'працяг'],
+    'предыстория': ['prequel', 'передісторія', 'перадгісторыя'],
+    'дополнение': ['extra', 'доповнення', 'дадатак'],
+    'spinoff (ответвление сюжета)': ['spin-off', 'спін-оф', 'спін-оф'],
+    'ответвление сюжета': ['spin-off', 'спін-оф', 'спін-оф'],
+    'альтернативная история': ['alternative story', 'альтернативна історія', 'альтэрнатыўная гісторыя'],
+    'оригинальная история': ['original story', 'оригінальна історія', 'арыгінальная гісторыя'],
+    'изначальная история': ['the first story', 'початкова історія', 'першапачатковая гісторыя'],
+    'компиляция сериала': ['series recap', 'компіляція серіалу', 'кампіляцыя серыяла'],
+    'кроссовер': ['crossover', 'кросовер', 'красовер'],
+    'перезапуск основной истории': ['reboot', 'перезапуск основної історії', 'перазапуск асноўнай гісторыі']
+  };
+  function T(ru) {
+    var lang = Lampa.Storage.get('language', 'ru'), said = SAY[ru];
+    return lang === 'ru' || !said ? ru : said[lang === 'uk' ? 1 : lang === 'be' ? 2 : 0];
+  }
+
   if (window.yummyani_plugin_ready) return;
   window.yummyani_plugin_ready = true;
 
@@ -21,12 +66,12 @@
     { title: 'Случайное', q: 'sort=random', random: true }
   ];
   var RECS = [{ ai: true }, { ai: false }];
-  // Labels as native (Lang.java): ru/uk/en by the interface language.
+  // Labels as native (Lang.java) by the interface language.
   var TEXT = {
-    yani_order: { ru: 'Порядок просмотра', uk: 'Порядок перегляду', en: 'Watch order' },
-    yani_order_title: { ru: 'Порядок просмотра · YummyAnime', uk: 'Порядок перегляду · YummyAnime', en: 'Watch order · YummyAnime' },
-    yani_recs_ai: { ru: 'Рекомендации нейросети · YummyAnime', uk: 'Рекомендації нейромережі · YummyAnime', en: 'AI recommendations · YummyAnime' },
-    yani_recs_users: { ru: 'Рекомендации зрителей · YummyAnime', uk: 'Рекомендації глядачів · YummyAnime', en: 'Viewer recommendations · YummyAnime' }
+    yani_order: { ru: 'Порядок просмотра', uk: 'Порядок перегляду', be: 'Парадак прагляду', en: 'Watch order' },
+    yani_order_title: { ru: 'Порядок просмотра · YummyAnime', uk: 'Порядок перегляду · YummyAnime', be: 'Парадак прагляду · YummyAnime', en: 'Watch order · YummyAnime' },
+    yani_recs_ai: { ru: 'Рекомендации нейросети · YummyAnime', uk: 'Рекомендації нейромережі · YummyAnime', be: 'Рэкамендацыі нейрасеткі · YummyAnime', en: 'AI recommendations · YummyAnime' },
+    yani_recs_users: { ru: 'Рекомендации зрителей · YummyAnime', uk: 'Рекомендації глядачів · YummyAnime', be: 'Рэкамендацыі гледачоў · YummyAnime', en: 'Viewer recommendations · YummyAnime' }
   };
   var lastFull = null; // the 'full' page built last: a late answer goes into it
   function tr(key) {
@@ -242,7 +287,7 @@
       yani_url: a.anime_url,
       yani_titles: titles,
       yani_type: a.type && a.type.alias,
-      yani_kind: a.type && a.type.name,
+      yani_kind: a.type && T(a.type.name),
       yani_rel: a.data && a.data.text,
       yani_year: a.year || 0,
       kp: a.remote_ids && a.remote_ids.kp_id || 0,
@@ -481,12 +526,12 @@
         }
         var info = [c.yani_kind, yMin > 0 ? (yMin === yMax ? yMin : yMin + '–' + yMax) : ''].filter(Boolean).join(', ');
         if (score) info += (info ? ' · ' : '') + score;
-        out.push({ title: (out.length + 1) + '. ' + (from === to ? 'Сезон ' + from : 'Сезоны ' + from + '–' + to), subtitle: info, selected: sel, card: c, season: from });
+        out.push({ title: (out.length + 1) + '. ' + (from === to ? T('Сезон ') + from : T('Сезоны ') + from + '–' + to), subtitle: info, selected: sel, card: c, season: from });
         i = j;
       } else {
-        var meta = [c.yani_kind, c.yani_rel, c.yani_year].filter(Boolean).join(', ');
+        var meta = [c.yani_kind, T(c.yani_rel), c.yani_year].filter(Boolean).join(', ');
         if (c.vote_average) meta += ' · ★ ' + c.vote_average;
-        if (insideShow(c, pageKey)) meta += ' · в Lampa — внутри сериала';
+        if (insideShow(c, pageKey)) meta += T(' · в Lampa — внутри сериала');
         out.push({ title: (out.length + 1) + '. ' + shortTitle(c.title || c.name, showName), subtitle: meta, selected: c.id === currentId, card: c, season: 0 });
         i++;
       }
@@ -532,7 +577,7 @@
   function specialNote(card) {
     var name = card.title || card.name;
     var say = function (ep) {
-      Lampa.Noty.show('«' + name + '» — в Lampa нет отдельной карточки. Ищи в сериале: «Спецвыпуски» (сезон 0)' + (ep ? ', серия ' + ep : ''));
+      Lampa.Noty.show(T('«{name}» — в Lampa нет отдельной карточки. Ищи в сериале: «Спецвыпуски» (сезон 0)').replace('{name}', name) + (ep ? T(', серия ') + ep : ''));
     };
     get('/anime/' + card.yani_url + '?need_videos=false', lookup, function () { lookup({}); });
 
@@ -811,7 +856,7 @@
   function openKodik(card, base) {
     get('/anime/' + card.yani_url + '?need_videos=false', function (a) {
       var shiki = a.remote_ids && a.remote_ids.shikimori_id;
-      if (!shiki) return Lampa.Noty.show('«' + (a.title || card.title) + '» нет в Kodik');
+      if (!shiki) return Lampa.Noty.show(T('«{name}» нет в Kodik').replace('{name}', a.title || card.title));
       var movie = {};
       for (var k in base) movie[k] = base[k];
       movie.yani_only_shikimori = shiki;
@@ -820,7 +865,7 @@
       movie.yani_part_index = parts.indexOf(card.yani_url);
       Lampa.Activity.push({
         url: '',
-        title: 'Онлайн',
+        title: T('Онлайн'),
         component: 'online_mod',
         page: 1,
         search: a.title,
@@ -828,12 +873,12 @@
         movie: movie
       });
     }, function () {
-      Lampa.Noty.show('YummyAnime: не удалось получить данные');
+      Lampa.Noty.show(T('YummyAnime: не удалось получить данные'));
     });
   }
 
   function randomCard() {
-    return { id: 'random', source: 'yani', yani_random: true, title: 'Случайное аниме', img: DICE };
+    return { id: 'random', source: 'yani', yani_random: true, title: T('Случайное аниме'), img: DICE };
   }
 
   // Lampa's own continue row hides Japanese shows outside its anime category screen.
@@ -871,7 +916,7 @@
             if (!top || !top.items || !top.items.length) return call();
             var q = seasonQuery(top);
             enrich(top.items.map(toCard), function (cards) {
-              call({ title: s.title, url: q, source: 'yani', results: shown(cards), total_pages: 2 });
+              call({ title: T(s.title), url: q, source: 'yani', results: shown(cards), total_pages: 2 });
             });
           }, function () {
             call();
@@ -881,7 +926,7 @@
               cards = shown(cards);
               if (s.random && cards.length) cards.unshift(randomCard());
               // YaniScreen.java:255-295: the Random row has the dice only, no More tile
-              call({ title: s.title, url: s.q, source: 'yani', results: cards, total_pages: s.random ? 1 : 2 });
+              call({ title: T(s.title), url: s.q, source: 'yani', results: cards, total_pages: s.random ? 1 : 2 });
             });
           }, function () {
             call();
@@ -902,7 +947,7 @@
         setTimeout(function () {
           var act = Lampa.Activity.active();
           var html = act && act.activity && act.activity.render && act.activity.render();
-          if (html && html.find) html.find('.empty__title').text('YummyAnime не ответил. Назад и откройте снова.').end().find('.empty__descr').text('');
+          if (html && html.find) html.find('.empty__title').text(T('YummyAnime не ответил. Назад и откройте снова.')).end().find('.empty__descr').text('');
         }, 0);
       });
       return load;
@@ -921,7 +966,7 @@
       var tries = 3;
       var fail = function (card) {
         if (params.card && params.card.yani_random && --tries > 0) return random();
-        Lampa.Noty.show('YummyAnime: «' + (card.title || card.name || '') + '» не найдено в TMDB');
+        Lampa.Noty.show(T('YummyAnime: «{name}» не найдено в TMDB').replace('{name}', card.title || card.name || ''));
         // Lampa's full onError reads status.blocked, so it needs an object.
         if (onerror) onerror({});
       };
@@ -982,7 +1027,7 @@
           };
           resolve(params.card);
         }, function () {
-          Lampa.Noty.show('YummyAnime: не удалось получить данные');
+          Lampa.Noty.show(T('YummyAnime: не удалось получить данные'));
           if (onerror) onerror({});
         });
       }
@@ -1104,7 +1149,7 @@
       Lampa.Activity.push({ url: '', title: card.title, component: 'online_mod_variants', card: card, name: '', page: 1 });
     }, function () {
       partBusy = '';
-      Lampa.Noty.show('YummyAnime: не удалось получить данные');
+      Lampa.Noty.show(T('YummyAnime: не удалось получить данные'));
     });
   };
 
@@ -1123,7 +1168,7 @@
   // per OVA (its picture, «title · kind year») that open(o) answers. Lampa fills row.params itself, so its onEnter is
   // swapped on the way out.
   function ovaMeta(o) {
-    return [o.vote ? '★ ' + o.vote : '', o.year || '', o.kind, o.rel].filter(Boolean).join(' • ');
+    return [o.vote ? '★ ' + o.vote : '', o.year || '', o.kind, T(o.rel)].filter(Boolean).join(' • ');
   }
   function ovaSeason(ovas, open, count) {
     return {

@@ -8,6 +8,20 @@
 (function () {
   'use strict';
 
+  // The Russian text -> [English, Ukrainian, Belarusian]; any other interface language reads English
+  var SAY = {
+    'Мультсериалы: популярное': ['Animated series: popular', 'Мультсеріали: популярне', 'Мультсерыялы: папулярнае'],
+    'Мультсериалы: новое': ['Animated series: new', 'Мультсеріали: нове', 'Мультсерыялы: новае'],
+    'Мультсериалы: высокий рейтинг': ['Animated series: top rated', 'Мультсеріали: високий рейтинг', 'Мультсерыялы: высокі рэйтынг'],
+    'Шоу': ['TV shows', 'Шоу', 'Шоу'],
+    'Не показывать аниме и мультфильмы в Фильмах и Сериалах': ['Hide anime and cartoons in Movies and Series', 'Не показувати аніме та мультфільми у Фільмах і Серіалах', 'Не паказваць анімэ і мультфільмы ў Фільмах і Серыялах'],
+    'Кнопка «Ещё» в рядах показывает всё': ['A row\'s More still lists everything', 'Кнопка «Ще» в рядах показує все', 'Кнопка «Яшчэ» ў радах паказвае ўсё']
+  };
+  function T(ru) {
+    var lang = Lampa.Storage.get('language', 'ru'), said = SAY[ru];
+    return lang === 'ru' || !said ? ru : said[lang === 'uk' ? 1 : lang === 'be' ? 2 : 0];
+  }
+
   if (window.lx_shows_plugin) return;
   window.lx_shows_plugin = true;
 
@@ -227,9 +241,9 @@
           var lang = Lampa.Storage.get('tmdb_lang', Lampa.Storage.get('language', 'ru'));
           var year = new Date().getFullYear();
           [
-            ['Мультсериалы: популярное', 'sort_by=popularity.desc'],
-            ['Мультсериалы: новое', 'sort_by=popularity.desc&first_air_date.gte=' + (year - 1) + '-01-01'],
-            ['Мультсериалы: высокий рейтинг', 'sort_by=vote_average.desc&vote_count.gte=300']
+            [T('Мультсериалы: популярное'), 'sort_by=popularity.desc'],
+            [T('Мультсериалы: новое'), 'sort_by=popularity.desc&first_air_date.gte=' + (year - 1) + '-01-01'],
+            [T('Мультсериалы: высокий рейтинг'), 'sort_by=vote_average.desc&vote_count.gte=300']
           ].forEach(function (row, i) {
             calls.splice(Math.min(calls.length, 1 + i * 2), 0, function (call) {
               new Lampa.Reguest().silent(Lampa.TMDB.api('discover/tv?' + row[1] + '&with_genres=16&without_keywords=' + ANIME_KW +
@@ -285,8 +299,7 @@
       return api.apply(this, [u].concat([].slice.call(arguments, 1)));
     };
 
-    var ru = Lampa.Storage.get('language', 'ru') === 'ru';
-    var title = ru ? 'Шоу' : 'TV shows';
+    var title = T('Шоу');
     var button = Lampa.Menu.addButton(
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 3l4 4 4-4"/><circle cx="12" cy="13.5" r="2.5"/></svg>',
       title,
@@ -319,8 +332,8 @@
       component: 'interface',
       param: { name: PLAIN, type: 'trigger', default: true },
       field: {
-        name: ru ? 'Не показывать аниме и мультфильмы в Фильмах и Сериалах' : 'Hide anime and cartoons in Movies and Series',
-        description: ru ? 'Кнопка «Ещё» в рядах показывает всё' : 'A row\'s More still lists everything'
+        name: T('Не показывать аниме и мультфильмы в Фильмах и Сериалах'),
+        description: T('Кнопка «Ещё» в рядах показывает всё')
       }
     });
   }

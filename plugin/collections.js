@@ -4,6 +4,19 @@
 (function () {
   'use strict';
 
+  // The Russian text -> [English, Ukrainian, Belarusian]; any other interface language reads English
+  var SAY = {
+    'Авто (по языку)': ['Auto (by language)', 'Авто (за мовою)', 'Аўта (па мове)'],
+    'CUB (русские)': ['CUB (Russian)', 'CUB (російські)', 'CUB (рускія)'],
+    'Trakt (английские)': ['Trakt (English)', 'Trakt (англійські)', 'Trakt (англійскія)'],
+    'Подборки': ['Collections', 'Добірки', 'Падборкі'],
+    'Откуда брать подборки в меню «Подборки»': ['Where the Collections menu takes its lists from', 'Звідки брати добірки в меню «Добірки»', 'Адкуль браць падборкі ў меню «Падборкі»']
+  };
+  function T(ru) {
+    var lang = Lampa.Storage.get('language', 'ru'), said = SAY[ru];
+    return lang === 'ru' || !said ? ru : said[lang === 'uk' ? 1 : lang === 'be' ? 2 : 0];
+  }
+
   if (window.lx_collections_plugin) return;
   window.lx_collections_plugin = true;
 
@@ -172,21 +185,16 @@
     'body.true--mobile.orientation--landscape .lxc-tile{width:calc(25% - .8em)}'
   ].join('');
 
-  function ru0() {
-    return Lampa.Lang.selected(['ru', 'uk', 'be']);
-  }
-
   function start() {
     Lampa.Api.sources[SOURCE] = { list: list }; // a Trakt collection's «Ещё»
     Lampa.Component.add(SOURCE, Tiles);
     $('head').append('<style>' + CSS + '</style>');
     Lampa.SettingsApi.addParam({
       component: 'interface',
-      param: { name: 'lx_collections_source', type: 'select', values: { auto: ru0() ? 'Авто (по языку)' : 'Auto (by language)', cub: ru0() ? 'CUB (русские)' : 'CUB (Russian)', trakt: ru0() ? 'Trakt (английские)' : 'Trakt (English)' }, default: 'auto' },
-      field: { name: ru0() ? 'Подборки' : 'Collections', description: ru0() ? 'Откуда брать подборки в меню «Подборки»' : 'Where the Collections menu takes its lists from' }
+      param: { name: 'lx_collections_source', type: 'select', values: { auto: T('Авто (по языку)'), cub: T('CUB (русские)'), trakt: T('Trakt (английские)') }, default: 'auto' },
+      field: { name: T('Подборки'), description: T('Откуда брать подборки в меню «Подборки»') }
     });
-    var ru = Lampa.Lang.selected(['ru', 'uk', 'be']);
-    var title = ru ? 'Подборки' : 'Collections';
+    var title = T('Подборки');
     var button = Lampa.Menu.addButton(
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M6 4h12"/><path d="M8 1.5h8"/></svg>',
       title,

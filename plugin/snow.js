@@ -3,6 +3,15 @@
 (function () {
   'use strict';
 
+  // The Russian text -> [English, Ukrainian, Belarusian]; any other interface language reads English
+  var SAY = {
+    'Внимание: снежинки на Tizen могут вызывать лаги': ['Note: flakes may lag on Tizen', 'Увага: сніжинки на Tizen можуть спричиняти лаги', 'Увага: сняжынкі на Tizen могуць выклікаць лагі']
+  };
+  function T(ru) {
+    var lang = Lampa.Storage.get('language', 'ru'), said = SAY[ru];
+    return lang === 'ru' || !said ? ru : said[lang === 'uk' ? 1 : lang === 'be' ? 2 : 0];
+  }
+
   if (window.__snowfx_loaded__) return;
   window.__snowfx_loaded__ = true;
 
@@ -1931,7 +1940,7 @@ function resetAccumulationHard(reason) {
     l = (l || 'ru').toString().toLowerCase();
     if (l.indexOf('en') === 0) return 'en';
     if (l.indexOf('uk') === 0 || l.indexOf('ua') === 0) return 'uk';
-    if (l.indexOf('ru') === 0) return 'ru';
+    if (l.indexOf('be') === 0) return 'be';
     return 'ru';
   }
 
@@ -2055,6 +2064,50 @@ function resetAccumulationHard(reason) {
       speed_slow: 'Slow',
       speed_medium: 'Medium',
       speed_fast: 'Fast'
+    },
+
+    be: {
+      component: 'Снег',
+      enabled_name: 'Снег на экранах',
+      enabled_desc: 'Галоўная / Фільмы / Серыялы / Катэгорыі',
+      in_card_name: 'Снег у картцы',
+      in_card_desc: 'Паказваць снег на старонцы дэталяў фільма/серыяла',
+      fast_lite_name: 'Спрашчаць страсанне пры хуткім гартанні',
+      fast_lite_desc: 'Шапка падае адным кавалкам, без рассыпання. Трэба на ТБ; на камп’ютары можна выключыць',
+      density_name: 'Шчыльнасць снегу',
+      density_desc: 'На Tizen шчыльнасць абмежаваная',
+      flake_name: 'Тып сняжынак',
+      flake_desc: 'Выбар віду сняжынак. На Tizen можна ўключыць сняжынкі, але магчымыя падтармажванні.',
+      size_name: 'Памер сняжынак',
+      size_desc: 'Прымяняецца да ўсіх відаў. На Tizen вялікія памеры абмежаваныя для зніжэння нагрузкі.',
+      fall_speed_name: 'Хуткасць падзення',
+      fall_speed_desc: 'Хуткасць руху сняжынак, якія падаюць. На Tizen хуткі рэжым абмежаваны.',
+      settle_name: 'Асяданне на картках',
+      settle_desc: 'Пры пракрутцы асяданне скідаецца. На Tizen прымусова Выкл.',
+      settle_speed_name: 'Хуткасць асядання',
+      settle_speed_desc: 'Хуткасць назапашвання «снежных кропак» (працуе толькі калі асяданне ўключана).',
+      pile_size_name: 'Памер снегу на картках',
+      pile_size_desc: 'Памер зерняў снегу, які асядае на картках (новыя зерні).',
+      shake_name: 'Страсанне снегу',
+      shake_desc: 'На смартфоне можна страсянуць снег патрэсваннем',
+      on: 'Укл',
+      off: 'Выкл',
+      yes: 'Так',
+      no: 'Не',
+      auto: 'Аўта',
+      density_low: 'Мала',
+      density_mid: 'Сярэдне',
+      density_high: 'Шмат',
+      style_dots: 'Кропкі',
+      style_flakes: 'Сняжынкі',
+      style_mixed: 'Змешаныя',
+      size_small: 'Малыя',
+      size_medium: 'Сярэднія',
+      size_large: 'Вялікія',
+      size_huge: 'Велізарныя',
+      speed_slow: 'Павольная',
+      speed_medium: 'Сярэдняя',
+      speed_fast: 'Хуткая'
     },
 
     uk: {
@@ -2417,7 +2470,7 @@ function resetAccumulationHard(reason) {
     // Предупреждение для Tizen при включении "Снежинки/Смешанные"
     if (cfg_tizen && (cfg_flake_style === 2 || cfg_flake_style === 3) && !window.__snowfx_tizen_flake_warned__) {
       window.__snowfx_tizen_flake_warned__ = 1;
-      try { if (window.Lampa && Lampa.Noty && Lampa.Noty.show) Lampa.Noty.show('Внимание: снежинки на Tizen могут вызывать лаги'); } catch (e) {}
+      try { if (window.Lampa && Lampa.Noty && Lampa.Noty.show) Lampa.Noty.show(T('Внимание: снежинки на Tizen могут вызывать лаги')); } catch (e) {}
     }
     if (resetAcc) resetAccumulationHard('apply');
 

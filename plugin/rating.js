@@ -3,6 +3,15 @@
 (function () {
 	'use strict';
 
+	// The Russian text -> [English, Ukrainian, Belarusian]; any other interface language reads English
+	var SAY = {
+	  'Рейтинг KP: ': ['KP rating: ', 'Рейтинг KP: ', 'Рэйтынг KP: ']
+	};
+	function T(ru) {
+	  var lang = Lampa.Storage.get('language', 'ru'), said = SAY[ru];
+	  return lang === 'ru' || !said ? ru : said[lang === 'uk' ? 1 : lang === 'be' ? 2 : 0];
+	}
+
 	function startsWith(str, searchString) {
 		return str.lastIndexOf(searchString, 0) === 0;
 	}
@@ -265,7 +274,7 @@
 		}
 
 		function showError(error) {
-			Lampa.Noty.show('Рейтинг KP: ' + error);
+			Lampa.Noty.show(T('Рейтинг KP: ') + error);
 		}
 
 		function _getCache(movie) {
