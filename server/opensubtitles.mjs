@@ -1,6 +1,9 @@
 ﻿// OpenSubtitles REST API proxy used by the LampaX subtitle plugin.
 // The API key stays on the helper server; clients receive normalized search results
 // and temporary WebVTT URLs only when a subtitle is selected.
+import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { randomInt } from 'node:crypto';
 import { viaTunnel } from './static.mjs';
 import { readCapped } from './yani.mjs';
 import { byTitle } from './subtitledb.mjs';
@@ -27,7 +30,12 @@ const send = (res, status, body, type = 'text/plain; charset=utf-8', extra = {})
 };
 
 const json = (res, status, value) => send(res, status, JSON.stringify(value), 'application/json; charset=utf-8');
-const apiKey = () => String(process.env.OPENSUBTITLES_API_KEY || '').trim();
+// the key typed in Lampa's settings is kept beside the helper's other state and wins over the one in .env
+const keyFile = () => process.env.ALLOHA_STATE ? path.join(path.dirname(process.env.ALLOHA_STATE), 'opensubtitles_key') : '';
+function savedKey() {
+  try { return readFileSync(keyFile(), 'utf8').trim(); } catch { return ''; }
+}
+const apiKey = () => savedKey() || String(process.env.OPENSUBTITLES_API_KEY || '').trim();
 const userAgent = () => String(process.env.OPENSUBTITLES_USER_AGENT || DEFAULT_UA).trim() || DEFAULT_UA;
 
 export function subtitlesTarget(search = '') {
@@ -228,8 +236,45 @@ async function fileResponse(url) {
   return buf;
 }
 
+const HOME = /^(::1$|(::ffff:)?(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)|f[cd]|fe80:)/i;
+
+// a name only the home network resolves: a page on a public domain re-pointed at the server's address has its own Host
+const HOME_NAME = /^(localhost|[a-z0-9-]+|[a-z0-9.-]+\.(local|lan))$/i;
+
+// From the home network only, and only from a page this server gave out: another site in a browser at home must not set it
+function mayKeepKey(req) {
+  const origin = req.headers?.origin;
+  if (viaTunnel(req) || !keyFile() || !HOME.test(req.socket?.remoteAddress || '')) return false;
+  try {
+    const name = new URL('http://' + req.headers.host).hostname.replace(/^\[|\]$/g, '');
+    if (!HOME.test(name) && !HOME_NAME.test(name)) return false;
+    return !origin || new URL(origin).host === req.headers.host;
+  } catch { return false; }
+}
+
+async function keepKey(req, res) {
+  if (!mayKeepKey(req)) return send(res, 403, 'the key is set from the home network only');
+  let key;
+  try { key = String(JSON.parse(await readCapped(req, 1000)).key).trim(); } catch { return send(res, 400, 'bad request'); }
+  // an emptied field: back to the one in .env
+  if (!key) { rmSync(keyFile(), { force: true }); return json(res, 200, { enabled: !!apiKey() }); }
+  if (!/^[A-Za-z0-9_-]{16,128}$/.test(key)) return send(res, 400, 'bad key');
+  // a mistyped key must not replace one that works; a random id, as a cached answer is given for any key
+  const check = await fetch(OPEN_SUBTITLES_API + '/subtitles?imdb_id=' + randomInt(1e7, 1e8), {
+    headers: { 'Api-Key': key, 'User-Agent': userAgent(), Accept: 'application/json' }, signal: AbortSignal.timeout(10000),
+  });
+  if (!check.ok) return send(res, check.status === 401 || check.status === 403 ? 400 : 502, `OpenSubtitles ${check.status}`);
+  writeFileSync(keyFile() + '.tmp', key, { mode: 0o600 });
+  renameSync(keyFile() + '.tmp', keyFile());
+  return json(res, 200, { enabled: true });
+}
+
 export async function handleOpenSubtitles(req, res, url) {
   if (!url.pathname.startsWith('/opensubtitles/')) return false;
+  if (req.method === 'POST' && url.pathname === '/opensubtitles/key') {
+    await keepKey(req, res).catch((error) => { console.error('opensubtitles', error.message); send(res, 502, 'key not saved'); });
+    return true;
+  }
   if (req.method !== 'GET') { send(res, 405, 'method not allowed'); return true; }
   // the owner's key has a daily quota: not for whoever knows the tunnel's address
   const enabled = !!apiKey() && !viaTunnel(req);

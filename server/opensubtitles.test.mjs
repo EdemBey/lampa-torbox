@@ -1,4 +1,8 @@
 ﻿import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { Readable } from 'node:stream';
 import { subtitlesTarget, normalizeSubtitleResults, safeDownloadUrl, toWebVtt, handleOpenSubtitles } from './opensubtitles.mjs';
 
 const q = subtitlesTarget('?languages=en,ru&imdb_id=tt1234567&season_number=2&episode_number=3&limit=10&evil=x');
@@ -78,6 +82,31 @@ assert.deepEqual(await find('Oceans Eleven'), [7]);
 asked.length = 0;
 assert.deepEqual(await find('Alien: Romulus'), [4]);
 assert.equal(asked.length, 1);
+globalThis.fetch = realFetch;
+// a key typed in Lampa: checked, kept on the server, taken from the home network only
+const dir = mkdtempSync(path.join(tmpdir(), 'os-'));
+process.env.ALLOHA_STATE = path.join(dir, 'alloha_token');
+globalThis.fetch = async (input, o) => new Response('{}', { status: o.headers['Api-Key'].startsWith('good') ? 200 : 403 });
+const post = async (key, headers = { host: 'x' }, ip = '::ffff:192.168.1.7') => {
+  let code;
+  const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ key }))]), { method: 'POST', headers, socket: { remoteAddress: ip } });
+  await handleOpenSubtitles(req, { writeHead(c) { code = c; }, end() {} }, new URL('http://x/opensubtitles/key'));
+  return code;
+};
+assert.equal(await post('good0123456789abcdef'), 200);
+assert.equal(readFileSync(path.join(dir, 'opensubtitles_key'), 'utf8'), 'good0123456789abcdef');
+assert.equal(await post('wrong0123456789abcdef'), 400);
+assert.equal(await post('good\r\nX-Injected: 1'), 400);
+assert.equal(await post('good0123456789abcdef', { host: 'x', origin: 'http://evil.example' }), 403);
+assert.equal(await post('good0123456789abcdef', { host: 'x', 'cf-connecting-ip': '1.2.3.4' }), 403);
+assert.equal(await post('good0123456789abcdef', { host: 'x' }, '8.8.8.8'), 403);
+assert.equal(await post('good0123456789abcdef', { host: 'evil.example:8790', origin: 'http://evil.example:8790' }), 403);
+assert.equal(await post('good0123456789abcdef', { host: '192.168.1.50:8790', origin: 'http://192.168.1.50:8790' }), 200);
+assert.equal(readFileSync(path.join(dir, 'opensubtitles_key'), 'utf8'), 'good0123456789abcdef');
+assert.equal(await post(''), 200);
+assert.equal(existsSync(path.join(dir, 'opensubtitles_key')), false);
+rmSync(dir, { recursive: true });
+delete process.env.ALLOHA_STATE;
 globalThis.fetch = realFetch;
 if (old === undefined) delete process.env.OPENSUBTITLES_API_KEY; else process.env.OPENSUBTITLES_API_KEY = old;
 console.log('opensubtitles: ok');

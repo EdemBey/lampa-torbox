@@ -17,7 +17,8 @@ services:
     restart: unless-stopped
     # Lampa with the plugins at http://<this machine>:8790 on the local network.
     ports:
-      - "8790:8790"
+      # IPv4 only: over IPv6 Docker shows every client as its own gateway, and «from the home network» could not be told
+      - "0.0.0.0:8790:8790"
     # tini as PID 1: the entrypoint's watchdog signals it, and `docker stop` reaches node.
     init: true
     environment:

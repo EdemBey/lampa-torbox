@@ -21,7 +21,11 @@
     'Предпочитаемые языки': ['Preferred languages', 'Бажані мови', 'Пажаданыя мовы'],
     'На каких языках искать субтитры. Те же языки можно выбрать в плеере перед поиском.': ['Which languages to look for subtitles in. The same can be picked in the player before a search.', 'Якими мовами шукати субтитри. Ті самі мови можна вибрати в плеєрі перед пошуком.', 'На якіх мовах шукаць субтытры. Тыя ж мовы можна выбраць у плэеры перад пошукам.'],
     'OpenSubtitles API key (необязательно)': ['OpenSubtitles API key (optional)', 'OpenSubtitles API key (необов’язково)', 'OpenSubtitles API key (неабавязкова)'],
-    'Ключ OpenSubtitles.com. На LampaX сервере задаётся через OPENSUBTITLES_API_KEY.': ['An OpenSubtitles.com key. On a LampaX server it is set with OPENSUBTITLES_API_KEY.', 'Ключ OpenSubtitles.com. На сервері LampaX задається через OPENSUBTITLES_API_KEY.', 'Ключ OpenSubtitles.com. На серверы LampaX задаецца праз OPENSUBTITLES_API_KEY.'],
+    'Ключ OpenSubtitles.com. Если есть свой сервер LampaX, он сохранится на нём.': ['An OpenSubtitles.com key. With your own LampaX server it is kept there.', 'Ключ OpenSubtitles.com. Якщо є власний сервер LampaX, він збережеться на ньому.', 'Ключ OpenSubtitles.com. Калі ёсць свой сервер LampaX, ён захаваецца на ім.'],
+    'Ключ сохранён на сервере': ['The key is saved on the server', 'Ключ збережено на сервері', 'Ключ захаваны на серверы'],
+    'Сервер не принял ключ': ['The server did not accept the key', 'Сервер не прийняв ключ', 'Сервер не прыняў ключ'],
+    'Ключ удалён с сервера': ['The key is removed from the server', 'Ключ видалено з сервера', 'Ключ выдалены з сервера'],
+    'Ключ меняется только из домашней сети, по локальному адресу сервера': ['The key is changed from the home network only, by the server\'s local address', 'Ключ змінюється лише з домашньої мережі, за локальною адресою сервера', 'Ключ мяняецца толькі з хатняй сеткі, па лакальным адрасе сервера'],
     'Адрес сервера субтитров': ['Subtitle server address', 'Адреса сервера субтитрів', 'Адрас сервера субтытраў'],
     'Оставьте пустым для адреса из настройки Lampac/Alloha.': ['Leave empty to use the address from the Lampac/Alloha setting.', 'Залиште порожнім для адреси з налаштування Lampac/Alloha.', 'Пакіньце пустым для адраса з налады Lampac/Alloha.'],
     'Нет популярных фильмов с вашими субтитрами': ['No popular films with your subtitles', 'Немає популярних фільмів із вашими субтитрами', 'Няма папулярных фільмаў з вашымі субтытрамі'],
@@ -858,6 +862,16 @@
     });
   }
 
+  function keepKey(value) {
+    var base = server();
+    if (!base) return;
+    request(base + '/opensubtitles/key', 'POST', { key: text(value) }, '', function () {
+      delete statusCache[base];
+      searchCache = {};
+      Lampa.Noty.show(T(text(value) ? 'Ключ сохранён на сервере' : 'Ключ удалён с сервера'));
+    }, function (status) { Lampa.Noty.show(T(status === 403 ? 'Ключ меняется только из домашней сети, по локальному адресу сервера' : 'Сервер не принял ключ')); });
+  }
+
   function addSettings() {
     if (!Lampa.SettingsApi) return;
     if (!document.getElementById('opensubs-style')) { var css = document.createElement('style'); css.id = 'opensubs-style'; css.textContent = '.opensubs-track-flag{width:28px;height:18px;object-fit:cover;border-radius:4px;vertical-align:-4px;margin-right:.55em;box-shadow:0 1px 3px rgba(0,0,0,.35)}'; document.head.appendChild(css); }
@@ -866,7 +880,7 @@
     Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_home_enabled', type: 'trigger', default: false }, field: { name: T('Популярное с субтитрами'), description: T('Популярные фильмы, для которых есть субтитры на ваших языках: ряд на главной и вкладка в поиске (вкладка — после перезапуска).') } });
     Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_languages_picker', type: 'button' }, field: { name: T('Предпочитаемые языки'), description: T('На каких языках искать субтитры. Те же языки можно выбрать в плеере перед поиском.') }, onRender: function (item) { item.find('.settings-param__value').text(languageList().map(function (x) { return x.toUpperCase(); }).join(', ')); }, onChange: function () { chooseLanguages(); } });
     Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_provider_title', type: 'title' }, field: { name: 'OpenSubtitles' } });
-    Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_api_key', type: 'input', values: '', default: '', placeholder: 'API key' }, field: { name: T('OpenSubtitles API key (необязательно)') , description: T('Ключ OpenSubtitles.com. На LampaX сервере задаётся через OPENSUBTITLES_API_KEY.') } });
+    Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_api_key', type: 'input', values: '', default: '', placeholder: 'API key' }, field: { name: T('OpenSubtitles API key (необязательно)') , description: T('Ключ OpenSubtitles.com. Если есть свой сервер LampaX, он сохранится на нём.') }, onChange: keepKey });
     Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_server', type: 'input', values: '', default: '', placeholder: 'http://192.168.1.50:8790' }, field: { name: T('Адрес сервера субтитров'), description: T('Оставьте пустым для адреса из настройки Lampac/Alloha.') } });
   }
   function searchPublic(item, done) {
