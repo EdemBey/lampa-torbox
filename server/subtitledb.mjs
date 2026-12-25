@@ -115,9 +115,11 @@ async function byTitle(params) {
   const key = url + '|' + (params.year || '');
   const old = cache.get(key); // one request a language: the title is looked up once
   if (old && old.until > Date.now()) return old.result;
-  const result = pickTitle((await fetchJson(url))?.metas, params.query, params.year);
+  // the promise is kept: the languages are asked all at once
+  const result = fetchJson(url).then((body) => pickTitle(body?.metas, params.query, params.year));
   if (cache.size >= 500) cache.delete(cache.keys().next().value);
   cache.set(key, { until: Date.now() + CACHE_TTL, result });
+  result.catch(() => cache.delete(key));
   return result;
 }
 
