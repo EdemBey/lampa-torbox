@@ -1109,7 +1109,36 @@ try {
       }
       return null;
     };
+    // The release's own name says it ends before this episode («1-6 из 8», «[+6 серия]», «S01E01-06») or is another single
+    // one. Anything unclear is not said: a release wrongly hidden is worse than one that fails to open
+    const lacksEpisode = (name, episode) => {
+      const title = String(name || '').split('\n')[0];
+      if (!episode || !title) return false;
+      if (/s\d{1,2}[\s._]?e\d{1,3}\s*[-–]\s*s\d/i.test(title)) return false; // runs into another season
+      const other = /(?:сезон|season|диск|disc|dvd|част)[a-zа-яё]*\s*:?\s*$/i; // «Сезоны: 1-3 из 5» counts no episodes
+      const otherAfter = /^\d*\s*(?:сезон|season|диск|disc|dvd|част)/i;
+      let last = 0;
+      [
+        /s\d{1,2}[\s._]?e(\d{1,3})(?:\s*[-–]\s*e|[-–])(\d{1,3})(?![\da-zа-яё])/gi,
+        /(\d{1,3})\s*[-–]\s*(\d{1,3})\s*(?:сери[яий]\s*)?(?:из|of)\s*(?=\d)/gi,
+        /(?:серии|серия|эпизоды)\s*:?\s*(\d{1,3})\s*[-–]\s*(\d{1,3})(?!\d)\s*/gi,
+        /\[\s*\+()\s*(\d{1,3})\s*серия\s*\]/gi,
+      ].forEach((re) => {
+        let m;
+        while ((m = re.exec(title))) {
+          if (other.test(title.slice(0, m.index)) || otherAfter.test(title.slice(re.lastIndex))) continue;
+          if (Number(m[2]) >= Number(m[1])) last = Math.max(last, Number(m[2]));
+        }
+      });
+      if (last) return last < episode;
+      const all = title.match(/s\d{1,2}[\s._]?e\d{1,3}/gi);
+      if (!all || all.length !== 1) return false;
+      const at = title.indexOf(all[0]) + all[0].length;
+      if (/^(?:[\s._+&,-]*e\d|\s*[+&,]\s*\d{1,3}(?!\d))/i.test(title.slice(at))) return false; // two episodes in one
+      return Number(/e(\d+)$/i.exec(all[0])[1]) !== episode;
+    };
     return {
+      lacksEpisode,
       leafOf,
       episodeOf,
       // Film.heading: what a source list or the player calls what is played: "Foundation · S3 E5", a film's name alone
@@ -2142,7 +2171,7 @@ try {
         : { type: 'api', message: translate('torbox_error_public_parsers_empty') };
     }
 
-    async function checkCached(hashes, signal) {
+    async function checkCached(hashes, signal, listFiles) {
       // TorBox accepts up to 100 hashes per call. Returns { data: { [hashHexLower]: true/false } }
       if (!Array.isArray(hashes) || !hashes.length) return {};
       const acc = {};
@@ -2152,7 +2181,7 @@ try {
         const qs = new URLSearchParams();
         chunk.forEach((h) => qs.append('hash', h));
         qs.set('format', 'object');
-        qs.set('list_files', 'false');
+        qs.set('list_files', listFiles ? 'true' : 'false'); // a cached release's files say which episodes it has
         try {
           const r = await request(
             `${TB_MAIN}/torrents/checkcached?${qs.toString()}`,
@@ -2162,6 +2191,8 @@ try {
           if (r?.data) Object.assign(acc, r.data);
         } catch (e) {
           LOG('checkCached error:', e.message || e);
+          // the file lists make a large answer: without them the releases are at least still known as cached
+          if (listFiles && !signal?.aborted) Object.assign(acc, await checkCached(chunk, signal, false));
         }
       }
       return acc;
@@ -3029,7 +3060,7 @@ try {
       return html ? `<div class="torbox-item__tech-bar">${html}</div>` : '';
     };
 
-    const toViewItem = (raw, hashHex, cachedSet) => {
+    const toViewItem = (raw, hashHex, cachedSet, cachedInfo) => {
       const v = Array.isArray(raw?.ffprobe) ? raw.ffprobe.find((s) => s.codec_type === 'video') : null;
       const a = Array.isArray(raw?.ffprobe) ? raw.ffprobe.filter((s) => s.codec_type === 'audio') : [];
       const trackers = String(raw?.Tracker || '')
@@ -3061,6 +3092,9 @@ try {
         trackers,
         icon: raw?._directUrl ? '⚡' : isCached ? '⚡' : '☁️',
         cached: isCached || !!raw?._directUrl,
+        // names only: the list is kept with the search, on a TV
+        cached_files: cachedInfo && Array.isArray(cachedInfo.files) && cachedInfo.files.length
+          ? cachedInfo.files.map((f) => ({ name: f.name, short_name: f.short_name })) : null,
         origin: raw?._origin || '',
         direct_url: raw?._directUrl || '',
         file_idx: Number.isInteger(raw?._fileIdx) ? raw._fileIdx : null,
@@ -4187,7 +4221,7 @@ try {
       }
     };
 
-    const selectFile = (torrentData) => {
+    const videoFiles = (files) => {
       const videoExtensions = Store.get('torbox_video_extensions', 'mkv,mp4,avi,ts,m4v,webm')
         .split(',')
         .map((ext) => ext.trim().toLowerCase())
@@ -4196,10 +4230,11 @@ try {
         `\\.(${videoExtensions.map((ext) => ext.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})$`,
         'i'
       );
+      return (Array.isArray(files) ? files : []).filter((f) => videoRegex.test(f?.name || ''));
+    };
 
-      const vids = (Array.isArray(torrentData.files) ? torrentData.files : []).filter((f) =>
-        videoRegex.test(f?.name || '')
-      );
+    const selectFile = (torrentData) => {
+      const vids = videoFiles(torrentData.files);
       if (!vids.length) {
         ErrorHandler.show('validation', { message: translate('torbox_error_no_video_files') });
         return;
@@ -4568,6 +4603,17 @@ try {
 
     this.modules = Modules;
 
+    // A cached release's file list is known: the same check as on opening it. Else only what its name admits
+    const lacksPicked = (t) => {
+      if (!state.picked || !(state.picked.season > 0)) return false;
+      if (t.cached_files) {
+        return !PackFiles.episode(videoFiles(t.cached_files), state.picked.season, state.picked.episode, String(t.filename || '').split('/').pop());
+      }
+      // Torrentio has already named the file of this episode inside the release, whatever its numbering
+      if (t.filename || t.file_idx != null) return false;
+      return PackFiles.lacksEpisode(t.raw_title || t.title, Number(state.picked.episode));
+    };
+
     const applyFiltersSort = () => {
       const prefs = readPreferenceState();
       const excludedTrackersSet = new Set(
@@ -4597,6 +4643,7 @@ try {
       // Apply filters
       const rules = [
         (t) => !state.show_only_cached || !!t.cached,
+        (t) => !lacksPicked(t),
         // no TorBox key: TorrServer downloads from the swarm, and a torrent nobody seeds (a debrid cache's row) never starts
         (t) => !!Config.apiKey || !TorrServer.base() || !t.no_seeders,
         (t) => !isTrackerExcluded(t.trackers, excludedTrackersSet),
@@ -5094,7 +5141,8 @@ try {
       let ui = '';
       try { ui = Lampa.Storage.field('language'); } catch (e) {}
       // set by the user: as native (any size); not set: the interface language's, and no 40 GiB+ remux on a TV
-      const best = explicit.length ? Picks.best(state.all_torrents, explicit) : Picks.best(state.all_torrents, Picks.defaultLangs(ui), 43e9, true);
+      const rows = state.all_torrents.filter((t) => !lacksPicked(t));
+      const best = explicit.length ? Picks.best(rows, explicit) : Picks.best(rows, Picks.defaultLangs(ui), 43e9, true);
       if (best) {
         LOG('Play picks: best cached', best.hash, best.size);
         onTorrentClick(best);
@@ -5192,7 +5240,7 @@ try {
           const hashes = Array.from(mapByHash.keys());
           empty(translateWithParams('torbox_check_cache_progress', { count: hashes.length }));
 
-          return Api.checkCached(hashes, signal).then((cachedMap) => ({ mapByHash, cachedMap }));
+          return Api.checkCached(hashes, signal, !!(state.picked && state.picked.season > 0)).then((cachedMap) => ({ mapByHash, cachedMap }));
         })
         .then((payload) => {
           if (!payload || signal.aborted) return;
@@ -5206,7 +5254,7 @@ try {
           const list = [];
 
           payload.mapByHash.forEach((raw, hex) => {
-            list.push(toViewItem(raw, hex, cachedSet));
+            list.push(toViewItem(raw, hex, cachedSet, (payload.cachedMap || {})[hex]));
           });
 
           Cache.set(cacheKey, list);
