@@ -353,3 +353,35 @@ test('a card asks for nothing; «Найти субтитры» asks for the lang
   assert.equal(w.requests.length, 0);
   assert.match(w.notes.pop(), /хотя бы один язык/);
 });
+
+test('a server with no subtitle routes: SubtitleDB is asked from the device', () => {
+  const events = {};
+  const listener = { follow(name, callback) { events[name] = callback; } };
+  const settings = { opensubtitles_server: 'http://127.0.0.1:18790', opensubtitles_languages: 'en' };
+  const asked = [];
+  let tracks;
+  const Lampa = {
+    Storage: { get: (key, fallback) => settings[key] ?? fallback, set(key, value) { settings[key] = value; } },
+    PlayerVideo: { listener },
+    Controller: { toggle() {}, enabled: () => ({ name: 'player' }) },
+    Noty: { show() {} },
+    Select: { show: menu => menu.items[0].onSelect() },
+    Player: { listener, subtitles(list) { tracks = list; events.subs({ subs: list }); } }
+  };
+  class XMLHttpRequest {
+    open(method, url) { this.url = url; }
+    setRequestHeader() {}
+    send() {
+      asked.push(this.url);
+      this.status = this.url.startsWith('http://127.0.0.1') ? 404 : 200;
+      this.responseText = JSON.stringify({ subtitles: { items: [{ id: 7, language: 'en', format: 'srt' }, { id: 8, language: 'en', format: 'sub' }] } });
+      this.onload();
+    }
+  }
+  const window = { Lampa, appready: true };
+  vm.runInNewContext(plugin, { window, Lampa, XMLHttpRequest, setTimeout() {} });
+  events.start({ imdb_id: 'tt0137523' });
+  window.OpenSubtitles.find();
+  assert.equal(tracks.filter(track => track.opensubtitles).map(track => track.url).join(), 'https://api.thesubtitledb.org/get/7?client=lampax/0.3');
+  assert.ok(asked.some(url => url.startsWith('https://api.thesubtitledb.org/v1/by-imdb/tt0137523?')));
+});
