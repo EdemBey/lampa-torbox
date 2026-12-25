@@ -9,6 +9,38 @@
 (function () {
   'use strict';
 
+  // The Russian text -> [English, Ukrainian, Belarusian]; any other interface language reads English
+  var SAY = {
+    'Этот браузер не умеет fetch: синхронизация недоступна': ['This browser has no fetch: sync is not available', 'Цей браузер не вміє fetch: синхронізація недоступна', 'Гэты браўзер не ўмее fetch: сінхранізацыя недаступная'],
+    'На телефоне откройте': ['On your phone, open', 'На телефоні відкрийте', 'На тэлефоне адкрыйце'],
+    'и введите код': ['and enter the code', 'і введіть код', 'і ўвядзіце код'],
+    'Код действует {n} мин.': ['The code works for {n} min.', 'Код діє {n} хв.', 'Код дзейнічае {n} хв.'],
+    'Открыть страницу входа': ['Open the sign-in page', 'Відкрити сторінку входу', 'Адкрыць старонку ўваходу'],
+    'Код скопирован': ['Code copied', 'Код скопійовано', 'Код скапіраваны'],
+    'Код истёк, попробуйте ещё раз': ['The code expired, try again', 'Термін дії коду минув, спробуйте ще раз', 'Тэрмін дзеяння кода скончыўся, паспрабуйце яшчэ раз'],
+    'Google Drive подключён, синхронизирую…': ['Google Drive connected, syncing…', 'Google Drive підключено, синхронізую…', 'Google Drive падключаны, сінхранізую…'],
+    'Синхронизирую…': ['Syncing…', 'Синхронізую…', 'Сінхранізую…'],
+    'Синхронизировано': ['Synced', 'Синхронізовано', 'Сінхранізавана'],
+    'Не удалось синхронизировать': ['Could not sync', 'Не вдалося синхронізувати', 'Не ўдалося сінхранізаваць'],
+    'Доступ не разрешён': ['Access was not allowed', 'Доступ не дозволено', 'Доступ не дазволены'],
+    'Google не ответил, попробуйте позже': ['Google did not answer, try later', 'Google не відповів, спробуйте пізніше', 'Google не адказаў, паспрабуйце пазней'],
+    'Google Drive отключён': ['Google Drive disconnected', 'Google Drive відключено', 'Google Drive адключаны'],
+    'Последняя синхронизация: ': ['Last sync: ', 'Остання синхронізація: ', 'Апошняя сінхранізацыя: '],
+    'Ещё не синхронизировано': ['Not synced yet', 'Ще не синхронізовано', 'Яшчэ не сінхранізавана'],
+    'Войти': ['Sign in', 'Увійти', 'Увайсці'],
+    'Войти в Google Drive': ['Sign in to Google Drive', 'Увійти в Google Drive', 'Увайсці ў Google Drive'],
+    'Выйти из Google Drive': ['Sign out of Google Drive', 'Вийти з Google Drive', 'Выйсці з Google Drive'],
+    'Синхронизация с LampaX через lampax.json': ['Sync with LampaX through lampax.json', 'Синхронізація з LampaX через lampax.json', 'Сінхранізацыя з LampaX праз lampax.json'],
+    'Google Drive: синхронизировать': ['Google Drive: sync', 'Google Drive: синхронізувати', 'Google Drive: сінхранізаваць'],
+    'Синхронизация просмотров с LampaX и другими устройствами через файл lampax.json в вашем Google Drive': ['Watch history synced with LampaX and other devices through the lampax.json file in your Google Drive', 'Синхронізація переглядів з LampaX та іншими пристроями через файл lampax.json у вашому Google Drive', 'Сінхранізацыя праглядаў з LampaX і іншымі прыладамі праз файл lampax.json у вашым Google Drive'],
+    'Синхронизировать сейчас': ['Sync now', 'Синхронізувати зараз', 'Сінхранізаваць зараз'],
+    'Сначала войдите в Google Drive': ['Sign in to Google Drive first', 'Спочатку увійдіть у Google Drive', 'Спачатку ўвайдзіце ў Google Drive']
+  };
+  function T(ru) {
+    var lang = Lampa.Storage.get('language', 'ru'), said = SAY[ru];
+    return lang === 'ru' || !said ? ru : said[lang === 'uk' ? 1 : lang === 'be' ? 2 : 0];
+  }
+
   if (window.gdrive_sync_plugin) return;
   window.gdrive_sync_plugin = true;
 
@@ -452,23 +484,23 @@
   // ---- the settings ----
 
   function signIn() {
-    if (typeof fetch !== 'function') return Lampa.Noty.show('Этот браузер не умеет fetch: синхронизация недоступна');
+    if (typeof fetch !== 'function') return Lampa.Noty.show(T('Этот браузер не умеет fetch: синхронизация недоступна'));
     var closed = false;
     post('/code').then(function (a) {
       if (a.status !== 200 || !a.json.user_code) throw new Error('code: HTTP ' + a.status);
       var c = a.json, site = String(c.verification_url || 'https://www.google.com/device').replace(/^https?:\/\//, '');
-      var html = $('<div class="about"><div style="font-size:1.2em;line-height:1.6">На телефоне откройте <b>' + site
-        + '</b><br>и введите код<div style="font-size:2.2em;font-weight:700;letter-spacing:.1em;margin:.5em 0">' + c.user_code
-        + '</div>Код действует ' + Math.round((c.expires_in || 1800) / 60) + ' мин.</div></div>');
+      var html = $('<div class="about"><div style="font-size:1.2em;line-height:1.6">' + T('На телефоне откройте') + ' <b>' + site
+        + '</b><br>' + T('и введите код') + '<div style="font-size:2.2em;font-weight:700;letter-spacing:.1em;margin:.5em 0">' + c.user_code
+        + '</div>' + T('Код действует {n} мин.').replace('{n}', Math.round((c.expires_in || 1800) / 60)) + '</div></div>');
       // one tap on a phone: Google's page takes the code from ?user_code= (measured: google.com/device redirects with it kept)
       var link = String(c.verification_url || 'https://www.google.com/device') + '?user_code=' + encodeURIComponent(c.user_code);
-      var open = $('<div class="simple-button selector" style="margin-top:1em;display:inline-block;padding:.9em 1.4em">Открыть страницу входа</div>');
+      var open = $('<div class="simple-button selector" style="margin-top:1em;display:inline-block;padding:.9em 1.4em">' + T('Открыть страницу входа') + '</div>');
       // one tap comes as both click and Lampa's hover:enter: the first one acts
       open.on('hover:enter click', function () {
         if (open.data('fired')) return;
         open.data('fired', true);
         setTimeout(function () { open.data('fired', false); }, 600);
-        try { Lampa.Utils.copyTextToClipboard(c.user_code, function () { Lampa.Noty.show('Код скопирован'); }, function () {}); } catch (e) {} // if the page ignores the link's code
+        try { Lampa.Utils.copyTextToClipboard(c.user_code, function () { Lampa.Noty.show(T('Код скопирован')); }, function () {}); } catch (e) {} // if the page ignores the link's code
         if (window.AndroidJS && AndroidJS.openBrowser) AndroidJS.openBrowser(link); else window.open(link, '_blank');
       });
       html.append(open);
@@ -491,7 +523,7 @@
       var interval = Math.max(1, c.interval || 5) * 1000, until = Date.now() + (c.expires_in || 1800) * 1000;
       (function poll() {
         if (closed) return;
-        if (Date.now() > until) return fail('Код истёк, попробуйте ещё раз');
+        if (Date.now() > until) return fail(T('Код истёк, попробуйте ещё раз'));
         setTimeout(function () {
           if (closed) return;
           post('/token', { device_code: c.device_code }).then(function (t) {
@@ -501,14 +533,14 @@
               closed = true;
               Lampa.Modal.close();
               Lampa.Controller.toggle('settings_component');
-              Lampa.Noty.show('Google Drive подключён, синхронизирую…');
-              sync(function (ok) { Lampa.Noty.show(ok ? 'Синхронизировано' : 'Не удалось синхронизировать'); });
+              Lampa.Noty.show(T('Google Drive подключён, синхронизирую…'));
+              sync(function (ok) { Lampa.Noty.show(ok ? T('Синхронизировано') : T('Не удалось синхронизировать')); });
               return;
             }
             var error = t.json.error;
             if (error === 'slow_down') interval += 5000;
-            else if (error === 'expired_token') return fail('Код истёк, попробуйте ещё раз');
-            else if (error === 'access_denied') return fail('Доступ не разрешён');
+            else if (error === 'expired_token') return fail(T('Код истёк, попробуйте ещё раз'));
+            else if (error === 'access_denied') return fail(T('Доступ не разрешён'));
             poll();
           }, poll);
         }, interval);
@@ -522,7 +554,7 @@
       }
     }).catch(function (e) {
       console.log('GDrive', 'sign-in', e && e.message || e);
-      Lampa.Noty.show('Google не ответил, попробуйте позже');
+      Lampa.Noty.show(T('Google не ответил, попробуйте позже'));
     });
   }
 
@@ -530,30 +562,30 @@
     var a = auth();
     signedOut();
     if (a) post('/revoke', { token: a.refresh_token || a.access_token }).catch(function () {});
-    Lampa.Noty.show('Google Drive отключён');
+    Lampa.Noty.show(T('Google Drive отключён'));
   }
 
   function synced() {
     var t = store('gdrive_synced');
-    return t ? 'Последняя синхронизация: ' + new Date(t).toLocaleString() : 'Ещё не синхронизировано';
+    return t ? T('Последняя синхронизация: ') + new Date(t).toLocaleString() : T('Ещё не синхронизировано');
   }
 
   // ---- the head's profile icon: Google Drive there too (the owner's ask, 2026-12-15) ----
   // Lampa's icon opens CUB's sign-in (not signed in) or the CUB profiles list. Our rows are added after Lampa drew its own,
   // nothing of Lampa's replaced: the list gets Google Drive items, the sign-in window a Google Drive button under it.
   function driveItems() {
-    if (!auth()) return [{ title: 'Войти в Google Drive', subtitle: 'Синхронизация с LampaX через lampax.json', gdrive: 'in' }];
+    if (!auth()) return [{ title: T('Войти в Google Drive'), subtitle: T('Синхронизация с LampaX через lampax.json'), gdrive: 'in' }];
     return [
-      { title: 'Google Drive: синхронизировать', subtitle: synced(), gdrive: 'now' },
-      { title: 'Выйти из Google Drive', gdrive: 'out' }
+      { title: T('Google Drive: синхронизировать'), subtitle: synced(), gdrive: 'now' },
+      { title: T('Выйти из Google Drive'), gdrive: 'out' }
     ];
   }
   function driveDo(what) {
     if (what === 'in') signIn();
     else if (what === 'out') signOut();
     else if (what === 'now') {
-      Lampa.Noty.show('Синхронизирую…');
-      sync(function (ok) { Lampa.Noty.show(ok ? 'Синхронизировано' : 'Не удалось синхронизировать'); });
+      Lampa.Noty.show(T('Синхронизирую…'));
+      sync(function (ok) { Lampa.Noty.show(ok ? T('Синхронизировано') : T('Не удалось синхронизировать')); });
     }
   }
   function profileHook() {
@@ -581,9 +613,9 @@
     Lampa.SettingsApi.addParam({
       component: 'account',
       param: { name: 'gdrive_account', type: 'button' },
-      field: { name: 'Войти', description: 'Синхронизация просмотров с LampaX и другими устройствами через файл lampax.json в вашем Google Drive' },
+      field: { name: T('Войти'), description: T('Синхронизация просмотров с LampaX и другими устройствами через файл lampax.json в вашем Google Drive') },
       onRender: function (item) {
-        item.find('.settings-param__name').text(auth() ? 'Выйти из Google Drive' : 'Войти в Google Drive');
+        item.find('.settings-param__name').text(auth() ? T('Выйти из Google Drive') : T('Войти в Google Drive'));
       },
       onChange: function () {
         if (auth()) signOut();
@@ -593,14 +625,14 @@
     Lampa.SettingsApi.addParam({
       component: 'account',
       param: { name: 'gdrive_now', type: 'button' },
-      field: { name: 'Синхронизировать сейчас', description: synced() },
+      field: { name: T('Синхронизировать сейчас'), description: synced() },
       onRender: function (item) {
-        item.find('.settings-param__descr').text(auth() ? synced() : 'Сначала войдите в Google Drive');
+        item.find('.settings-param__descr').text(auth() ? synced() : T('Сначала войдите в Google Drive'));
       },
       onChange: function () {
-        if (!auth()) return Lampa.Noty.show('Сначала войдите в Google Drive');
-        Lampa.Noty.show('Синхронизирую…');
-        sync(function (ok) { Lampa.Noty.show(ok ? 'Синхронизировано' : 'Не удалось синхронизировать'); });
+        if (!auth()) return Lampa.Noty.show(T('Сначала войдите в Google Drive'));
+        Lampa.Noty.show(T('Синхронизирую…'));
+        sync(function (ok) { Lampa.Noty.show(ok ? T('Синхронизировано') : T('Не удалось синхронизировать')); });
       }
     });
   }

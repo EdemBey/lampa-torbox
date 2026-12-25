@@ -9,90 +9,105 @@
 			ru: 'Поиск',
 			en: 'Search',
 			uk: 'Пошук',
+			be: 'Пошук',
 			zh: '搜索'
 		},
 		settings: {
 			ru: 'Настройки',
 			en: 'Settings',
 			uk: 'Налаштування',
+			be: 'Налады',
 			zh: '设置'
 		},
 		premium: {
 			ru: 'Премиум',
 			en: 'Premium',
 			uk: 'Преміум',
+			be: 'Прэміум',
 			zh: '高级'
 		},
 		profile: {
 			ru: 'Профиль',
 			en: 'Profile',
 			uk: 'Профіль',
+			be: 'Профіль',
 			zh: '个人资料'
 		},
 		feed: {
 			ru: 'Новости',
 			en: 'Feed',
 			uk: 'Новини',
+			be: 'Навіны',
 			zh: '饲料'
 		},
 		notice: {
 			ru: 'Уведомления',
 			en: 'Notifications',
 			uk: 'Сповіщення',
+			be: 'Апавяшчэнні',
 			zh: '通知'
 		},
 		broadcast: {
 			ru: 'Вещание', 
 			en: 'Broadcast',
 			uk: 'Мовлення',
+			be: 'Вяшчанне',
 			zh: '广播'
 		},
 		fullscreen: {
 			ru: 'Полноэкранный режим',
 			en: 'Fullscreen mode',
 			uk: 'Повноекранний режим',
+			be: 'Поўнаэкранны рэжым',
 			zh: '全屏模式'
 		},
 		reload: {
 			ru: 'Обновление страницы',
 			en: 'Page reload',
 			uk: 'Оновлення сторінки',
+			be: 'Абнаўленне старонкі',
 			zh: '页面重新加载'
 		},
 		blackfriday: {
 			ru: 'Черная пятница',
 			en: 'Black Friday',
 			uk: 'Чорна п’ятниця',
+			be: 'Чорная пятніца',
 			zh: '黑色星期五'
 		},
 		split: {
 			ru: 'Разделитель',
 			en: 'Divider',
 			uk: 'Розділювач',
+			be: 'Раздзяляльнік',
 			zh: '分隔符'
 		},
 		time: {
 			ru: 'Время',
 			en: 'Time',
 			uk: 'Годинник',
+			be: 'Час',
 			zh: '时间'
 		},
 		name_menu: {
 			ru: 'Отображать в шапке',
 			en: 'Display in header',
 			uk: 'Відображати у шапці',
+			be: 'Паказваць у шапцы',
 			zh: '在标题中显示'
 		},
 		name_plugin: {
 			ru: 'Настройка шапки',
 			en: 'Display in header',
 			uk: 'Налаштування шапки',
+			be: 'Налада шапкі',
 			zh: '帽子设置'
 		},
 		plugin_description: {
 			ru: 'Плагин для настройки шапки',
 			en: 'Plugin for customizing the header',
 			uk: 'Плагін для налаштування шапки',
+			be: 'Плагін для налады шапкі',
 			zh: '用于配置上限的插件'
 		}
 	});

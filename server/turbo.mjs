@@ -12,7 +12,7 @@ import { readBody } from './body.mjs';
 const TIMEOUT = 20000;
 const PARENT = 'https://on.kinohub.vip/'; // the site kinobox's links are issued to
 // Shown instead of obrut's player once the check passes: the phone (or the TV iframe) only had to tick the box.
-const DONE_PAGE = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Turbo</title><body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#111;color:#fff;font:600 1.3em system-ui,sans-serif;text-align:center"><div><div style="font-size:3em;color:#4caf50">✓</div>Готово, смотрите на телевизоре</div></body>';
+const DONE_PAGE = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Turbo</title><body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#111;color:#fff;font:600 1.3em system-ui,sans-serif;text-align:center"><div><div style="font-size:3em;color:#4caf50">✓</div><span id="t">Готово, смотрите на телевизоре</span></div><script>var t={en:"Done, watch on the TV",uk:"Готово, дивіться на телевізорі",be:"Гатова, глядзіце на тэлевізары"},l=(navigator.language||"ru").slice(0,2);if(l!=="ru")document.getElementById("t").textContent=t[l]||t.en</script></body>';
 
 // One user per helper: the obrut host, the approval cookies (name → value, with their expiry in ms where obrut gave one)
 // and the user agent of the browser that earned them. Kept in a file (TURBO_STATE) so a restart of the helper keeps the approval.

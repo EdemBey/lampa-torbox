@@ -3,6 +3,30 @@
 (function () {
   'use strict';
 
+  // The Russian text -> [English, Ukrainian, Belarusian]; any other interface language reads English
+  var SAY = {
+    'Русские фильмы': ['Russian films', 'Російські фільми', 'Рускія фільмы'],
+    'Русские сериалы': ['Russian series', 'Російські серіали', 'Рускія серыялы'],
+    'Русские мультфильмы': ['Russian cartoons', 'Російські мультфільми', 'Рускія мультфільмы'],
+    'ИВИ': ['IVI', 'ІВІ', 'ІВІ'],
+    'КиноПоиск': ['Kinopoisk', 'КіноПошук', 'КінаПошук'],
+    'СТС': ['STS', 'СТС', 'СТС'],
+    'ТНТ': ['TNT', 'ТНТ', 'ТНТ'],
+    'Сетка': ['Grid', 'Сітка', 'Сетка'],
+    'Список': ['List', 'Список', 'Спіс'],
+    'Русское: Интерфейс': ['Russian: view', 'Російське: інтерфейс', 'Рускае: інтэрфейс'],
+    'Сетка — страница с обложками. Список — окно со списком.': ['Grid: a page of covers. List: a window with a list.', 'Сітка — сторінка з обкладинками. Список — вікно зі списком.', 'Сетка — старонка з вокладкамі. Спіс — акно са спісам.'],
+    'Русское': ['Russian', 'Російське', 'Рускае'],
+    'Подборки русских фильмов': ['Collections of Russian films', 'Добірки російських фільмів', 'Падборкі рускіх фільмаў'],
+    'Подборки русских сериалов': ['Collections of Russian series', 'Добірки російських серіалів', 'Падборкі рускіх серыялаў'],
+    'Русские новинки на главной': ['New Russian titles on the main screen', 'Російські новинки на головній', 'Рускія навінкі на галоўнай'],
+    'Показывать подборки русских новинок на главной странице. После изменения параметра приложение нужно перезапустить (работает только с TMDB)': ['Rows of new Russian titles on the main screen. Restart the app after changing this (works with TMDB only)', 'Показувати добірки російських новинок на головній сторінці. Після зміни параметра застосунок треба перезапустити (працює лише з TMDB)', 'Паказваць падборкі рускіх навінак на галоўнай старонцы. Пасля змены параметра праграму трэба перазапусціць (працуе толькі з TMDB)']
+  };
+  function T(ru) {
+    var lang = Lampa.Storage.get('language', 'ru'), said = SAY[ru];
+    return lang === 'ru' || !said ? ru : said[lang === 'uk' ? 1 : lang === 'be' ? 2 : 0];
+  }
+
   Lampa.Platform.tv();
 
   function initPlugin() {
@@ -56,7 +80,7 @@
       { title: 'ТНТ',                img: 'https://edembey.github.io/lampa-torbox/plugin/img/rus/tnt.jpg',        svg: tntSvg },
     ].map(function(item) {
       var newItem = {
-        title: item.title,
+        title: T(item.title), // item.title is the key below
         img: item.img,
         svg: item.svg
       };
@@ -82,12 +106,12 @@
       param: {
         name: 'rus_movie_view',
         type: 'select',
-        values: { grid: 'Сетка', list: 'Список' },
+        values: { grid: T('Сетка'), list: T('Список') },
         default: 'grid'
       },
       field: {
-        name: 'Русское: Интерфейс',
-        description: 'Сетка — страница с обложками. Список — окно со списком.'
+        name: T('Русское: Интерфейс'),
+        description: T('Сетка — страница с обложками. Список — окно со списком.')
       },
       onRender: function(item) {
         setTimeout(function() {
@@ -145,9 +169,9 @@
     var menuIconSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="1.2em" height="1.2em" viewBox="0 0 48 48"><g fill="none" stroke="currentColor" stroke-width="4"><path stroke-linejoin="round" d="M24 44c11.046 0 20-8.954 20-20S35.046 4 24 4S4 12.954 4 24s8.954 20 20 20Z"/><path stroke-linejoin="round" d="M24 18a3 3 0 1 0 0-6a3 3 0 0 0 0 6Zm0 18a3 3 0 1 0 0-6a3 3 0 0 0 0 6Zm-9-9a3 3 0 1 0 0-6a3 3 0 0 0 0 6Zm18 0a3 3 0 1 0 0-6a3 3 0 0 0 0 6Z"/><path stroke-linecap="round" d="M24 44h20"/></g></svg>';
 
     var menuItem = $(
-      '<li class="menu__item selector">' +
+      '<li class="menu__item selector" data-action="lx_rus">' +
         '<div class="menu__ico">' + menuIconSvg + '</div>' +
-        '<div class="menu__text">Русское</div>' +
+        '<div class="menu__text">' + T('Русское') + '</div>' +
       '</li>'
     );
 
@@ -157,7 +181,7 @@
       if (view === 'grid') {
         Lampa.Activity.push({
           url: '',
-          title: 'Русское',
+          title: T('Русское'),
           component: 'rus_movie_grid',
           page: 1,
         });
@@ -169,7 +193,7 @@
         });
 
         Lampa.Select.show({
-          title: 'Русское',
+          title: T('Русское'),
           items: items,
           onSelect: function(selected) {
             var index = items.indexOf(selected);
@@ -258,7 +282,7 @@
           },
           function(cb) {
             q.get('discover/movie?vote_average.gte=5&vote_average.lte=9.5&with_original_language=ru&sort_by=primary_release_date.desc&primary_release_date.lte=' + todayStr, params, function(data) {
-              data.title = Lampa.Lang.translate('Русские фильмы');
+              data.title = Lampa.Lang.translate(T('Русские фильмы'));
               data.small = true;
               data.wide = true;
               data.results.forEach(function(item) {
@@ -270,7 +294,7 @@
           },
           function(cb) {
             q.get('discover/tv?with_original_language=ru&sort_by=first_air_date.desc&air_date.lte=' + todayStr, params, function(data) {
-              data.title = Lampa.Lang.translate('Русские сериалы');
+              data.title = Lampa.Lang.translate(T('Русские сериалы'));
               cb(data);
             }, cb);
           },
@@ -282,7 +306,7 @@
           },
           function(cb) {
             q.get('discover/movie?vote_average.gte=5&vote_average.lte=9.5&with_genres=16&with_original_language=ru&sort_by=primary_release_date.desc&primary_release_date.lte=' + todayStr, params, function(data) {
-              data.title = Lampa.Lang.translate('Русские мультфильмы');
+              data.title = Lampa.Lang.translate(T('Русские мультфильмы'));
               data.collection = true;
               data.line_type = 'collection';
               cb(data);
@@ -302,14 +326,14 @@
           },
           function(cb) {
             q.get('discover/movie?primary_release_date.gte=' + dateStart2 + '&primary_release_date.lte=' + dateEnd2 + '&vote_average.gte=5&vote_average.lte=9.5&with_original_language=ru&sort_by=' + randomSort2, params, function(data) {
-              data.title = Lampa.Lang.translate('Подборки русских фильмов');
+              data.title = Lampa.Lang.translate(T('Подборки русских фильмов'));
               data.line_type = 'top';
               cb(data);
             }, cb);
           },
           function(cb) {
             q.get('discover/tv?first_air_date.gte=' + dateStart1 + '&first_air_date.lte=' + dateEnd1 + '&with_networks=2493|2859|4085|3923|3871|3827|5806|806|1191&sort_by=' + randomSort1, params, function(data) {
-              data.title = Lampa.Lang.translate('Подборки русских сериалов');
+              data.title = Lampa.Lang.translate(T('Подборки русских сериалов'));
               data.line_type = 'top';
               cb(data);
             }, cb);
@@ -354,7 +378,7 @@
           },
           function(cb) {
             q.get('discover/tv?with_networks=3827&sort_by=first_air_date.desc&air_date.lte=' + todayStr, params, function(data) {
-              data.title = Lampa.Lang.translate('КиноПоиск');
+              data.title = Lampa.Lang.translate(T('КиноПоиск'));
               cb(data);
             }, cb);
           },
@@ -372,13 +396,13 @@
           },
           function(cb) {
             q.get('discover/tv?with_networks=806&sort_by=first_air_date.desc&air_date.lte=' + todayStr, params, function(data) {
-              data.title = Lampa.Lang.translate('СТС');
+              data.title = Lampa.Lang.translate(T('СТС'));
               cb(data);
             }, cb);
           },
           function(cb) {
             q.get('discover/tv?with_networks=1191&sort_by=first_air_date.desc&air_date.lte=' + todayStr, params, function(data) {
-              data.title = Lampa.Lang.translate('ТНТ');
+              data.title = Lampa.Lang.translate(T('ТНТ'));
               cb(data);
             }, cb);
           },
@@ -468,8 +492,8 @@
         default: false
       },
       field: {
-        name: 'Русские новинки на главной',
-        description: 'Показывать подборки русских новинок на главной странице. После изменения параметра приложение нужно перезапустить (работает только с TMDB)'
+        name: T('Русские новинки на главной'),
+        description: T('Показывать подборки русских новинок на главной странице. После изменения параметра приложение нужно перезапустить (работает только с TMDB)')
       },
       onRender: function(item) {
         setTimeout(function() {

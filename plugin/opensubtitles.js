@@ -1,5 +1,35 @@
 (function () {
   'use strict';
+
+  // The Russian text -> [English, Ukrainian, Belarusian]; any other interface language reads English
+  var SAY = {
+    'Выберите хотя бы один язык': ['Pick at least one language', 'Виберіть хоча б одну мову', 'Выберыце хаця б адну мову'],
+    'Не удалось понять, какая это серия': ['Could not tell which episode this is', 'Не вдалося зрозуміти, яка це серія', 'Не ўдалося зразумець, якая гэта серыя'],
+    'Ищу субтитры': ['Looking for subtitles', 'Шукаю субтитри', 'Шукаю субтытры'],
+    ' к S': [' for S', ' до S', ' да S'],
+    'Субтитры не найдены': ['No subtitles found', 'Субтитри не знайдено', 'Субтытры не знойдзены'],
+    'Найденные субтитры не удалось добавить к этому видео': ['The subtitles found could not be added to this video', 'Знайдені субтитри не вдалося додати до цього відео', 'Знойдзеныя субтытры не ўдалося дадаць да гэтага відэа'],
+    'Субтитры найдены, они в меню субтитров': ['Subtitles found: they are in the subtitles menu', 'Субтитри знайдено, вони в меню субтитрів', 'Субтытры знойдзены, яны ў меню субтытраў'],
+    'Языки субтитров': ['Subtitle languages', 'Мови субтитрів', 'Мовы субтытраў'],
+    'Искать': ['Search', 'Шукати', 'Шукаць'],
+    'Субтитры': ['Subtitles', 'Субтитри', 'Субтытры'],
+    'Пункт «Найти субтитры» в меню субтитров плеера': ['Find subtitles in the player\'s subtitles menu', 'Пункт «Знайти субтитри» в меню субтитрів плеєра', 'Пункт «Знайсці субтытры» ў меню субтытраў плэера'],
+    'Популярное с субтитрами': ['Popular with subtitles', 'Популярне із субтитрами', 'Папулярнае з субтытрамі'],
+    'Популярные фильмы, для которых есть субтитры на ваших языках: ряд на главной и вкладка в поиске (вкладка — после перезапуска).': ['Popular films with subtitles in your languages: a main-screen row and a search tab (the tab after a restart).', 'Популярні фільми, для яких є субтитри вашими мовами: ряд на головній і вкладка в пошуку (вкладка — після перезапуску).', 'Папулярныя фільмы, для якіх ёсць субтытры на вашых мовах: рад на галоўнай і ўкладка ў пошуку (укладка — пасля перазапуску).'],
+    'Предпочитаемые языки': ['Preferred languages', 'Бажані мови', 'Пажаданыя мовы'],
+    'На каких языках искать субтитры. Те же языки можно выбрать в плеере перед поиском.': ['Which languages to look for subtitles in. The same can be picked in the player before a search.', 'Якими мовами шукати субтитри. Ті самі мови можна вибрати в плеєрі перед пошуком.', 'На якіх мовах шукаць субтытры. Тыя ж мовы можна выбраць у плэеры перад пошукам.'],
+    'OpenSubtitles API key (необязательно)': ['OpenSubtitles API key (optional)', 'OpenSubtitles API key (необов’язково)', 'OpenSubtitles API key (неабавязкова)'],
+    'Ключ OpenSubtitles.com. На LampaX сервере задаётся через OPENSUBTITLES_API_KEY.': ['An OpenSubtitles.com key. On a LampaX server it is set with OPENSUBTITLES_API_KEY.', 'Ключ OpenSubtitles.com. На сервері LampaX задається через OPENSUBTITLES_API_KEY.', 'Ключ OpenSubtitles.com. На серверы LampaX задаецца праз OPENSUBTITLES_API_KEY.'],
+    'Адрес сервера субтитров': ['Subtitle server address', 'Адреса сервера субтитрів', 'Адрас сервера субтытраў'],
+    'Оставьте пустым для адреса из настройки Lampac/Alloha.': ['Leave empty to use the address from the Lampac/Alloha setting.', 'Залиште порожнім для адреси з налаштування Lampac/Alloha.', 'Пакіньце пустым для адраса з налады Lampac/Alloha.'],
+    'Нет популярных фильмов с вашими субтитрами': ['No popular films with your subtitles', 'Немає популярних фільмів із вашими субтитрами', 'Няма папулярных фільмаў з вашымі субтытрамі'],
+    'Поиск фильмов с вашими субтитрами...': ['Looking for films with your subtitles...', 'Пошук фільмів із вашими субтитрами...', 'Пошук фільмаў з вашымі субтытрамі...'],
+    'Выберите языки в настройках субтитров': ['Pick languages in the subtitle settings', 'Виберіть мови в налаштуваннях субтитрів', 'Выберыце мовы ў наладах субтытраў']
+  };
+  function T(ru) {
+    var lang = Lampa.Storage.get('language', 'ru'), said = SAY[ru];
+    return lang === 'ru' || !said ? ru : said[lang === 'uk' ? 1 : lang === 'be' ? 2 : 0];
+  }
   if (window.lampa_opensubtitles_ready) return;
   window.lampa_opensubtitles_ready = true;
 
@@ -245,7 +275,7 @@
     // online_mod's «S2 / Серия 3 - Name» (formatEpisodeTitle), «Сезон 2 / 5 серия»; the word for an episode is in any language
     m = /(?:^|[^a-zа-яё0-9])(?:S|сезон|season)\s*(\d{1,3}) \/ \D*(\d{1,4})/i.exec(s);
     if (m) return { season: number(m[1]), episode: number(m[2]) };
-    m = /(?:сезон|season)\s*(\d+).*?(?:серия|episode|эпизод)\s*(\d+)/i.exec(s);
+    m = /(?:сезон|season)\s*(\d+).*?(?:серия|серія|серыя|episode|эпизод|епізод|эпізод)\s*(\d+)/i.exec(s);
     return m ? { season: number(m[1]), episode: number(m[2]) } : null;
   }
   function metadata(item, card) {
@@ -575,22 +605,22 @@
   function searchSubtitles() {
     Lampa.Controller.toggle('player_panel');
     var langs = languageList();
-    if (!langs.length) return Lampa.Noty.show('Выберите хотя бы один язык');
+    if (!langs.length) return Lampa.Noty.show(T('Выберите хотя бы один язык'));
     if (!current) return;
     var playback = current;
     var my = session;
     var meta = metadata(playback.data);
-    if (meta && meta.mediaType === 'tv' && !(meta.season && meta.episode)) return Lampa.Noty.show('Не удалось понять, какая это серия');
+    if (meta && meta.mediaType === 'tv' && !(meta.season && meta.episode)) return Lampa.Noty.show(T('Не удалось понять, какая это серия'));
     var mine = playback.search = {}; // a new search replaces the one still running
-    Lampa.Noty.show('Ищу субтитры' + (meta && meta.episode ? ' к S' + meta.season + ' E' + meta.episode : '') + '…');
+    Lampa.Noty.show(T('Ищу субтитры') + (meta && meta.episode ? T(' к S') + meta.season + ' E' + meta.episode : '') + '…');
     resolveMetadata(meta, function (resolved) {
       searchMeta(resolved, langs, function (results) {
         if (playback.search !== mine) return;
         applySearch(resolved, results, my, function () {
-          if (!openSubs.length) return Lampa.Noty.show('Субтитры не найдены');
-          if (!playback.installed) return Lampa.Noty.show('Найденные субтитры не удалось добавить к этому видео');
+          if (!openSubs.length) return Lampa.Noty.show(T('Субтитры не найдены'));
+          if (!playback.installed) return Lampa.Noty.show(T('Найденные субтитры не удалось добавить к этому видео'));
           if (Lampa.Controller.enabled().name === 'player_panel') $('.player-panel__subs').trigger('hover:enter');
-          else Lampa.Noty.show('Субтитры найдены, они в меню субтитров');
+          else Lampa.Noty.show(T('Субтитры найдены, они в меню субтитров'));
         });
       });
     });
@@ -761,8 +791,8 @@
     var rank = function (row) { var at = order.indexOf(row.language); return at < 0 ? order.length : at; };
     rows.sort(function (a, b) { return rank(a) - rank(b) || a.title.localeCompare(b.title, storage('language', 'ru')); });
     Lampa.Select.show({
-      title: 'Языки субтитров',
-      items: (go ? [{ title: 'Искать', onSelect: go }] : []).concat(rows),
+      title: T('Языки субтитров'),
+      items: (go ? [{ title: T('Искать'), onSelect: go }] : []).concat(rows),
       onCheck: function (row) {
         var next = languageList().filter(function (lang) { return lang !== row.language; });
         if (row.checked) next.push(row.language);
@@ -778,13 +808,13 @@
   function addSettings() {
     if (!Lampa.SettingsApi) return;
     if (!document.getElementById('opensubs-style')) { var css = document.createElement('style'); css.id = 'opensubs-style'; css.textContent = '.opensubs-track-flag{width:28px;height:18px;object-fit:cover;border-radius:4px;vertical-align:-4px;margin-right:.55em;box-shadow:0 1px 3px rgba(0,0,0,.35)}'; document.head.appendChild(css); }
-    Lampa.SettingsApi.addComponent({ component: 'opensubtitles', name: 'Субтитры', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16v11H4z"/><path d="M8 20h8M12 16v4"/><path d="M7 9h10M7 12h6"/></svg>' });
-    Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_enabled', type: 'trigger', default: true }, field: { name: 'Субтитры', description: 'Пункт «Найти субтитры» в меню субтитров плеера' } });
-    Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_home_enabled', type: 'trigger', default: false }, field: { name: 'Популярное с субтитрами', description: 'Популярные фильмы, для которых есть субтитры на ваших языках: ряд на главной и вкладка в поиске (вкладка — после перезапуска).' } });
-    Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_languages_picker', type: 'button' }, field: { name: 'Предпочитаемые языки', description: 'На каких языках искать субтитры. Те же языки можно выбрать в плеере перед поиском.' }, onRender: function (item) { item.find('.settings-param__value').text(languageList().map(function (x) { return x.toUpperCase(); }).join(', ')); }, onChange: function () { chooseLanguages(); } });
+    Lampa.SettingsApi.addComponent({ component: 'opensubtitles', name: T('Субтитры'), icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16v11H4z"/><path d="M8 20h8M12 16v4"/><path d="M7 9h10M7 12h6"/></svg>' });
+    Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_enabled', type: 'trigger', default: true }, field: { name: T('Субтитры'), description: T('Пункт «Найти субтитры» в меню субтитров плеера') } });
+    Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_home_enabled', type: 'trigger', default: false }, field: { name: T('Популярное с субтитрами'), description: T('Популярные фильмы, для которых есть субтитры на ваших языках: ряд на главной и вкладка в поиске (вкладка — после перезапуска).') } });
+    Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_languages_picker', type: 'button' }, field: { name: T('Предпочитаемые языки'), description: T('На каких языках искать субтитры. Те же языки можно выбрать в плеере перед поиском.') }, onRender: function (item) { item.find('.settings-param__value').text(languageList().map(function (x) { return x.toUpperCase(); }).join(', ')); }, onChange: function () { chooseLanguages(); } });
     Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_provider_title', type: 'title' }, field: { name: 'OpenSubtitles' } });
-    Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_api_key', type: 'input', values: '', default: '', placeholder: 'API key' }, field: { name: 'OpenSubtitles API key (необязательно)' , description: 'Ключ OpenSubtitles.com. На LampaX сервере задаётся через OPENSUBTITLES_API_KEY.' } });
-    Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_server', type: 'input', values: '', default: '', placeholder: 'http://192.168.1.50:8790' }, field: { name: 'Адрес сервера субтитров', description: 'Оставьте пустым для адреса из настройки Lampac/Alloha.' } });
+    Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_api_key', type: 'input', values: '', default: '', placeholder: 'API key' }, field: { name: T('OpenSubtitles API key (необязательно)') , description: T('Ключ OpenSubtitles.com. На LampaX сервере задаётся через OPENSUBTITLES_API_KEY.') } });
+    Lampa.SettingsApi.addParam({ component: 'opensubtitles', param: { name: 'opensubtitles_server', type: 'input', values: '', default: '', placeholder: 'http://192.168.1.50:8790' }, field: { name: T('Адрес сервера субтитров'), description: T('Оставьте пустым для адреса из настройки Lampac/Alloha.') } });
   }
   function searchPublic(item, done) {
     done = typeof done === 'function' ? done : function () {};
@@ -878,7 +908,7 @@
     Lampa.__opensubtitlesHomeRow = true;
     Lampa.ContentRows.add({
       name: 'opensubtitles_popular',
-      title: '\u041f\u043e\u043f\u0443\u043b\u044f\u0440\u043d\u043e\u0435 \u0441 \u0441\u0443\u0431\u0442\u0438\u0442\u0440\u0430\u043c\u0438',
+      title: T('Популярное с субтитрами'),
       screen: 'main',
       index: 5,
       call: function () {
@@ -887,7 +917,7 @@
         return function (done) {
           searchPopularWithSubtitles(function (rows) {
             if (!rows.length) return done();
-            done({ title: '\u041f\u043e\u043f\u0443\u043b\u044f\u0440\u043d\u043e\u0435 \u0441 \u0441\u0443\u0431\u0442\u0438\u0442\u0440\u0430\u043c\u0438', results: rows, total: rows.length, total_pages: 1, page: 1 });
+            done({ title: T('Популярное с субтитрами'), results: rows, total: rows.length, total_pages: 1, page: 1 });
           });
         };
       }
@@ -899,18 +929,18 @@
     if (!Lampa.Search || typeof Lampa.Search.addSource !== 'function' || !Lampa.Search.listener || popularSource) return;
     popularSource = {
       title: '',
-      params: { lazy: true, card_view: 6, nofound: '\u041d\u0435\u0442 \u043f\u043e\u043f\u0443\u043b\u044f\u0440\u043d\u044b\u0445 \u0444\u0438\u043b\u044c\u043c\u043e\u0432 \u0441 \u0432\u0430\u0448\u0438\u043c\u0438 \u0441\u0443\u0431\u0442\u0438\u0442\u0440\u0430\u043c\u0438' },
+      params: { lazy: true, card_view: 6, nofound: T('Нет популярных фильмов с вашими субтитрами') },
       search: function (params, done) {
         searchPopularWithSubtitles(function (rows) {
-          var group = { title: '\u041f\u043e\u043f\u0443\u043b\u044f\u0440\u043d\u043e\u0435 \u0441 \u0441\u0443\u0431\u0442\u0438\u0442\u0440\u0430\u043c\u0438', type: 'mixed', results: rows, total: rows.length, total_pages: 1 };
+          var group = { title: T('Популярное с субтитрами'), type: 'mixed', results: rows, total: rows.length, total_pages: 1 };
           done(rows.length ? [group] : []);
         });
       }
     };
     function updateTitle() {
       var languages = languageList();
-      popularSource.title = '\u041f\u043e\u043f\u0443\u043b\u044f\u0440\u043d\u043e\u0435 \u0441 \u0441\u0443\u0431\u0442\u0438\u0442\u0440\u0430\u043c\u0438' + (languages.length ? ' · ' + languages.map(function (lang) { return lang.toUpperCase(); }).join(', ') : '');
-      popularSource.params.start_typing = languages.length ? '\u041f\u043e\u0438\u0441\u043a \u0444\u0438\u043b\u044c\u043c\u043e\u0432 \u0441 \u0432\u0430\u0448\u0438\u043c\u0438 \u0441\u0443\u0431\u0442\u0438\u0442\u0440\u0430\u043c\u0438...' : '\u0412\u044b\u0431\u0435\u0440\u0438\u0442\u0435 \u044f\u0437\u044b\u043a\u0438 \u0432 \u043d\u0430\u0441\u0442\u0440\u043e\u0439\u043a\u0430\u0445 \u0441\u0443\u0431\u0442\u0438\u0442\u0440\u043e\u0432';
+      popularSource.title = T('Популярное с субтитрами') + (languages.length ? ' · ' + languages.map(function (lang) { return lang.toUpperCase(); }).join(', ') : '');
+      popularSource.params.start_typing = languages.length ? T('Поиск фильмов с вашими субтитрами...') : T('Выберите языки в настройках субтитров');
     }
     updateTitle();
     Lampa.Search.addSource(popularSource);

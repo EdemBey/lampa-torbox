@@ -3,14 +3,72 @@
 // Nothing else changed.
 (function () {
     "use strict";
+
+    // The Russian text -> [English, Ukrainian, Belarusian]; any other interface language reads English
+    var SAY = {
+      'Статистика': ['Statistics', 'Статистика', 'Статыстыка'],
+      'Плагин для ведения статистики использования Лампы': ['Keeps statistics of how Lampa is used', 'Плагін для ведення статистики використання Lampa', 'Плагін для вядзення статыстыкі выкарыстання Lampa'],
+      'Отладка': ['Debugging', 'Налагодження', 'Адладка'],
+      'Удалить кэш': ['Delete the cache', 'Видалити кеш', 'Выдаліць кэш'],
+      'Данные плагина Статистика удалены': ['Statistics plugin data deleted', 'Дані плагіна Статистика видалено', 'Даныя плагіна Статыстыка выдалены'],
+      'Отсутствуют данные для отображения статистики': ['No data to show statistics', 'Немає даних для показу статистики', 'Няма даных для паказу статыстыкі'],
+      'Статистика ': ['Statistics ', 'Статистика ', 'Статыстыка '],
+      'Создать кнопку в шапке': ['Add a header button', 'Створити кнопку в шапці', 'Стварыць кнопку ў шапцы'],
+      'первый фильм {y} года': ['first film of {y}', 'перший фільм {y} року', 'першы фільм {y} года'],
+      'фильм просмотрен': ['film watched', 'фільм переглянуто', 'фільм прагледжаны'],
+      'фильма просмотрено': ['films watched', 'фільми переглянуто', 'фільмы прагледжана'],
+      'фильмов просмотрено': ['films watched', 'фільмів переглянуто', 'фільмаў прагледжана'],
+      'Просмотренные фильмы': ['Watched films', 'Переглянуті фільми', 'Прагледжаныя фільмы'],
+      'фильм': ['film', 'фільм', 'фільм'],
+      'фильма': ['films', 'фільми', 'фільмы'],
+      'фильмов': ['films', 'фільмів', 'фільмаў'],
+      ' с оценкой': [' rated', ' з оцінкою', ' з ацэнкай'],
+      'Фильмы с оценкой': ['Rated films', 'Фільми з оцінкою', 'Фільмы з ацэнкай'],
+      'фильм недосмотрен': ['film not finished', 'фільм недодивлено', 'фільм прагледжаны не да канца'],
+      'фильма недосмотрено': ['films not finished', 'фільми недодивлено', 'фільмы прагледжана не да канца'],
+      'фильмов недосмотрено': ['films not finished', 'фільмів недодивлено', 'фільмаў прагледжана не да канца'],
+      'Недосмотренные фильмы': ['Unfinished films', 'Недодивлені фільми', 'Фільмы, прагледжаныя не да канца'],
+      'карточка фильма просмотрена': ['film page opened', 'картку фільму переглянуто', 'картка фільма прагледжана'],
+      'карточки фильмов просмотрено': ['film pages opened', 'картки фільмів переглянуто', 'карткі фільмаў прагледжана'],
+      'карточек фильмов просмотрено': ['film pages opened', 'карток фільмів переглянуто', 'картак фільмаў прагледжана'],
+      'Просмотренные карточки': ['Opened pages', 'Переглянуті картки', 'Прагледжаныя карткі'],
+      'самый популярный жанр': ['most popular genre', 'найпопулярніший жанр', 'самы папулярны жанр'],
+      'самая частая реакция': ['most frequent reaction', 'найчастіша реакція', 'самая частая рэакцыя'],
+      'самый популярный день для просмотра фильмов': ['most popular day for watching films', 'найпопулярніший день для перегляду фільмів', 'самы папулярны дзень для прагляду фільмаў'],
+      'самый популярный месяц для просмотра фильмов': ['most popular month for watching films', 'найпопулярніший місяць для перегляду фільмів', 'самы папулярны месяц для прагляду фільмаў'],
+      ' ч.': [' h', ' год', ' г'],
+      'общее время просмотра фильмов': ['total time spent watching films', 'загальний час перегляду фільмів', 'агульны час прагляду фільмаў'],
+      'самый длинный просмотренный фильм (': ['longest film watched (', 'найдовший переглянутий фільм (', 'самы доўгі прагледжаны фільм ('],
+      ' мин.)': [' min)', ' хв)', ' хв)'],
+      'нет данных': ['no data', 'немає даних', 'няма даных'],
+      'данные появляются после некоторого времени использования Лампы': ['data appears after Lampa has been used for a while', 'дані з’являються після певного часу використання Lampa', 'даныя з’яўляюцца пасля некаторага часу выкарыстання Lampa'],
+      'О плагине': ['About the plugin', 'Про плагін', 'Пра плагін'],
+      'версия': ['version', 'версія', 'версія'],
+      'Плагин Статистика: режим разработчика включен': ['Statistics plugin: developer mode on', 'Плагін Статистика: режим розробника увімкнено', 'Плагін Статыстыка: рэжым распрацоўшчыка ўключаны'],
+      'Плагин Статистика: режим разработчика выключен': ['Statistics plugin: developer mode off', 'Плагін Статистика: режим розробника вимкнено', 'Плагін Статыстыка: рэжым распрацоўшчыка выключаны'],
+      'Итоги {y} года с Лампой': ['{y} with Lampa', 'Підсумки {y} року з Lampa', 'Вынікі {y} года з Lampa'],
+      'Ссылка на итоги года скопирована в буфер обмена': ['The link to the year\'s results is copied to the clipboard', 'Посилання на підсумки року скопійовано в буфер обміну', 'Спасылка на вынікі года скапіравана ў буфер абмену'],
+      'анализируем данные': ['analysing the data', 'аналізуємо дані', 'аналізуем даныя'],
+      'считаем фильмы': ['counting films', 'рахуємо фільми', 'лічым фільмы'],
+      'складываем время': ['adding up the time', 'додаємо час', 'складаем час'],
+      'отправляем данные': ['sending the data', 'надсилаємо дані', 'адпраўляем даныя'],
+      'генерируем страницу с итогами': ['building the results page', 'генеруємо сторінку з підсумками', 'генеруем старонку з вынікамі'],
+      'создаем QR': ['making a QR code', 'створюємо QR', 'ствараем QR'],
+      'Отсутствуют данные для формирования итогов': ['No data for the year\'s results', 'Немає даних для формування підсумків', 'Няма даных для фарміравання вынікаў'],
+      'не удалось загрузить данные в Gist': ['could not upload the data to Gist', 'не вдалося завантажити дані в Gist', 'не ўдалося загрузіць даныя ў Gist']
+    };
+    function T(ru) {
+      var lang = Lampa.Storage.get('language', 'ru'), said = SAY[ru];
+      return lang === 'ru' || !said ? ru : said[lang === 'uk' ? 1 : lang === 'be' ? 2 : 0];
+    }
     var pluginSVG =
     '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 24 24" fill="currentColor"><path d="M6 21H3a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1zm7 0h-3a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v17a1 1 0 0 1-1 1zm7 0h-3a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1z"/></svg>';
 
     var manifest = {
         type: "other",
         version: "0.2.8",
-        name: "Статистика",
-        description: "Плагин для ведения статистики использования Лампы",
+        name: T('Статистика'),
+        description: T('Плагин для ведения статистики использования Лампы'),
         component: "stats",
     };
 
@@ -414,7 +472,7 @@
         Lampa.SettingsApi.addComponent({
             component: "stats",
             icon: pluginSVG,
-            name: "Статистика",
+            name: T('Статистика'),
         });
 
     // TEMP - doesn't work
@@ -457,7 +515,7 @@
                 type: 'title'
             },
             field: {
-                name: 'Отладка',
+                name: T('Отладка'),
             }
         });  
 
@@ -467,12 +525,12 @@
                 type: "button",
             },
             field: {
-                name: "Удалить кэш",
+                name: T('Удалить кэш'),
             },
             onChange: function () {
                 Lampa.Storage.set("stats_movies_watched", {});
                 Lampa.Storage.set("stats_gists", {});
-                Lampa.Noty.show("Данные плагина Статистика удалены");
+                Lampa.Noty.show(T('Данные плагина Статистика удалены'));
             }
         });
 
@@ -487,7 +545,7 @@
             onChange: function () {
                 var stats = Lampa.Storage.get("stats_movies_watched");
                 if (!stats) {
-                    Lampa.Noty.show("Отсутствуют данные для отображения статистики");
+                    Lampa.Noty.show(T('Отсутствуют данные для отображения статистики'));
                 } else {
                     var result = analyzeMovies(stats, currentYear); // always display current year data
                     var result_str = JSON.stringify(result, null, 2);
@@ -496,7 +554,7 @@
                     var modal = $('<div class="about"><div class="about__rules"><pre>' + result_str + "</pre></div></div>");
 
                     Lampa.Modal.open({
-                        title: "Статистика " + currentYear,
+                        title: T('Статистика ') + currentYear,
                         html: modal,
                         size: "medium",
                         onBack: function () {
@@ -514,7 +572,7 @@
                 type: "button",
             },
             field: {
-                name: "Создать кнопку в шапке",
+                name: T('Создать кнопку в шапке'),
             },
             onChange: function () {
                 addHeadButton();
@@ -527,7 +585,7 @@
                 type: 'title'
             },
             field: {
-                name: 'Статистика',
+                name: T('Статистика'),
             }
         });          
     }
@@ -541,6 +599,7 @@
      */
     function getNumEnding(iNumber, aEndings) {
         var sEnding, i;
+        if (!Lampa.Lang.selected(['ru', 'uk', 'be'])) return aEndings[iNumber === 1 ? 0 : 2];
         iNumber = iNumber % 100;
         if (iNumber >= 11 && iNumber <= 19) {
             sEnding = aEndings[2];
@@ -579,7 +638,7 @@
                 },
                 field: {
                     name: result["firstMovieOfYear"].movie.t,
-                    description: "первый фильм 2025 года",
+                    description: T('первый фильм {y} года').replace('{y}', currentYear),
                 }
             });
         } catch (err) {
@@ -658,12 +717,12 @@
                 },
                 field: {
                     name: result["watchedMovies"].count,
-                    description: getNumEnding(result["watchedMovies"].count, ["фильм просмотрен", "фильма просмотрено", "фильмов просмотрено"]),
+                    description: getNumEnding(result["watchedMovies"].count, [T('фильм просмотрен'), T('фильма просмотрено'), T('фильмов просмотрено')]),
                 },
                 onChange: function () {
                     Lampa.Activity.push({
                         url: '',
-                        title: 'Просмотренные фильмы',
+                        title: T('Просмотренные фильмы'),
                         component: 'stats_watched_movies',
                         page: 1
                     });        
@@ -683,12 +742,12 @@
                 },
                 field: {
                     name: result["moviesWithReactions"],
-                    description: getNumEnding(result["moviesWithReactions"].count, ["фильм", "фильма", "фильмов"]) + " с оценкой",
+                    description: getNumEnding(result["moviesWithReactions"], [T('фильм'), T('фильма'), T('фильмов')]) + T(' с оценкой'),
                 },
                 onChange: function () {
                     Lampa.Activity.push({
                         url: '',
-                        title: 'Фильмы с оценкой',
+                        title: T('Фильмы с оценкой'),
                         component: 'stats_watched_movies_with_reactions',
                         page: 1
                     });                    
@@ -707,12 +766,12 @@
                 },
                 field: {
                     name: result["unwatchedMovies"].count,
-                    description: getNumEnding(result["unwatchedMovies"].count, ["фильм недосмотрен", "фильма недосмотрено", "фильмов недосмотрено"]),
+                    description: getNumEnding(result["unwatchedMovies"].count, [T('фильм недосмотрен'), T('фильма недосмотрено'), T('фильмов недосмотрено')]),
                 },
                 onChange: function () {
                     Lampa.Activity.push({
                         url: '',
-                        title: 'Недосмотренные фильмы',
+                        title: T('Недосмотренные фильмы'),
                         component: 'stats_unwatched_movies',
                         page: 1
                     });                    
@@ -732,12 +791,12 @@
                 },
                 field: {
                     name: result["cardsViewedOnly"].count,
-                    description: getNumEnding(result["cardsViewedOnly"].count, ["карточка фильма просмотрена", "карточки фильмов просмотрено", "карточек фильмов просмотрено"]),
+                    description: getNumEnding(result["cardsViewedOnly"].count, [T('карточка фильма просмотрена'), T('карточки фильмов просмотрено'), T('карточек фильмов просмотрено')]),
                 },
                 onChange: function () {
                     Lampa.Activity.push({
                         url: '',
-                        title: 'Просмотренные карточки',
+                        title: T('Просмотренные карточки'),
                         component: 'stats_cards_viewed_only',
                         page: 1
                     });                    
@@ -755,7 +814,7 @@
                 },
                 field: {
                     name: result["topGenre"].genre,
-                    description: "самый популярный жанр",
+                    description: T('самый популярный жанр'),
                 }
             });
         } catch (err) {
@@ -771,7 +830,7 @@
                     },
                     field: {
                         name: Lampa.Lang.translate("reactions_" + result["mostPopularReaction"]).toLowerCase(),
-                        description: "самая частая реакция",
+                        description: T('самая частая реакция'),
                     }
                 });
             } else {
@@ -790,7 +849,7 @@
                     },
                     field: {
                         name: result["mostPopularDay"],
-                        description: "самый популярный день для просмотра фильмов",
+                        description: T('самый популярный день для просмотра фильмов'),
                     }
                 });
             } else {
@@ -809,7 +868,7 @@
                     },
                     field: {
                         name: result["mostPopularMonth"],
-                        description: "самый популярный месяц для просмотра фильмов",
+                        description: T('самый популярный месяц для просмотра фильмов'),
                     }
                 });
             } else {
@@ -826,8 +885,8 @@
                     type: "static",
                 },
                 field: {
-                    name: result["totalTime"] + " ч.",
-                    description: "общее время просмотра фильмов",
+                    name: result["totalTime"] + T(' ч.'),
+                    description: T('общее время просмотра фильмов'),
                 }
             });
         } catch (err) {
@@ -842,7 +901,7 @@
                 },
                 field: {
                     name: result["maxTimeMovie"].movie.t,
-                    description: "самый длинный просмотренный фильм (" + result["maxTimeMovie"].time + " мин.)",
+                    description: T('самый длинный просмотренный фильм (') + result["maxTimeMovie"].time + T(' мин.)'),
                 }
             });
         } catch (err) {
@@ -855,8 +914,8 @@
                 type: "static",
             },
             field: {
-                name: "нет данных",
-                description: "данные появляются после некоторого времени использования Лампы",
+                name: T('нет данных'),
+                description: T('данные появляются после некоторого времени использования Лампы'),
             }
         });
     }
@@ -867,7 +926,7 @@
             type: 'title'
         },
         field: {
-            name: 'О плагине',
+            name: T('О плагине'),
         }
     });  
     var enableDebugModeCounter = 0;
@@ -878,16 +937,16 @@
         },
         field: {
             name: manifest.version,
-            description: "версия"
+            description: T('версия')
         },
         onChange: function () {
             enableDebugModeCounter++;
             if (enableDebugModeCounter == 7) {
                 statsDebug = Lampa.Storage.get("stats_debug", false);
                 if (!statsDebug) {
-                    Lampa.Noty.show("Плагин Статистика: режим разработчика включен");
+                    Lampa.Noty.show(T('Плагин Статистика: режим разработчика включен'));
                 } else {
-                    Lampa.Noty.show("Плагин Статистика: режим разработчика выключен");
+                    Lampa.Noty.show(T('Плагин Статистика: режим разработчика выключен'));
                 }
                 Lampa.Storage.set("stats_debug", !statsDebug);
                 enableDebugModeCounter = 0;
@@ -933,7 +992,7 @@
 
                         // display modal and progress bar there
                         Lampa.Modal.open({
-                            title: 'Итоги ' + statsYear + ' года с Лампой',
+                            title: T('Итоги {y} года с Лампой').replace('{y}', statsYear),
                             html: modal,
                             size: 'medium',
                             onBack: function () {
@@ -943,7 +1002,7 @@
 
                         try {
                             Lampa.Utils.copyTextToClipboard(url, function () {});
-                            Lampa.Noty.show("Ссылка на итоги года скопирована в буфер обмена");
+                            Lampa.Noty.show(T('Ссылка на итоги года скопирована в буфер обмена'));
                         } catch (e) {}
 
 
@@ -954,7 +1013,7 @@
 
                         // display modal and progress bar there
                         Lampa.Modal.open({
-                            title: 'Итоги ' + statsYear + ' года с Лампой',
+                            title: T('Итоги {y} года с Лампой').replace('{y}', statsYear),
                             html: modal,
                             size: 'medium',
                             onBack: function () {
@@ -962,7 +1021,7 @@
                             },
                         });
 
-                        var texts = ["анализируем данные", "считаем фильмы", "складываем время", "отправляем данные", "генерируем страницу с итогами", "создаем QR"];
+                        var texts = [T('анализируем данные'), T('считаем фильмы'), T('складываем время'), T('отправляем данные'), T('генерируем страницу с итогами'), T('создаем QR')];
                         var currentIndex = 0;
 
                         function updateText() {
@@ -990,7 +1049,7 @@
                         var stats_movies_analyzed = null;
                         var stats_movies = Lampa.Storage.get("stats_movies_watched");
                         if (!stats_movies) {
-                            updateLoader(intervalId, "Отсутствуют данные для формирования итогов");
+                            updateLoader(intervalId, T('Отсутствуют данные для формирования итогов'));
                         } else {
                             stats_movies_analyzed = analyzeMovies(stats_movies, statsYear);
                         }
@@ -1019,7 +1078,7 @@
                                         updateLoader(intervalId, url);
                                         try {
                                             Lampa.Utils.copyTextToClipboard(url, function () {});
-                                            Lampa.Noty.show("Ссылка на итоги года скопирована в буфер обмена");
+                                            Lampa.Noty.show(T('Ссылка на итоги года скопирована в буфер обмена'));
                                         } catch (e) {}
 
                                         var imgElement = document.querySelector(".stats__qr");
@@ -1031,13 +1090,13 @@
                                         Lampa.Storage.set("stats_gists", gists);
                                     } else {
                                         console.log("Stats", "Failed to add gist", data);
-                                        updateLoader(intervalId, "не удалось загрузить данные в Gist");
+                                        updateLoader(intervalId, T('не удалось загрузить данные в Gist'));
                                     }
                                 },
                                 function (data) {
                                     // error
                                     console.log("Stats", "Failed to create gist", data);
-                                    updateLoader(intervalId, "не удалось загрузить данные в Gist");
+                                    updateLoader(intervalId, T('не удалось загрузить данные в Gist'));
                                 },
                                 JSON.stringify({
                                     files: {

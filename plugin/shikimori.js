@@ -3,6 +3,20 @@
 (function () {
   'use strict';
 
+  // The Russian text -> [English, Ukrainian, Belarusian]; any other interface language reads English
+  var SAY = {
+    'Шикимори': ['Shikimori', 'Шікіморі', 'Шыкіморы'],
+    'Только Шикимори на аниме': ['Only Shikimori on anime', 'Лише Шікіморі на аніме', 'Толькі Шыкіморы на анімэ'],
+    'Только TMDB': ['Only TMDB', 'Лише TMDB', 'Толькі TMDB'],
+    'Показывать оба': ['Show both', 'Показувати обидва', 'Паказваць абодва'],
+    'Рейтинг аниме': ['Anime rating', 'Рейтинг аніме', 'Рэйтынг анімэ'],
+    'Какую оценку показывать на постерах и в карточке аниме': ['Which score to show on posters and on an anime page', 'Яку оцінку показувати на постерах і в картці аніме', 'Якую ацэнку паказваць на постарах і ў картцы анімэ']
+  };
+  function T(ru) {
+    var lang = Lampa.Storage.get('language', 'ru'), said = SAY[ru];
+    return lang === 'ru' || !said ? ru : said[lang === 'uk' ? 1 : lang === 'be' ? 2 : 0];
+  }
+
   if (window.shikimori_rating_plugin) return;
   window.shikimori_rating_plugin = true;
 
@@ -138,7 +152,7 @@
   function addSetting() {
     Lampa.SettingsApi.addComponent({
       component: 'shikimori',
-      name: 'Шикимори',
+      name: T('Шикимори'),
       icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="M8 15c1 1.5 2.5 2 4 2s3-.8 3-2.3S13.5 12.6 12 12s-3-1-3-2.5S10.5 7 12 7s2.6.5 3.4 1.6"/></svg>'
     });
     Lampa.SettingsApi.addParam({
@@ -147,15 +161,15 @@
         name: 'shikimori_mode',
         type: 'select',
         values: {
-          shiki: 'Только Шикимори на аниме',
-          tmdb: 'Только TMDB',
-          both: 'Показывать оба'
+          shiki: T('Только Шикимори на аниме'),
+          tmdb: T('Только TMDB'),
+          both: T('Показывать оба')
         },
         'default': 'shiki'
       },
       field: {
-        name: 'Рейтинг аниме',
-        description: 'Какую оценку показывать на постерах и в карточке аниме'
+        name: T('Рейтинг аниме'),
+        description: T('Какую оценку показывать на постерах и в карточке аниме')
       }
     });
   }

@@ -2,6 +2,65 @@
 (function () {
   'use strict';
 
+  // The Russian text -> [English, Ukrainian, Belarusian]; any other interface language reads English
+  var SAY = {
+    'Тени': ['Shadows', 'Тіні', 'Цені'],
+    'Тени карточек, панелей, кнопок и текста': ['Shadows of cards, panels, buttons and text', 'Тіні карток, панелей, кнопок і тексту', 'Цені картак, панэляў, кнопак і тэксту'],
+    'Размытие': ['Blur', 'Розмиття', 'Размыццё'],
+    'Размытие фона за панелью меню, описанием и полноэкранным описанием': ['Background blur behind the menu, the description and the full-screen description', 'Розмиття фону за панеллю меню, описом і повноекранним описом', 'Размыццё фону за панэллю меню, апісаннем і поўнаэкранным апісаннем'],
+    'Эффекты фона': ['Background effects', 'Ефекти фону', 'Эфекты фону'],
+    'Яркость фона и затемняющие градиенты поверх него (в том числе запекание)': ['Background brightness and the darkening gradients over it (baking included)', 'Яскравість фону та затемнювальні градієнти поверх нього (зокрема запікання)', 'Яркасць фону і зацямняльныя градыенты паверх яго (у тым ліку запяканне)'],
+    'Скругления': ['Rounded corners', 'Заокруглення', 'Закругленні'],
+    'Скруглённые углы карточек, кнопок, плашек и рамки фокуса': ['Rounded corners of cards, buttons, badges and the focus frame', 'Заокруглені кути карток, кнопок, плашок і рамки фокуса', 'Закругленыя вуглы картак, кнопак, плашак і рамкі фокусу'],
+    'Маски': ['Masks', 'Маски', 'Маскі'],
+    'Плавное растворение края афиши и фона страницы карточки': ['The soft fade of the billboard edge and of the title page background', 'Плавне розчинення краю афіші та фону сторінки картки', 'Плаўнае растварэнне краю афішы і фону старонкі карткі'],
+    'Тема оформления': ['Theme', 'Тема оформлення', 'Тэма афармлення'],
+    'Включить тему': ['Use the theme', 'Увімкнути тему', 'Уключыць тэму'],
+    'Редизайн интерфейса, быстрая смена фона, полноэкранное описание': ['Redesigned interface, quick background change, full-screen description', 'Редизайн інтерфейсу, швидка зміна фону, повноекранний опис', 'Рэдызайн інтэрфейсу, хуткая змена фону, поўнаэкраннае апісанне'],
+    'Ультра': ['Ultra', 'Ультра', 'Ультра'],
+    'Фулл': ['Full', 'Фул', 'Фул'],
+    'Медиум': ['Medium', 'Медіум', 'Медыум'],
+    'Лайт': ['Light', 'Лайт', 'Лайт'],
+    'Пресет оформления': ['Theme preset', 'Пресет оформлення', 'Прэсет афармлення'],
+    'Ультра — всё на максимум. Фулл — всё включено. Медиум — без афиши, снег есть. Лайт — без эффектов, снег без оседания': ['Ultra: everything at maximum. Full: everything on. Medium: no billboard, with snow. Light: no effects, snow does not settle', 'Ультра — усе на максимум. Фул — усе увімкнено. Медіум — без афіші, сніг є. Лайт — без ефектів, сніг без осідання', 'Ультра — усё на максімум. Фул — усё ўключана. Медыум — без афішы, снег ёсць. Лайт — без эфектаў, снег без асядання'],
+    'Постер на карточке': ['Poster on the title page', 'Постер на картці', 'Постар на картцы'],
+    'Маленький постер рядом с названием': ['A small poster by the title', 'Маленький постер поруч із назвою', 'Маленькі постар побач з назвай'],
+    'Афиша на главной': ['Billboard on the main screen', 'Афіша на головній', 'Афіша на галоўнай'],
+    'Описание и рейтинги выбранной карточки над рядами': ['Description and ratings of the selected card above the rows', 'Опис і рейтинги вибраної картки над рядами', 'Апісанне і рэйтынгі выбранай карткі над радамі'],
+    'Авто': ['Auto', 'Авто', 'Аўта'],
+    'Карточек в ряду': ['Cards in a row', 'Карток у ряду', 'Картак у радзе'],
+    'Сколько постеров умещается в ряд. Авто: по размеру афиши. Меньше 9 — карточки крупнее афиши, и она скрывается. Телефон: свой вид сеткой': ['How many posters fit in a row. Auto: by the billboard size. Below 9 the cards are too big for the billboard and it hides. A phone has its own grid', 'Скільки постерів уміщається в ряд. Авто: за розміром афіші. Менше 9 — картки більші за афішу, і вона ховається. Телефон: свій вигляд сіткою', 'Колькі постараў змяшчаецца ў рад. Аўта: па памеры афішы. Менш за 9 — карткі буйнейшыя за афішу, і яна хаваецца. Тэлефон: свой выгляд сеткай'],
+    'Цвет фона': ['Background color', 'Колір фону', 'Колер фону'],
+    'Тёмный градиент там, где нет картинки фильма.': ['The dark gradient where there is no film picture.', 'Темний градієнт там, де немає зображення фільму.', 'Цёмны градыент там, дзе няма выявы фільма.'],
+    'Качество': ['Quality', 'Якість', 'Якасць'],
+    'Оптимизированное': ['Optimized', 'Оптимізована', 'Аптымізаваная'],
+    'Максимум': ['Maximum', 'Максимум', 'Максімум'],
+    'Качество фона': ['Background quality', 'Якість фону', 'Якасць фону'],
+    'Максимум: яркость и затемнение считаются вживую, картинка в оригинальном разрешении': ['Maximum: brightness and darkening are computed live, the picture in its original resolution', 'Максимум: яскравість і затемнення рахуються наживо, зображення в оригінальній роздільності', 'Максімум: яркасць і зацямненне лічацца ўжывую, выява ў арыгінальнай раздзяляльнасці'],
+    'Качество теней': ['Shadow quality', 'Якість тіней', 'Якасць ценяў'],
+    'Максимум: настоящие тени с плавным ростом при фокусе': ['Maximum: real shadows that grow smoothly on focus', 'Максимум: справжні тіні з плавним зростанням під час фокуса', 'Максімум: сапраўдныя цені з плаўным ростам пры фокусе'],
+    'Качество снега': ['Snow quality', 'Якість снігу', 'Якасць снегу'],
+    'Максимум: 60 кадров, полное разрешение и густой снег даже на ТВ': ['Maximum: 60 frames, full resolution and thick snow even on a TV', 'Максимум: 60 кадрів, повна роздільність і густий сніг навіть на ТБ', 'Максімум: 60 кадраў, поўная раздзяляльнасць і густы снег нават на ТБ'],
+    'Низкое': ['Low', 'Низька', 'Нізкая'],
+    'Среднее': ['Medium', 'Середня', 'Сярэдняя'],
+    'Высокое': ['High', 'Висока', 'Высокая'],
+    'Качество гирлянды': ['Garland quality', 'Якість гірлянди', 'Якасць гірлянды'],
+    'Сила свечения лампочек': ['How strongly the bulbs glow', 'Сила світіння лампочок', 'Сіла свячэння лямпачак'],
+    'Снег и гирлянда': ['Snow and garland', 'Сніг і гірлянда', 'Снег і гірлянда'],
+    'Снег': ['Snow', 'Сніг', 'Снег'],
+    'Идёт на главной и в карточке, стряхивается на телефоне': ['Falls on the main screen and the title page; shake a phone to drop it', 'Іде на головній і в картці, струшується на телефоні', 'Ідзе на галоўнай і ў картцы, страсаецца на тэлефоне'],
+    'Снег оседает': ['Snow settles', 'Сніг осідає', 'Снег асядае'],
+    'Снежинки копятся на шапке карточек: на слабом ТВ лучше выключить': ['Flakes pile up on top of the cards: better off on a weak TV', 'Сніжинки накопичуються зверху карток: на слабкому ТБ краще вимкнути', 'Сняжынкі назапашваюцца зверху картак: на слабым ТБ лепш выключыць'],
+    'Гирлянда': ['Garland', 'Гірлянда', 'Гірлянда'],
+    'Полоса лампочек в шапке': ['A string of bulbs in the header', 'Смуга лампочок у шапці', 'Паласа лямпачак у шапцы'],
+    'Эффекты оформления': ['Theme effects', 'Ефекти оформлення', 'Эфекты афармлення'],
+    'КП': ['KP', 'КП', 'КП']
+  };
+  function T(ru) {
+    var lang = Lampa.Storage.get('language', 'ru'), said = SAY[ru];
+    return lang === 'ru' || !said ? ru : said[lang === 'uk' ? 1 : lang === 'be' ? 2 : 0];
+  }
+
   if (window.__lampa_theme_loaded__) return;
   window.__lampa_theme_loaded__ = true;
 
@@ -272,16 +331,16 @@
   // @module theme-ground
   // LampaX Grounds (53c4c7f) and Main.Ground (2a2d699): where no backdrop is, a dark gradient instead of flat #07080c (Theme.bg()). glow: the main one, right of the middle; second: from the bottom right (alpha in it); null: none.
   var GROUNDS = [
-    { key: 'graphite', ru: 'Графит', en: 'Graphite', glow: [30, 32, 38, 1], second: [40, 42, 50, 80 / 255] },
-    { key: 'black', ru: 'Чёрный', en: 'Black', glow: null, second: null },
-    { key: 'coal', ru: 'Уголь', en: 'Coal', glow: [36, 30, 26, 1], second: [46, 38, 32, 80 / 255] },
-    { key: 'midnight', ru: 'Полночь', en: 'Midnight', glow: [25, 32, 58, 1], second: [36, 28, 58, 96 / 255] },
-    { key: 'indigo', ru: 'Индиго', en: 'Indigo', glow: [33, 43, 85, 1], second: [52, 31, 79, 144 / 255] },
-    { key: 'violet', ru: 'Фиолетовый', en: 'Violet', glow: [40, 28, 64, 1], second: [60, 28, 60, 112 / 255] },
-    { key: 'wine', ru: 'Бордо', en: 'Wine', glow: [51, 24, 32, 1], second: [60, 26, 40, 96 / 255] },
-    { key: 'forest', ru: 'Лес', en: 'Forest', glow: [21, 41, 28, 1], second: [18, 42, 36, 80 / 255] },
-    { key: 'teal', ru: 'Бирюза', en: 'Teal', glow: [17, 42, 50, 1], second: [20, 36, 54, 80 / 255] },
-    { key: 'amber', ru: 'Янтарь', en: 'Amber', glow: [48, 36, 15, 1], second: [52, 26, 14, 80 / 255] }
+    { key: 'graphite', ru: 'Графит', en: 'Graphite', uk: 'Графіт', be: 'Графіт', glow: [30, 32, 38, 1], second: [40, 42, 50, 80 / 255] },
+    { key: 'black', ru: 'Чёрный', en: 'Black', uk: 'Чорний', be: 'Чорны', glow: null, second: null },
+    { key: 'coal', ru: 'Уголь', en: 'Coal', uk: 'Вугілля', be: 'Вугаль', glow: [36, 30, 26, 1], second: [46, 38, 32, 80 / 255] },
+    { key: 'midnight', ru: 'Полночь', en: 'Midnight', uk: 'Північ', be: 'Поўнач', glow: [25, 32, 58, 1], second: [36, 28, 58, 96 / 255] },
+    { key: 'indigo', ru: 'Индиго', en: 'Indigo', uk: 'Індиго', be: 'Індыга', glow: [33, 43, 85, 1], second: [52, 31, 79, 144 / 255] },
+    { key: 'violet', ru: 'Фиолетовый', en: 'Violet', uk: 'Фіолетовий', be: 'Фіялетавы', glow: [40, 28, 64, 1], second: [60, 28, 60, 112 / 255] },
+    { key: 'wine', ru: 'Бордо', en: 'Wine', uk: 'Бордо', be: 'Бардо', glow: [51, 24, 32, 1], second: [60, 26, 40, 96 / 255] },
+    { key: 'forest', ru: 'Лес', en: 'Forest', uk: 'Ліс', be: 'Лес', glow: [21, 41, 28, 1], second: [18, 42, 36, 80 / 255] },
+    { key: 'teal', ru: 'Бирюза', en: 'Teal', uk: 'Бірюза', be: 'Біруза', glow: [17, 42, 50, 1], second: [20, 36, 54, 80 / 255] },
+    { key: 'amber', ru: 'Янтарь', en: 'Amber', uk: 'Бурштин', be: 'Бурштын', glow: [48, 36, 15, 1], second: [52, 26, 14, 80 / 255] }
   ];
   // Grounds.of: graphite for none or a key no longer known
   function groundOf(key) {
@@ -414,67 +473,66 @@
   function addSetting() {
     if (!window.Lampa || !Lampa.SettingsApi || themeSettingsAdded) return;
     themeSettingsAdded = true;
-    Lampa.SettingsApi.addParam({ component: 'interface', param: { name: 'lampa_theme_title', type: 'title' }, field: { name: 'Тема оформления' } });
+    Lampa.SettingsApi.addParam({ component: 'interface', param: { name: 'lampa_theme_title', type: 'title' }, field: { name: T('Тема оформления') } });
     Lampa.SettingsApi.addParam({
       component: 'interface',
       param: { name: KEY, type: 'trigger', default: true },
-      field: { name: 'Включить тему', description: 'Редизайн интерфейса, быстрая смена фона, полноэкранное описание' },
+      field: { name: T('Включить тему'), description: T('Редизайн интерфейса, быстрая смена фона, полноэкранное описание') },
       onChange: apply
     });
     Lampa.SettingsApi.addParam({
       component: 'interface',
-      param: { name: 'lampa_theme_preset', type: 'select', default: 'full', values: { ultra: 'Ультра', full: 'Фулл', medium: 'Медиум', light: 'Лайт' } },
-      field: { name: 'Пресет оформления', description: 'Ультра — всё на максимум. Фулл — всё включено. Медиум — без афиши, снег есть. Лайт — без эффектов, снег без оседания' },
+      param: { name: 'lampa_theme_preset', type: 'select', default: 'full', values: { ultra: T('Ультра'), full: T('Фулл'), medium: T('Медиум'), light: T('Лайт') } },
+      field: { name: T('Пресет оформления'), description: T('Ультра — всё на максимум. Фулл — всё включено. Медиум — без афиши, снег есть. Лайт — без эффектов, снег без оседания') },
       onChange: applyPreset
     });
     Lampa.SettingsApi.addParam({
       component: 'interface',
       param: { name: 'lampa_theme_poster', type: 'trigger', default: true },
-      field: { name: 'Постер на карточке', description: 'Маленький постер рядом с названием' },
+      field: { name: T('Постер на карточке'), description: T('Маленький постер рядом с названием') },
       onChange: apply
     });
     Lampa.SettingsApi.addParam({
       component: 'interface',
       param: { name: 'lampa_theme_billboard', type: 'trigger', default: true },
-      field: { name: 'Афиша на главной', description: 'Описание и рейтинги выбранной карточки над рядами' },
+      field: { name: T('Афиша на главной'), description: T('Описание и рейтинги выбранной карточки над рядами') },
       onChange: apply
     });
     // LampaX Settings → Cards in a row (7fd1b75): Auto, or 5..10 posters across the screen
     Lampa.SettingsApi.addParam({
       component: 'interface',
-      param: { name: PER, type: 'select', default: '0', values: { 0: 'Авто', 5: '5', 6: '6', 7: '7', 8: '8', 9: '9', 10: '10' } },
-      field: { name: 'Карточек в ряду', description: 'Сколько постеров умещается в ряд. Авто: по размеру афиши. Меньше 9 — карточки крупнее афиши, и она скрывается. Телефон: свой вид сеткой' },
+      param: { name: PER, type: 'select', default: '0', values: { 0: T('Авто'), 5: '5', 6: '6', 7: '7', 8: '8', 9: '9', 10: '10' } },
+      field: { name: T('Карточек в ряду'), description: T('Сколько постеров умещается в ряд. Авто: по размеру афиши. Меньше 9 — карточки крупнее афиши, и она скрывается. Телефон: свой вид сеткой') },
       onChange: perApply
     });
     // LampaX Settings → Background color (53c4c7f): ten dark grounds where no film picture is, graphite by default. Lampa's own «Фон» (background) already switches the picture off, as LampaX's Background does
-    var ru = true, gv = {};
-    try { ru = Lampa.Storage.get('language', 'ru') === 'ru'; } catch (e) {}
-    GROUNDS.forEach(function (g) { gv[g.key] = ru ? g.ru : g.en; });
+    var lang = Lampa.Storage.get('language', 'ru'), gv = {};
+    GROUNDS.forEach(function (g) { gv[g.key] = g[lang] || g.en; });
     Lampa.SettingsApi.addParam({
       component: 'interface',
       param: { name: 'lampa_theme_ground', type: 'select', default: 'graphite', values: gv },
-      field: { name: ru ? 'Цвет фона' : 'Background color', description: ru ? 'Тёмный градиент там, где нет картинки фильма.' : 'The dark gradient where there is no film picture.' },
+      field: { name: T('Цвет фона'), description: T('Тёмный градиент там, где нет картинки фильма.') },
       onChange: apply
     });
     // Качество: «Оптимизированное» — то, что было (быстро на ТВ), «Максимум» — без оптимизаций
     function reload() { try { location.reload(); } catch (e) {} }
-    Lampa.SettingsApi.addParam({ component: 'interface', param: { name: 'lampa_theme_q_title', type: 'title' }, field: { name: 'Качество' } });
+    Lampa.SettingsApi.addParam({ component: 'interface', param: { name: 'lampa_theme_q_title', type: 'title' }, field: { name: T('Качество') } });
     [
       // BAKE_KEY был переключателем «Оптимизация отрисовки»: 'true'/'false' совпадают со старыми значениями
-      [BAKE_KEY, 'true', { 'true': 'Оптимизированное', 'false': 'Максимум' }, 'Качество фона', 'Максимум: яркость и затемнение считаются вживую, картинка в оригинальном разрешении', apply],
-      ['lampa_theme_q_shadow', 'fast', { fast: 'Оптимизированное', full: 'Максимум' }, 'Качество теней', 'Максимум: настоящие тени с плавным ростом при фокусе', apply],
-      ['snowfx_quality', 'auto', { auto: 'Авто', max: 'Максимум' }, 'Качество снега', 'Максимум: 60 кадров, полное разрешение и густой снег даже на ТВ', reload],
-      ['garlandfx_quality', '0', { 0: 'Авто', 1: 'Низкое', 2: 'Среднее', 3: 'Высокое' }, 'Качество гирлянды', 'Сила свечения лампочек', null]
+      [BAKE_KEY, 'true', { 'true': T('Оптимизированное'), 'false': T('Максимум') }, T('Качество фона'), T('Максимум: яркость и затемнение считаются вживую, картинка в оригинальном разрешении'), apply],
+      ['lampa_theme_q_shadow', 'fast', { fast: T('Оптимизированное'), full: T('Максимум') }, T('Качество теней'), T('Максимум: настоящие тени с плавным ростом при фокусе'), apply],
+      ['snowfx_quality', 'auto', { auto: T('Авто'), max: T('Максимум') }, T('Качество снега'), T('Максимум: 60 кадров, полное разрешение и густой снег даже на ТВ'), reload],
+      ['garlandfx_quality', '0', { 0: T('Авто'), 1: T('Низкое'), 2: T('Среднее'), 3: T('Высокое') }, T('Качество гирлянды'), T('Сила свечения лампочек'), null]
     ].forEach(function (q) {
       Lampa.SettingsApi.addParam({ component: 'interface', param: { name: q[0], type: 'select', default: q[1], values: q[2] }, field: { name: q[3], description: q[4] }, onChange: q[5] || undefined });
     });
     // Снег и гирлянда живут в своих плагинах, здесь только их ключи: если плагина нет, запись в storage
     // ничего не ломает, ошибки не будет
-    Lampa.SettingsApi.addParam({ component: 'interface', param: { name: 'lampa_theme_extra_title', type: 'title' }, field: { name: 'Снег и гирлянда' } });
+    Lampa.SettingsApi.addParam({ component: 'interface', param: { name: 'lampa_theme_extra_title', type: 'title' }, field: { name: T('Снег и гирлянда') } });
     [
-      ['snowfx_enabled', 'Снег', 'Идёт на главной и в карточке, стряхивается на телефоне'],
-      ['snowfx_settle', 'Снег оседает', 'Снежинки копятся на шапке карточек: на слабом ТВ лучше выключить'],
-      ['garlandfx_enabled', 'Гирлянда', 'Полоса лампочек в шапке']
+      ['snowfx_enabled', T('Снег'), T('Идёт на главной и в карточке, стряхивается на телефоне')],
+      ['snowfx_settle', T('Снег оседает'), T('Снежинки копятся на шапке карточек: на слабом ТВ лучше выключить')],
+      ['garlandfx_enabled', T('Гирлянда'), T('Полоса лампочек в шапке')]
     ].forEach(function (item) {
       try {
         Lampa.SettingsApi.addParam({
@@ -485,9 +543,9 @@
         });
       } catch (e) {}
     });
-    Lampa.SettingsApi.addParam({ component: 'interface', param: { name: 'lampa_theme_fx_title', type: 'title' }, field: { name: 'Эффекты оформления' } });
+    Lampa.SettingsApi.addParam({ component: 'interface', param: { name: 'lampa_theme_fx_title', type: 'title' }, field: { name: T('Эффекты оформления') } });
     FX.forEach(function (g) {
-      Lampa.SettingsApi.addParam({ component: 'interface', param: { name: FX_PREFIX + g.id, type: 'trigger', default: true }, field: { name: g.name, description: g.descr }, onChange: apply });
+      Lampa.SettingsApi.addParam({ component: 'interface', param: { name: FX_PREFIX + g.id, type: 'trigger', default: true }, field: { name: T(g.name), description: T(g.descr) }, onChange: apply });
     });
   }
 
@@ -803,7 +861,7 @@
     var kp = bb.kp[d.id] || {}, sh = bb.sh['tmdb_' + (tv ? 'tv' : 'movie') + '_' + d.id] || {};
     var list = [
       ['★', '#ffc83d', d.vote_average],
-      ['КП', '#ff7a1a', kp.kp || d.kp_rating],
+      [T('КП'), '#ff7a1a', kp.kp || d.kp_rating],
       ['IMDb', '#f5c518', kp.imdb || d.imdb_rating],
       ['Shiki', '#7fa8ff', sh.s]
     ], out = [];

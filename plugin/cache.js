@@ -1,6 +1,15 @@
 // Copy of https://tvigl.github.io/plugins/cache.js (tvigl), fetched 24.12.2026.
 // Changed: the 1 s wait starts when Lampa is ready; counted from load, a slow extension left the button without a header.
 (function() {
+    // The Russian text -> [English, Ukrainian, Belarusian]; any other interface language reads English
+    var SAY = {
+      '🗑 Кеш Lampa очищен': ['🗑 Lampa cache cleared', '🗑 Кеш Lampa очищено', '🗑 Кэш Lampa ачышчаны'],
+      '🗑 Локальный кеш очищен, ключей: ': ['🗑 Local cache cleared, keys: ', '🗑 Локальний кеш очищено, ключів: ', '🗑 Лакальны кэш ачышчаны, ключоў: ']
+    };
+    function T(ru) {
+      var lang = Lampa.Storage.get('language', 'ru'), said = SAY[ru];
+      return lang === 'ru' || !said ? ru : said[lang === 'uk' ? 1 : lang === 'be' ? 2 : 0];
+    }
     function start() { setTimeout(function() {
         const clearBtnId = 'CLEARCACHE';
 
@@ -96,7 +105,7 @@
                 if (Lampa && Lampa.Cache && typeof Lampa.Cache.clear === 'function') {
                     Lampa.Cache.clear();
                     setTimeout(() => {
-                        alert('🗑 Кеш Lampa очищено');
+                        alert(T('🗑 Кеш Lampa очищен'));
                         $(this).removeClass('loading');
                         setTimeout(() => location.reload(), 300);
                     }, 800);
@@ -118,7 +127,7 @@
                             localStorage.removeItem(key);
                             removed++;
                         });
-                        alert(`🗑 Локальний кеш очищено: ${removed} ключів`);
+                        alert(T('🗑 Локальный кеш очищен, ключей: ') + removed);
                         $(this).removeClass('loading');
                         setTimeout(() => location.reload(), 300);
                     }, 800);

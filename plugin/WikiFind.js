@@ -3,6 +3,18 @@
 (function () {
     'use strict';
 
+    // The Russian text -> [English, Ukrainian, Belarusian]; any other interface language reads English
+    var SAY = {
+      'Поиск в Wikipedia...': ['Searching Wikipedia...', 'Пошук у Wikipedia...', 'Пошук у Wikipedia...'],
+      'Ничего не найдено': ['Nothing found', 'Нічого не знайдено', 'Нічога не знойдзена'],
+      'Ошибка поиска': ['Search failed', 'Помилка пошуку', 'Памылка пошуку'],
+      'Используйте стрелки для прокрутки': ['Use the arrows to scroll', 'Використовуйте стрілки для прокручування', 'Выкарыстоўвайце стрэлкі для пракруткі']
+    };
+    function T(ru) {
+      var lang = Lampa.Storage.get('language', 'ru'), said = SAY[ru];
+      return lang === 'ru' || !said ? ru : said[lang === 'uk' ? 1 : lang === 'be' ? 2 : 0];
+    }
+
     function WikiSmartPlugin() {
         var ICON_WIKI = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="currentColor"><path d="M416 32h-64c-17.67 0-32 14.33-32 32s14.33 32 32 32h64c17.67 0 32 14.33 32 32v256c0 17.67-14.33 32-32 32h-64c-17.67 0-32 14.33-32 32s14.33 32 32 32h64c53.02 0 96-42.98 96-96V128c0-53.02-42.98-96-96-96zM160 32h-64C42.98 32 0 75.02 0 128v256c0 53.02 42.98 96 96 96h64c17.67 0 32-14.33 32-32s-14.33-32-32-32h-64c-17.67 0-32-14.33-32-32V128c0-17.67 14.33-32 32-32h64c17.67 0 32-14.33 32-32s-14.33-32-32-32zM256 160c-17.67 0-32 14.33-32 32v128c0 17.67 14.33 32 32 32s32-14.33 32-32V192c0-17.67-14.33-32-32-32z"/></svg>';
         var isOpened = false;
@@ -80,7 +92,7 @@
             isOpened = true;
             
             // Создаем временный лоадер
-            var loader = $('<div class="wiki-loader" style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 3000; display: flex; align-items: center; justify-content: center;"><div style="color: #fff; font-size: 1.5em; background: rgba(0,0,0,0.8); padding: 20px; border-radius: 10px; border: 1px solid #fff;">Поиск в Wikipedia...</div></div>');
+            var loader = $('<div class="wiki-loader" style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 3000; display: flex; align-items: center; justify-content: center;"><div style="color: #fff; font-size: 1.5em; background: rgba(0,0,0,0.8); padding: 20px; border-radius: 10px; border: 1px solid #fff;">' + T('Поиск в Wikipedia...') + '</div></div>');
             $('body').append(loader);
 
             var year = (movie.release_date || movie.first_air_date || '').substring(0, 4);
@@ -353,7 +365,7 @@
                 var finalResults = uniqueResults.filter(function(r) { return r.score >= 10; });
 
                 if (finalResults.length === 0) {
-                    Lampa.Noty.show('Ничего не найдено');
+                    Lampa.Noty.show(T('Ничего не найдено'));
                     isOpened = false;
                     return;
                 }
@@ -366,7 +378,7 @@
                  }
              }).fail(function() {
                  loader.remove();
-                 Lampa.Noty.show('Ошибка поиска');
+                 Lampa.Noty.show(T('Ошибка поиска'));
                  isOpened = false;
              });
         };
@@ -469,7 +481,7 @@
                                     '</div>' +
                                 '</div>' +
                                 '<div class="wiki-close-btn selector">×</div>' +
-                                '<div class="wiki-scroll-indicator" style="position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.5); color: #fff; padding: 2px 10px; border-radius: 10px; font-size: 10px; pointer-events: none; opacity: 0.7; z-index: 2006;">Используйте стрелки для прокрутки</div>' +
+                                '<div class="wiki-scroll-indicator" style="position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.5); color: #fff; padding: 2px 10px; border-radius: 10px; font-size: 10px; pointer-events: none; opacity: 0.7; z-index: 2006;">' + T('Используйте стрелки для прокрутки') + '</div>' +
                             '</div>');
 
             viewer.find('.wiki-close-btn').on('hover:enter click', function() {
