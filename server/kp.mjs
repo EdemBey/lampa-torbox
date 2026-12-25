@@ -14,11 +14,12 @@ export function nameCards(body) {
       serial: /сериал|шоу/i.test(c.category || '') }));
 }
 
-// The id in Alloha's answer to one IMDb or TMDB id. TMDB numbers films and series apart: a film for a series is another title.
-export function idCard(body, serial) {
+// The id in Alloha's answer to one IMDb or TMDB id. TMDB numbers films and series apart: a film for a series is another title,
+// and so is a card with another IMDb id.
+export function idCard(body, { serial, imdb }) {
   let d;
   try { d = JSON.parse(body)?.data; } catch { return 0; }
-  return d && !Array.isArray(d) && +d.id_kp > 0 && !!d.seasons === serial ? +d.id_kp : 0;
+  return d && !Array.isArray(d) && +d.id_kp > 0 && !!d.seasons === serial && !(imdb && d.id_imdb && d.id_imdb !== imdb) ? +d.id_kp : 0;
 }
 
 const norm = (s) => s.toLowerCase().replace(/ё/g, 'е').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -68,8 +69,8 @@ export function kpFinder(file, now = Date.now) {
     if (map.size > max) map.delete(map.keys().next().value);
   };
   const search = async (q, ask) => {
-    let kp = q.imdb ? idCard(answered(await ask('imdb=' + q.imdb)), q.serial) : 0;
-    if (!kp && q.tmdb) kp = idCard(answered(await ask('tmdb=' + q.tmdb)), q.serial);
+    let kp = q.imdb ? idCard(answered(await ask('imdb=' + q.imdb)), q) : 0;
+    if (!kp && q.tmdb) kp = idCard(answered(await ask('tmdb=' + q.tmdb)), q);
     if (kp) return [kp, true];
     return [q.name ? sureCard(nameCards(answered(await ask('list=1&name=' + encodeURIComponent(q.name)))), q) : 0, false];
   };

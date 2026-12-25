@@ -3126,14 +3126,23 @@
     // @end ru-title
 
     // @module kp-table
-    // The Kinopoisk id by the IMDb id from our own table (github.com/EdemBey/kp-mirror: Wikidata's, daily, a few KB a file).
+    // The Kinopoisk id by the TMDB id, else by the IMDb id, from our own tables (github.com/EdemBey/kp-mirror: daily, a few KB a file).
     // Asked before Kinopoisk's unofficial API, which has a daily limit and may be silent. 0: not in the table, or no answer.
     var KP_FILES = {};
     var kp_table_down = 0; // no answer: not asked for two minutes, so that no source waits for it again
-    function kpByImdb(imdb, done) {
-      var n = /^tt\d+$/.test(imdb || '') ? +imdb.slice(2) : 0;
-      if (!n) return done(0);
-      var name = ('00' + n % 1024).slice(n % 1024 > 999 ? -4 : -3);
+    function kpByTable(movie, done) {
+      var imdb = function imdb() { kpInTable('i', /^tt\d+$/.test(movie.imdb_id || '') ? +movie.imdb_id.slice(2) : 0, done); };
+      if (!kpTmdb(movie)) return imdb();
+      kpInTable(movie.name ? 't' : 'm', +movie.id, function (id) { id ? done(id) : imdb(); });
+    }
+    // The card's TMDB number; '' for a card of another catalogue
+    function kpTmdb(movie) {
+      return !movie.source || movie.source === 'tmdb' || movie.source === 'cub' ? movie.id : '';
+    }
+    // dir: m films by TMDB id, t series by TMDB id, i both by IMDb id
+    function kpInTable(dir, n, done) {
+      if (!(n > 0)) return done(0);
+      var name = dir + '/' + ('00' + n % 1024).slice(n % 1024 > 999 ? -4 : -3);
       var file = KP_FILES[name];
       if (!file && Date.now() < kp_table_down) return done(0);
       if (file) return file.wait ? file.wait.push([n, done]) : done(+file.ids[n] || 0);
@@ -3152,7 +3161,7 @@
       };
       var net = new Lampa.Reguest();
       net.timeout(5000);
-      net.silent('https://edembey.github.io/kp-mirror/i/' + name + '.json', finish, function () { finish(null); });
+      net.silent('https://edembey.github.io/kp-mirror/' + name + '.json', finish, function () { finish(null); });
     }
     // What the table lacks (new titles): the helper asks Alloha by the ids, then by the exact name and year, and remembers it
     // (server/kp.mjs). One question a card for all the sources; 0: not found, no helper or no answer.
@@ -3162,8 +3171,7 @@
       var server = helperServer();
       if (!server || !movie.id) return done(0);
       var tv = !!movie.name;
-      var tmdb = !movie.source || movie.source === 'tmdb' || movie.source === 'cub' ? movie.id : '';
-      var url = server + '/kp?type=' + (tv ? 'tv' : 'movie') + '&imdb=' + encodeURIComponent(movie.imdb_id || '') + '&tmdb=' + tmdb
+      var url = server + '/kp?type=' + (tv ? 'tv' : 'movie') + '&imdb=' + encodeURIComponent(movie.imdb_id || '') + '&tmdb=' + kpTmdb(movie)
         + '&name=' + encodeURIComponent(name || '') + '&year=' + String(movie.release_date || movie.first_air_date || '').slice(0, 4);
       var had = KP_HELPER[url];
       if (!had && Date.now() < kp_helper_down) return done(0);
@@ -3222,6 +3230,20 @@
       for (var i = 0; i < keys.length; i++) if (+c[keys[i]] > 0) return +c[keys[i]];
       return 0;
     }
+    function kpSameKind(c, type) {
+      return !type || !c.type || c.type === 'UNKNOWN' || /^(TV_SERIES|MINI_SERIES|TV_SHOW)$/.test(c.type) === (type === 'tv');
+    }
+    // the cards of the title's kind; all of them when there is none
+    function kpKind(cards, type) {
+      var same = cards.filter(function (c) { return kpSameKind(c, type); });
+      return same.length ? same : cards;
+    }
+    // The list to pick from: the title's kind, then the other kind under the exact name (KP and TMDB may disagree on it); else all.
+    function kpOffer(cards, names, type) {
+      var other = cards.filter(function (c) { return !kpSameKind(c, type) && kpAnyOf(c, names, true); });
+      var offer = cards.filter(function (c) { return kpSameKind(c, type); }).concat(other);
+      return offer.length ? offer : cards;
+    }
     // type 'tv'/'movie' (beyond LampaX, the owner's call 2026-12-18: «Одесса» 2026 among four films of that name): the KP
     // type narrows first, and an exact name among several partial ones
     function kpDecide(all, imdb, originals, title, year, type) {
@@ -3232,11 +3254,7 @@
         var t = cards.filter(function (c) { return kpFirst(c, ['imdb_id', 'imdbId']) === imdb; });
         if (t.length) { cards = t; sure = byImdb = true; }
       }
-      if (!byImdb && type) {
-        var tv = /^(TV_SERIES|MINI_SERIES|TV_SHOW)$/;
-        var t1 = cards.filter(function (c) { return c.type ? tv.test(c.type) === (type === 'tv') : true; });
-        if (t1.length) cards = t1;
-      }
+      if (!byImdb) cards = kpKind(cards, type);
       [originals, title ? [title] : []].forEach(function (ws) {
         if (!ws.length) return;
         var t2 = cards.filter(function (c) { return kpAnyOf(c, ws, false); });
@@ -3255,7 +3273,7 @@
       if (cards.length === 1 && sure && !byImdb) {
         var c = cards[0];
         if (year && kpYear(c)) sure = Math.abs(kpYear(c) - year) <= 1;
-        if (sure) sure = kpAnyOf(c, originals, true) || !!title && kpAny(c, title, true);
+        if (sure) sure = kpSameKind(c, type) && (kpAnyOf(c, originals, true) || !!title && kpAny(c, title, true));
       }
       return cards.length === 1 && sure ? kpIdOf(cards[0]) : 0;
     }
@@ -3291,12 +3309,12 @@
           done(0);
         }, net);
       };
-      if (!imdb) return byTitle();
-      kpByImdb(imdb, function (id) {
+      kpByTable(movie, function (id) {
         if (id) {
           KP_OF[key] = id;
           return done(id);
         }
+        if (!imdb) return byTitle();
         get('api/v2.2/films?imdbId=' + encodeURIComponent(imdb), function (json) {
           var items = json && json.items || [];
           if (items.length) finish(items);else byTitle();
@@ -20933,6 +20951,13 @@
               }
             }
 
+            // «Лиля» 2026 is a series and a film: the title's own kind only, unless the user searches by hand
+            if (!object.clarification && !is_imdb) {
+              var kind = object.movie.name ? 'tv' : 'movie';
+              var sure_id = kpDecide(items, '', orig_titles, query, search_year, kind);
+              return sure_id ? success(items.filter(function (c) { return kpIdOf(c) === sure_id; })) : error(kpOffer(items, orig_titles.concat(query), kind));
+            }
+
             var cards = items;
 
             if (cards.length) {
@@ -21174,7 +21199,7 @@
               _this5.extendChoice();
               sources[balanser].search(object, id);
             };
-            kpByImdb(object.movie.imdb_id, function (id) {
+            kpByTable(object.movie, function (id) {
               id || !own_title ? found(id) : kpByHelper(object.movie, query, found);
             });
           } else unknown();
