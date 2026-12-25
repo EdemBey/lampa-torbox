@@ -1,6 +1,15 @@
 (function () {
   'use strict';
 
+  // The Russian text -> [English, Ukrainian, Belarusian]; any other interface language reads English
+  var SAY = {
+    'Серий пока нет.': ['No episodes out yet.', 'Серій поки немає.', 'Серый пакуль няма.']
+  };
+  function T(ru) {
+    var lang = Lampa.Storage.get('language', 'ru'), said = SAY[ru];
+    return lang === 'ru' || !said ? ru : said[lang === 'uk' ? 1 : lang === 'be' ? 2 : 0];
+  }
+
   if (window.buttons_fix_plugin_ready) return;
   window.buttons_fix_plugin_ready = true;
 
@@ -154,8 +163,7 @@
     if (e.type !== 'complite' || !e.body || !e.data || e.body.find('.lx-no-episodes').length) return;
     var row = e.body.find('.full-start-new__buttons, .full-start__buttons').first();
     if (!row.length || !noEpisodes(e.data.movie, Lampa.Utils.countSeasons)) return;
-    var ru = ['ru', 'uk'].indexOf(Lampa.Storage.get('language', 'ru')) >= 0;
-    row.after($('<div class="lx-no-episodes" style="padding:.6em .8em;opacity:.7">' + (ru ? 'Серий пока нет.' : 'No episodes out yet.') + '</div>'));
+    row.after($('<div class="lx-no-episodes" style="padding:.6em .8em;opacity:.7">' + T('Серий пока нет.') + '</div>'));
   });
 
   var add = Lampa.Controller.add;

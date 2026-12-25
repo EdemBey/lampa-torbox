@@ -10,7 +10,7 @@ assert(from > 0 && to > from, 'billboard helpers not found in plugin/theme.js');
 let store = {};
 const Lampa = { Storage: { get: (k, d) => (k in store ? store[k] : d) } };
 const bb = { genres: { 28: 'Action', 18: 'Drama' }, kp: {}, sh: {}, cacheAt: 0 };
-const { bbRatings, bbMeta, bbCaches, bbText } = new Function('Lampa', 'bb', src.slice(from, to) + '\nreturn { bbRatings, bbMeta, bbCaches, bbText };')(Lampa, bb);
+const { bbRatings, bbMeta, bbCaches, bbText } = new Function('Lampa', 'bb', 'T', src.slice(from, to) + '\nreturn { bbRatings, bbMeta, bbCaches, bbText };')(Lampa, bb, (s) => s);
 
 const count = (html) => (html.match(/lampa-bb__r"/g) || []).length;
 

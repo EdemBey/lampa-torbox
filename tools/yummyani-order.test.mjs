@@ -6,7 +6,7 @@ const src = read('yummyani.js');
 const keyOf = 'function keyOf(card) { return card.tmdb ? card.tmdb.method + card.tmdb.id : card.kp ? "kp" + card.kp : "y" + card.id; }';
 const insideShow = 'function insideShow(card, pageKey) { return !!(card.tmdb && card.tmdb.method === "tv" && card.yani_type !== "tv" && card.yani_type !== "movie" && (card.tmdb.loose || pageKey === undefined || keyOf(card) === pageKey)); }';
 const shortTitle = 'function shortTitle(t) { return t; }';
-const { orderItems } = new Function(keyOf + insideShow + shortTitle + slice(src, 'order-merge') + 'return { orderItems };')();
+const { orderItems } = new Function('T', keyOf + insideShow + shortTitle + slice(src, 'order-merge') + 'return { orderItems };')((s) => s);
 
 const tmdb = { method: 'tv', id: 1 };
 let n = 0;

@@ -646,6 +646,7 @@
   var strip = null;
   var sub2 = null;
   var subList = [];
+  var webSubs = []; // webOS: the subtitles inside the file, a list of its own with no 'subs' event
   var subSel = null;
   var extras = []; // second, third… subtitle lines shown with the main one
   var lastJson = null; // the last TorrServer answer for the playing stream
@@ -700,119 +701,120 @@
   // ---- text ----
 
   var STR = {
-    ddd_title: ['Плеер DDD', 'DDD player'],
-    ddd_sec_keys: ['Пульт и перемотка', 'Remote and seeking'],
-    ddd_keys: ['Кнопки как в DDD', 'DDD-style keys'],
-    ddd_keys_d: ['Влево/вправо перематывают без панели, OK, вверх, CH+/CH-, «Следующая/Предыдущая»', 'Left/right seek without the panel, OK, up, CH+/CH-, next/previous'],
-    ddd_seek_step: ['Шаг перемотки, с', 'Seek step, s'],
-    ddd_ok_action: ['OK при скрытой панели', 'OK with the panel hidden'],
-    ddd_ok_both: ['Пауза и панель', 'Pause and controls'],
-    ddd_ok_pause: ['Только пауза', 'Pause only'],
-    ddd_ok_panel: ['Только панель', 'Controls only'],
-    ddd_sec_skip: ['Пропуск опенинга, эндинга, пересказа', 'Skipping openings, endings, recaps'],
-    ddd_skip: ['Кнопка пропуска', 'Skip button'],
-    ddd_skip_d: ['Сегменты от Lampa, балансеров, AniSkip и TheIntroDB; OK пропускает, пока кнопка видна', 'Segments from Lampa, balancers, AniSkip and TheIntroDB; OK skips while the button shows'],
-    ddd_skip_btn: ['Кнопка видна, с', 'Button shown for, s'],
-    ddd_skip_all: ['Весь сегмент', 'Whole segment'],
-    ddd_marks: ['Метки на полосе перемотки', 'Marks on the seek bar'],
-    ddd_aniskip: ['AniSkip (аниме)', 'AniSkip (anime)'],
-    ddd_introdb: ['TheIntroDB (сериалы)', 'TheIntroDB (series)'],
-    ddd_auto_op: ['Автопропуск опенинга', 'Auto-skip opening'],
-    ddd_auto_ed: ['Автопропуск эндинга', 'Auto-skip ending'],
-    ddd_auto_recap: ['Автопропуск пересказа', 'Auto-skip recap'],
-    ddd_auto_preview: ['Автопропуск превью', 'Auto-skip preview'],
-    ddd_off: ['Выкл', 'Off'],
-    ddd_now: ['Сразу', 'At once'],
-    ddd_sec_audio: ['Звук и просмотр', 'Audio and watching'],
-    ddd_audio_mem: ['Запоминать озвучку и субтитры', 'Remember the voice and subtitles'],
-    ddd_mem_playlist: ['В плейлисте', 'In the playlist'],
-    ddd_mem_title: ['Для тайтла', 'Per title'],
-    ddd_watched: ['Серия просмотрена с 96%', 'Episode watched from 96%'],
-    ddd_sec_sub: ['Субтитры', 'Subtitles'],
-    ddd_sub_style: ['Свой стиль субтитров', 'Own subtitle style'],
-    ddd_sub_size: ['Размер, %', 'Size, %'],
-    ddd_sub_color: ['Цвет текста', 'Text colour'],
-    ddd_sub_bg: ['Подложка', 'Background'],
-    ddd_sub_edge: ['Контур', 'Edge'],
-    ddd_sub_bottom: ['Отступ снизу, %', 'Bottom offset, %'],
-    ddd_sub_delay: ['Задержка, мс (шаг 50)', 'Delay, ms (step 50)'],
-    ddd_sub_delay_d: ['Целые секунды сдвигают реплики, доли секунды задерживают показ', 'Whole seconds shift the cues, the rest delays their appearance'],
-    ddd_white: ['Белый', 'White'],
-    ddd_yellow: ['Жёлтый', 'Yellow'],
-    ddd_green: ['Зелёный', 'Green'],
-    ddd_cyan: ['Голубой', 'Cyan'],
-    ddd_none: ['Нет', 'None'],
-    ddd_black: ['Чёрная', 'Black'],
-    ddd_dim: ['Полупрозрачная', 'Translucent'],
-    ddd_outline: ['Обводка', 'Outline'],
-    ddd_shadow: ['Тень', 'Shadow'],
-    ddd_sec_pic: ['Картинка и скорость', 'Picture and speed'],
-    ddd_aspect: ['Соотношение сторон', 'Aspect ratio'],
-    ddd_auto: ['Авто', 'Auto'],
-    ddd_zoom: ['Масштаб', 'Zoom'],
-    ddd_zoom_fit: ['Вписать', 'Fit'],
-    ddd_zoom_zoom: ['Обрезать', 'Crop'],
-    ddd_zoom_fill: ['Растянуть', 'Stretch'],
-    ddd_zoom_scale: ['Свой, %', 'Custom, %'],
-    ddd_scale: ['Свой масштаб, %', 'Custom scale, %'],
-    ddd_speed: ['Скорость', 'Speed'],
-    ddd_default: ['Как в Lampa', 'Lampa default'],
-    ddd_sec_osd: ['Экран', 'On-screen display'],
-    ddd_osd_clock: ['Часы, прозрачность', 'Clock, opacity'],
-    ddd_osd_buffer: ['Заполнение буфера', 'Buffer fill'],
-    ddd_osd_torrent: ['Статистика торрента (TorrServer)', 'Torrent stats (TorrServer)'],
-    ddd_skip_op: ['Пропустить заставку', 'Skip opening'],
-    ddd_skip_ed: ['Пропустить титры', 'Skip ending'],
-    ddd_skip_recap: ['Пропустить пересказ', 'Skip recap'],
-    ddd_skip_preview: ['Пропустить превью', 'Skip preview'],
-    ddd_ch_op: ['Опенинг', 'Opening'],
-    ddd_ch_ed: ['Эндинг', 'Ending'],
-    ddd_ch_recap: ['Пересказ', 'Recap'],
-    ddd_ch_preview: ['Превью', 'Preview'],
-    ddd_ch_episode: ['Эпизод', 'Episode'],
-    ddd_chapters: ['Главы из TorrServer (ffprobe)', 'Chapters from TorrServer (ffprobe)'],
-    ddd_chapters_d: ['Метки глав на полосе, пропуск по названиям глав, CH+/CH- по главам', 'Chapter ticks, skipping by chapter names, CH+/CH- by chapter'],
-    ddd_torrent_wait: ['Ждать предзагрузку торрента', 'Wait for the torrent preload'],
-    ddd_torrent_wait_d: ['Видео ждёт запас, пока скорость ниже битрейта; OK начинает сразу', 'The video waits for a head start while the speed is below the bitrate; OK starts at once'],
-    ddd_wait: ['До плавного старта: ~', 'Until smooth playback: ~'],
-    ddd_wait_ok: ['OK: начать сразу', 'OK: start now'],
-    ddd_min: ['мин', 'min'],
-    ddd_delay_btn: ['Задержка субтитров', 'Subtitle delay'],
-    ddd_audio_delay: ['Задержка звука', 'Audio delay'],
-    ddd_audio_delay_na: ['Недоступно для этого источника', 'Not available for this source'],
-    ddd_delay_hint: ['Влево/вправо или колесо: шаг 50 мс, у края быстрее; мышью — по полосе; OK или клик по числу: ввести мс; Назад, ✕ или клик мимо: закрыть', 'Left/right or wheel: 50 ms step, faster past the edge; mouse: on the bar; OK or click the number: type ms; Back, ✕ or click outside: close'],
-    ddd_delay_input: ['Задержка, мс', 'Delay, ms'],
-    ddd_ms: ['мс', 'ms'],
-    ddd_s: ['с', 's'],
-    ddd_h: ['ч', 'h'],
-    ddd_peers: ['пиры', 'peers'],
-    lx_m_voice: ['Озвучка', 'Voice'],
-    lx_m_quality: ['Качество', 'Quality'],
-    lx_m_smart: ['Перекодирование', 'Transcoding'],
-    lx_m_smart_mode: ['Режим', 'Mode'],
-    lx_m_smart_maxh: ['Предел качества при перекодировании', 'Transcoding quality limit'],
-    lx_smart_auto: ['Авто: только если нужно', 'Auto: only when needed'],
-    lx_smart_force: ['Всегда перекодировать', 'Always transcode'],
-    lx_smart_direct: ['Без перекодирования', 'Never transcode'],
-    lx_m_torrent: ['Торрент', 'Torrent'],
-    lx_m_torrent_none: ['Статистики пока нет', 'No stats yet'],
-    lx_m_segments: ['Сегменты', 'Segments'],
-    lx_m_segments_d: ['Опенинги, титры, реклама: автопропуск и цвета', 'Openings, endings, ads: auto-skip and colours'],
-    lx_color: ['Цвет', 'Colour'],
-    ddd_color_op: ['Цвет: опенинг', 'Colour: opening'],
-    ddd_color_ed: ['Цвет: эндинг', 'Colour: ending'],
-    ddd_color_recap: ['Цвет: пересказ', 'Colour: recap'],
-    ddd_color_preview: ['Цвет: превью', 'Colour: preview'],
-    ddd_color_ad: ['Цвет: реклама', 'Colour: ads'],
-    ddd_auto_ad: ['Автопропуск рекламы', 'Auto-skip ads'],
-    ddd_skip_ad: ['Пропустить рекламу', 'Skip the ad'],
-    ddd_ch_ad: ['Реклама', 'Ad'],
-    lx_red: ['Красный', 'Red'],
-    lx_blue: ['Синий', 'Blue'],
-    lx_purple: ['Фиолетовый', 'Purple'],
-    lx_on: ['Вкл', 'On'],
-    lx_off: ['Выкл', 'Off'],
-    ddd_buffer: ['буфер', 'buffer']
+    ddd_title: ['Плеер DDD', 'DDD player', 'Плеєр DDD', 'Плэер DDD'],
+    ddd_sec_keys: ['Пульт и перемотка', 'Remote and seeking', 'Пульт і перемотування', 'Пульт і перамотка'],
+    ddd_keys: ['Кнопки как в DDD', 'DDD-style keys', 'Кнопки як у DDD', 'Кнопкі як у DDD'],
+    ddd_keys_d: ['Влево/вправо перематывают без панели, OK, вверх, CH+/CH-, «Следующая/Предыдущая»', 'Left/right seek without the panel, OK, up, CH+/CH-, next/previous', 'Вліво/вправо перемотують без панелі, OK, вгору, CH+/CH-, «Наступна/Попередня»', 'Улева/управа перамотваюць без панэлі, OK, уверх, CH+/CH-, «Наступная/Папярэдняя»'],
+    ddd_seek_step: ['Шаг перемотки, с', 'Seek step, s', 'Крок перемотування, с', 'Крок перамоткі, с'],
+    ddd_ok_action: ['OK при скрытой панели', 'OK with the panel hidden', 'OK, коли панель прихована', 'OK, калі панэль схаваная'],
+    ddd_ok_both: ['Пауза и панель', 'Pause and controls', 'Пауза і панель', 'Паўза і панэль'],
+    ddd_ok_pause: ['Только пауза', 'Pause only', 'Лише пауза', 'Толькі паўза'],
+    ddd_ok_panel: ['Только панель', 'Controls only', 'Лише панель', 'Толькі панэль'],
+    ddd_sec_skip: ['Пропуск опенинга, эндинга, пересказа', 'Skipping openings, endings, recaps', 'Пропуск опенінгу, ендінгу, переказу', 'Пропуск опенінга, эндынга, пераказу'],
+    ddd_skip: ['Кнопка пропуска', 'Skip button', 'Кнопка пропуску', 'Кнопка пропуску'],
+    ddd_skip_d: ['Сегменты от Lampa, балансеров, AniSkip и TheIntroDB; OK пропускает, пока кнопка видна', 'Segments from Lampa, balancers, AniSkip and TheIntroDB; OK skips while the button shows', 'Сегменти від Lampa, балансерів, AniSkip і TheIntroDB; OK пропускає, поки кнопку видно', 'Сегменты ад Lampa, балансераў, AniSkip і TheIntroDB; OK прапускае, пакуль кнопка бачная'],
+    ddd_skip_btn: ['Кнопка видна, с', 'Button shown for, s', 'Кнопку видно, с', 'Кнопка бачная, с'],
+    ddd_skip_all: ['Весь сегмент', 'Whole segment', 'Увесь сегмент', 'Увесь сегмент'],
+    ddd_marks: ['Метки на полосе перемотки', 'Marks on the seek bar', 'Мітки на смузі перемотування', 'Меткі на паласе перамоткі'],
+    ddd_aniskip: ['AniSkip (аниме)', 'AniSkip (anime)', 'AniSkip (аніме)', 'AniSkip (анімэ)'],
+    ddd_introdb: ['TheIntroDB (сериалы)', 'TheIntroDB (series)', 'TheIntroDB (серіали)', 'TheIntroDB (серыялы)'],
+    ddd_auto_op: ['Автопропуск опенинга', 'Auto-skip opening', 'Автопропуск опенінгу', 'Аўтапропуск опенінга'],
+    ddd_auto_ed: ['Автопропуск эндинга', 'Auto-skip ending', 'Автопропуск ендінгу', 'Аўтапропуск эндынга'],
+    ddd_auto_recap: ['Автопропуск пересказа', 'Auto-skip recap', 'Автопропуск переказу', 'Аўтапропуск пераказу'],
+    ddd_auto_preview: ['Автопропуск превью', 'Auto-skip preview', 'Автопропуск прев’ю', 'Аўтапропуск прэв’ю'],
+    ddd_off: ['Выкл', 'Off', 'Вимк', 'Выкл'],
+    ddd_now: ['Сразу', 'At once', 'Одразу', 'Адразу'],
+    ddd_sec_audio: ['Звук и просмотр', 'Audio and watching', 'Звук і перегляд', 'Гук і прагляд'],
+    ddd_audio_mem: ['Запоминать озвучку и субтитры', 'Remember the voice and subtitles', 'Запам’ятовувати озвучку й субтитри', 'Запамінаць агучку і субтытры'],
+    ddd_mem_playlist: ['В плейлисте', 'In the playlist', 'У плейлисті', 'У плэйлісце'],
+    ddd_mem_title: ['Для тайтла', 'Per title', 'Для тайтлу', 'Для тайтла'],
+    ddd_watched: ['Серия просмотрена с 96%', 'Episode watched from 96%', 'Серію переглянуто з 96%', 'Серыя прагледжана з 96%'],
+    ddd_sec_sub: ['Субтитры', 'Subtitles', 'Субтитри', 'Субтытры'],
+    ddd_sub_style: ['Свой стиль субтитров', 'Own subtitle style', 'Свій стиль субтитрів', 'Свой стыль субтытраў'],
+    ddd_sub_size: ['Размер, %', 'Size, %', 'Розмір, %', 'Памер, %'],
+    ddd_sub_color: ['Цвет текста', 'Text colour', 'Колір тексту', 'Колер тэксту'],
+    ddd_sub_bg: ['Подложка', 'Background', 'Підкладка', 'Падкладка'],
+    ddd_sub_edge: ['Контур', 'Edge', 'Контур', 'Контур'],
+    ddd_sub_bottom: ['Отступ снизу, %', 'Bottom offset, %', 'Відступ знизу, %', 'Водступ знізу, %'],
+    ddd_sub_delay: ['Задержка, мс (шаг 50)', 'Delay, ms (step 50)', 'Затримка, мс (крок 50)', 'Затрымка, мс (крок 50)'],
+    ddd_sub_delay_d: ['Целые секунды сдвигают реплики, доли секунды задерживают показ', 'Whole seconds shift the cues, the rest delays their appearance', 'Цілі секунди зсувають репліки, частки секунди затримують показ', 'Цэлыя секунды зрушваюць рэплікі, долі секунды затрымліваюць паказ'],
+    ddd_white: ['Белый', 'White', 'Білий', 'Белы'],
+    ddd_yellow: ['Жёлтый', 'Yellow', 'Жовтий', 'Жоўты'],
+    ddd_green: ['Зелёный', 'Green', 'Зелений', 'Зялёны'],
+    ddd_cyan: ['Голубой', 'Cyan', 'Блакитний', 'Блакітны'],
+    ddd_none: ['Нет', 'None', 'Немає', 'Няма'],
+    ddd_black: ['Чёрная', 'Black', 'Чорна', 'Чорная'],
+    ddd_dim: ['Полупрозрачная', 'Translucent', 'Напівпрозора', 'Паўпразрыстая'],
+    ddd_outline: ['Обводка', 'Outline', 'Обведення', 'Абводка'],
+    ddd_shadow: ['Тень', 'Shadow', 'Тінь', 'Цень'],
+    ddd_sec_pic: ['Картинка и скорость', 'Picture and speed', 'Зображення і швидкість', 'Выява і хуткасць'],
+    ddd_aspect: ['Соотношение сторон', 'Aspect ratio', 'Співвідношення сторін', 'Суадносіны бакоў'],
+    ddd_auto: ['Авто', 'Auto', 'Авто', 'Аўта'],
+    ddd_zoom: ['Масштаб', 'Zoom', 'Масштаб', 'Маштаб'],
+    ddd_zoom_fit: ['Вписать', 'Fit', 'Вписати', 'Упісаць'],
+    ddd_zoom_zoom: ['Обрезать', 'Crop', 'Обрізати', 'Абрэзаць'],
+    ddd_zoom_fill: ['Растянуть', 'Stretch', 'Розтягнути', 'Расцягнуць'],
+    ddd_zoom_scale: ['Свой, %', 'Custom, %', 'Свій, %', 'Свой, %'],
+    ddd_scale: ['Свой масштаб, %', 'Custom scale, %', 'Свій масштаб, %', 'Свой маштаб, %'],
+    ddd_speed: ['Скорость', 'Speed', 'Швидкість', 'Хуткасць'],
+    ddd_default: ['Как в Lampa', 'Lampa default', 'Як у Lampa', 'Як у Lampa'],
+    ddd_sec_osd: ['Экран', 'On-screen display', 'Екран', 'Экран'],
+    ddd_osd_clock: ['Часы, прозрачность', 'Clock, opacity', 'Годинник, прозорість', 'Гадзіннік, празрыстасць'],
+    ddd_osd_buffer: ['Заполнение буфера', 'Buffer fill', 'Заповнення буфера', 'Запаўненне буфера'],
+    ddd_osd_torrent: ['Статистика торрента (TorrServer)', 'Torrent stats (TorrServer)', 'Статистика торента (TorrServer)', 'Статыстыка торэнта (TorrServer)'],
+    ddd_skip_op: ['Пропустить заставку', 'Skip opening', 'Пропустити заставку', 'Прапусціць застаўку'],
+    ddd_skip_ed: ['Пропустить титры', 'Skip ending', 'Пропустити титри', 'Прапусціць тытры'],
+    ddd_skip_recap: ['Пропустить пересказ', 'Skip recap', 'Пропустити переказ', 'Прапусціць пераказ'],
+    ddd_skip_preview: ['Пропустить превью', 'Skip preview', 'Пропустити прев’ю', 'Прапусціць прэв’ю'],
+    ddd_ch_op: ['Опенинг', 'Opening', 'Опенінг', 'Опенінг'],
+    ddd_ch_ed: ['Эндинг', 'Ending', 'Ендінг', 'Эндынг'],
+    ddd_ch_recap: ['Пересказ', 'Recap', 'Переказ', 'Пераказ'],
+    ddd_ch_preview: ['Превью', 'Preview', 'Прев’ю', 'Прэв’ю'],
+    ddd_ch_episode: ['Эпизод', 'Episode', 'Епізод', 'Эпізод'],
+    ddd_chapters: ['Главы из TorrServer (ffprobe)', 'Chapters from TorrServer (ffprobe)', 'Розділи з TorrServer (ffprobe)', 'Раздзелы з TorrServer (ffprobe)'],
+    ddd_chapters_d: ['Метки глав на полосе, пропуск по названиям глав, CH+/CH- по главам', 'Chapter ticks, skipping by chapter names, CH+/CH- by chapter', 'Мітки розділів на смузі, пропуск за назвами розділів, CH+/CH- по розділах', 'Меткі раздзелаў на паласе, пропуск па назвах раздзелаў, CH+/CH- па раздзелах'],
+    ddd_torrent_wait: ['Ждать предзагрузку торрента', 'Wait for the torrent preload', 'Чекати на передзавантаження торента', 'Чакаць перадзагрузку торэнта'],
+    ddd_torrent_wait_d: ['Видео ждёт запас, пока скорость ниже битрейта; OK начинает сразу', 'The video waits for a head start while the speed is below the bitrate; OK starts at once', 'Відео чекає на запас, поки швидкість нижча за бітрейт; OK починає одразу', 'Відэа чакае запас, пакуль хуткасць ніжэйшая за бітрэйт; OK пачынае адразу'],
+    ddd_wait: ['До плавного старта: ~', 'Until smooth playback: ~', 'До плавного старту: ~', 'Да плаўнага старту: ~'],
+    ddd_wait_ok: ['OK: начать сразу', 'OK: start now', 'OK: почати одразу', 'OK: пачаць адразу'],
+    ddd_min: ['мин', 'min', 'хв', 'хв'],
+    ddd_find_subs: ['Найти субтитры', 'Find subtitles', 'Знайти субтитри', 'Знайсці субтытры'],
+    ddd_delay_btn: ['Задержка субтитров', 'Subtitle delay', 'Затримка субтитрів', 'Затрымка субтытраў'],
+    ddd_audio_delay: ['Задержка звука', 'Audio delay', 'Затримка звуку', 'Затрымка гуку'],
+    ddd_audio_delay_na: ['Недоступно для этого источника', 'Not available for this source', 'Недоступно для цього джерела', 'Недаступна для гэтай крыніцы'],
+    ddd_delay_hint: ['Влево/вправо или колесо: шаг 50 мс, у края быстрее; мышью — по полосе; OK или клик по числу: ввести мс; Назад, ✕ или клик мимо: закрыть', 'Left/right or wheel: 50 ms step, faster past the edge; mouse: on the bar; OK or click the number: type ms; Back, ✕ or click outside: close', 'Вліво/вправо або коліщатко: крок 50 мс, біля краю швидше; мишею — по смузі; OK або клік на число: ввести мс; Назад, ✕ або клік повз: закрити', 'Улева/управа або колца: крок 50 мс, каля краю хутчэй; мышшу — па паласе; OK або клік па ліку: увесці мс; Назад, ✕ або клік міма: закрыць'],
+    ddd_delay_input: ['Задержка, мс', 'Delay, ms', 'Затримка, мс', 'Затрымка, мс'],
+    ddd_ms: ['мс', 'ms', 'мс', 'мс'],
+    ddd_s: ['с', 's', 'с', 'с'],
+    ddd_h: ['ч', 'h', 'год', 'г'],
+    ddd_peers: ['пиры', 'peers', 'піри', 'піры'],
+    lx_m_voice: ['Озвучка', 'Voice', 'Озвучка', 'Агучка'],
+    lx_m_quality: ['Качество', 'Quality', 'Якість', 'Якасць'],
+    lx_m_smart: ['Перекодирование', 'Transcoding', 'Перекодування', 'Перакадаванне'],
+    lx_m_smart_mode: ['Режим', 'Mode', 'Режим', 'Рэжым'],
+    lx_m_smart_maxh: ['Предел качества при перекодировании', 'Transcoding quality limit', 'Межа якості під час перекодування', 'Мяжа якасці пры перакадаванні'],
+    lx_smart_auto: ['Авто: только если нужно', 'Auto: only when needed', 'Авто: лише за потреби', 'Аўта: толькі калі трэба'],
+    lx_smart_force: ['Всегда перекодировать', 'Always transcode', 'Завжди перекодувати', 'Заўсёды перакадоўваць'],
+    lx_smart_direct: ['Без перекодирования', 'Never transcode', 'Без перекодування', 'Без перакадавання'],
+    lx_m_torrent: ['Торрент', 'Torrent', 'Торент', 'Торэнт'],
+    lx_m_torrent_none: ['Статистики пока нет', 'No stats yet', 'Статистики поки немає', 'Статыстыкі пакуль няма'],
+    lx_m_segments: ['Сегменты', 'Segments', 'Сегменти', 'Сегменты'],
+    lx_m_segments_d: ['Опенинги, титры, реклама: автопропуск и цвета', 'Openings, endings, ads: auto-skip and colours', 'Опенінги, титри, реклама: автопропуск і кольори', 'Опенінгі, тытры, рэклама: аўтапропуск і колеры'],
+    lx_color: ['Цвет', 'Colour', 'Колір', 'Колер'],
+    ddd_color_op: ['Цвет: опенинг', 'Colour: opening', 'Колір: опенінг', 'Колер: опенінг'],
+    ddd_color_ed: ['Цвет: эндинг', 'Colour: ending', 'Колір: ендінг', 'Колер: эндынг'],
+    ddd_color_recap: ['Цвет: пересказ', 'Colour: recap', 'Колір: переказ', 'Колер: пераказ'],
+    ddd_color_preview: ['Цвет: превью', 'Colour: preview', 'Колір: прев’ю', 'Колер: прэв’ю'],
+    ddd_color_ad: ['Цвет: реклама', 'Colour: ads', 'Колір: реклама', 'Колер: рэклама'],
+    ddd_auto_ad: ['Автопропуск рекламы', 'Auto-skip ads', 'Автопропуск реклами', 'Аўтапропуск рэкламы'],
+    ddd_skip_ad: ['Пропустить рекламу', 'Skip the ad', 'Пропустити рекламу', 'Прапусціць рэкламу'],
+    ddd_ch_ad: ['Реклама', 'Ad', 'Реклама', 'Рэклама'],
+    lx_red: ['Красный', 'Red', 'Червоний', 'Чырвоны'],
+    lx_blue: ['Синий', 'Blue', 'Синій', 'Сіні'],
+    lx_purple: ['Фиолетовый', 'Purple', 'Фіолетовий', 'Фіялетавы'],
+    lx_on: ['Вкл', 'On', 'Увімк', 'Укл'],
+    lx_off: ['Выкл', 'Off', 'Вимк', 'Выкл'],
+    ddd_buffer: ['буфер', 'buffer', 'буфер', 'буфер']
   };
 
   function t(key) {
@@ -822,7 +824,7 @@
   function addLang() {
     var out = {};
     Object.keys(STR).forEach(function (k) {
-      out[k] = { ru: STR[k][0], en: STR[k][1] };
+      out[k] = { ru: STR[k][0], en: STR[k][1], uk: STR[k][2], be: STR[k][3] };
     });
     Lampa.Lang.add(out);
   }
@@ -1473,7 +1475,13 @@
     subList = list;
     extras = [];
     list.forEach(function (el) {
-      el.onDraw = subDraw;
+      if (el.dddSubDraw) return;
+      var draw = el.onDraw;
+      el.onDraw = function (node, track) {
+        subDraw(node, track);
+        if (draw) draw(node, track);
+      };
+      el.dddSubDraw = true;
     });
     subMenu(list);
     var sig = loadTrack('sub');
@@ -1487,7 +1495,8 @@
     subSel = selectedSub(list);
   });
 
-  // The subtitle menu gets the delay as its first item, then «Disabled»; the list of the player stays as it is
+  // The subtitle menu gets the search (opensubtitles.js), the delay and «Disabled» on top; a video with no subtitles has the
+  // search alone. The list of the player stays as it is
   function subMenu(list) {
     if (!Lampa.PlayerPanel.setSubs) return;
     var delay = { ddd: true, index: -1, onSelect: function () { openDelay('sub'); } };
@@ -1495,7 +1504,10 @@
     var off = { ddd: true, index: -1, title: Lampa.Lang.translate('player_disabled'), onDraw: function (node) {
       node.toggleClass('selected', !selectedSub(subList));
     } };
-    Lampa.PlayerPanel.setSubs([delay, off].concat(list));
+    var find = window.OpenSubtitles && OpenSubtitles.enabled() && !iptv() && !/youtube\.com|youtu\.be/.test(work && work.url) ? [{ ddd: true, index: -1, title: t('ddd_find_subs'), onSelect: OpenSubtitles.find }] : [];
+    // LG's own rows start with their «Disabled»: the only one that turns the embedded subtitles off
+    if (webSubs.length) return Lampa.PlayerPanel.setSubs(webSubs.concat(find, list.length ? [delay] : [], list));
+    Lampa.PlayerPanel.setSubs(list.length ? find.concat([delay, off], list) : find);
   }
 
   // A subtitle choice we did not make: remembered for the next episode
@@ -1510,7 +1522,7 @@
 
   // Long press on a line of the subtitle menu adds or drops a second line (227253b)
   function subDraw(item, el) {
-    // Lampa counted the two items above in the numbering
+    // Lampa counted the items above in the numbering
     var n = subList.indexOf(el) + 1;
     item.find('.selectbox-item__title').text(function (i, tx) { return tx.replace(/^\d+/, n); });
     if (extras.some(function (x) { return x.sub === el; })) item.addClass('picked');
@@ -1944,6 +1956,7 @@
     lastJson = null;
     waitSec = 0;
     subList = [];
+    webSubs = [];
     subSel = null;
     extras = [];
     var info = DddLogic.streamInfo(data && data.url);
@@ -1958,6 +1971,7 @@
     timers.ts = setInterval(pollTorrent, 2000);
     pollTorrent();
     renderOsd();
+    subMenu([]);
   });
 
   // A new episode from a smart playlist keeps the title's audio delay
@@ -2125,8 +2139,13 @@
     Lampa.PlayerVideo.listener.follow('timeupdate', onTime);
     Lampa.PlayerVideo.listener.follow('tracks', onTracks);
     Lampa.PlayerVideo.listener.follow('subs', onSubs);
+    Lampa.PlayerVideo.listener.follow('webos_subs', guard(function (e) {
+      webSubs = e.subs || [];
+      setTimeout(guard(function () { if (work) subMenu(subList); }), 0); // Lampa sets its own menu right after this event
+    }));
     // Lampa's menu turns every track off when a main one is picked: our extra lines go with them
     if (Lampa.PlayerPanel && Lampa.PlayerPanel.listener) Lampa.PlayerPanel.listener.follow('subsview', guard(function () {
+      if (webSubs.length && selectedSub(subList)) webSubs[0].mode = 'showing'; // an added track: the embedded one goes off
       extras = [];
       renderExtras();
     }));

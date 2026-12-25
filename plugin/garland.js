@@ -192,7 +192,7 @@
 
   function shouldHideNow() {
     var h = (location.hash || '').toLowerCase();
-    var byHashSettings = (h.indexOf('settings') !== -1 || h.indexOf('настройк') !== -1 || h.indexOf('налашт') !== -1);
+    var byHashSettings = (h.indexOf('settings') !== -1 || h.indexOf('настройк') !== -1 || h.indexOf('налашт') !== -1 || h.indexOf('налад') !== -1);
     return byHashSettings || detectOverlayOpen() || detectPlayerOpen();
   }
 
@@ -208,36 +208,38 @@
   }
 
   // ======= Settings UI =======
-  // i18n: ru/en/uk for Settings items
+  // i18n: ru/en/uk/be for Settings items
   var I18N = {
-    title: { ru: 'Гирлянда', en: 'Garland', uk: 'Гірлянда' },
+    title: { ru: 'Гирлянда', en: 'Garland', uk: 'Гірлянда', be: 'Гірлянда' },
 
-    off: { ru: 'Выкл', en: 'Off', uk: 'Вимк' },
-    on:  { ru: 'Вкл',  en: 'On',  uk: 'Увімк' },
+    off: { ru: 'Выкл', en: 'Off', uk: 'Вимк', be: 'Выкл' },
+    on:  { ru: 'Вкл',  en: 'On',  uk: 'Увімк', be: 'Укл' },
 
-    enabled_name: { ru: 'Гирлянда на экранах', en: 'Garland on screens', uk: 'Гірлянда на екранах' },
+    enabled_name: { ru: 'Гирлянда на экранах', en: 'Garland on screens', uk: 'Гірлянда на екранах', be: 'Гірлянда на экранах' },
     enabled_desc: {
       ru: 'Главная / Фильмы / Сериалы / Категории (в плеере и оверлеях скрывается)',
       en: 'Home / Movies / TV Shows / Categories (hidden in player and overlays)',
-      uk: 'Головна / Фільми / Серіали / Категорії (у плеєрі та оверлеях приховується)'
+      uk: 'Головна / Фільми / Серіали / Категорії (у плеєрі та оверлеях приховується)',
+      be: 'Галоўная / Фільмы / Серыялы / Катэгорыі (у плэеры і аверлэях хаваецца)'
     },
 
-    mode_name: { ru: 'Режим отрисовки', en: 'Render mode', uk: 'Режим промальовування' },
-    mode_desc:  { ru: 'Авто: на TV/Tizen/мобиле выбирает Canvas', en: 'Auto: on TV/Tizen/mobile uses Canvas', uk: 'Авто: на TV/Tizen/мобільних вибирає Canvas' },
-    mode_auto:  { ru: 'Авто (рекомендовано)', en: 'Auto (recommended)', uk: 'Авто (рекомендовано)' },
-    mode_canvas:{ ru: 'Canvas (быстро)', en: 'Canvas (fast)', uk: 'Canvas (швидко)' },
-    mode_dom:   { ru: 'DOM (красиво, тяжелее)', en: 'DOM (pretty, heavier)', uk: 'DOM (гарно, важче)' },
+    mode_name: { ru: 'Режим отрисовки', en: 'Render mode', uk: 'Режим промальовування', be: 'Рэжым адмалёўкі' },
+    mode_desc:  { ru: 'Авто: на TV/Tizen/мобиле выбирает Canvas', en: 'Auto: on TV/Tizen/mobile uses Canvas', uk: 'Авто: на TV/Tizen/мобільних вибирає Canvas', be: 'Аўта: на TV/Tizen/мабільных выбірае Canvas' },
+    mode_auto:  { ru: 'Авто (рекомендовано)', en: 'Auto (recommended)', uk: 'Авто (рекомендовано)', be: 'Аўта (рэкамендавана)' },
+    mode_canvas:{ ru: 'Canvas (быстро)', en: 'Canvas (fast)', uk: 'Canvas (швидко)', be: 'Canvas (хутка)' },
+    mode_dom:   { ru: 'DOM (красиво, тяжелее)', en: 'DOM (pretty, heavier)', uk: 'DOM (гарно, важче)', be: 'DOM (прыгожа, цяжэй)' },
 
-    quality_name: { ru: 'Качество эффекта', en: 'Effect quality', uk: 'Якість ефекту' },
+    quality_name: { ru: 'Качество эффекта', en: 'Effect quality', uk: 'Якість ефекту', be: 'Якасць эфекту' },
     quality_desc: {
       ru: 'Влияет на нагрузку и красоту. На TV/Tizen лучше Авто/Низкое',
       en: 'Affects performance and visuals. On TV/Tizen, use Auto/Low',
-      uk: 'Впливає на навантаження та вигляд. На TV/Tizen краще Авто/Низьке'
+      uk: 'Впливає на навантаження та вигляд. На TV/Tizen краще Авто/Низьке',
+      be: 'Уплывае на нагрузку і прыгажосць. На TV/Tizen лепш Аўта/Нізкая'
     },
-    quality_auto:   { ru: 'Авто', en: 'Auto', uk: 'Авто' },
-    quality_low:    { ru: 'Низкое', en: 'Low', uk: 'Низьке' },
-    quality_medium: { ru: 'Среднее', en: 'Medium', uk: 'Середнє' },
-    quality_high:   { ru: 'Высокое', en: 'High', uk: 'Високе' }
+    quality_auto:   { ru: 'Авто', en: 'Auto', uk: 'Авто', be: 'Аўта' },
+    quality_low:    { ru: 'Низкое', en: 'Low', uk: 'Низьке', be: 'Нізкая' },
+    quality_medium: { ru: 'Среднее', en: 'Medium', uk: 'Середнє', be: 'Сярэдняя' },
+    quality_high:   { ru: 'Высокое', en: 'High', uk: 'Високе', be: 'Высокая' }
   };
 
   function getLangCode() {
@@ -259,6 +261,7 @@
 
     lang = String(lang).toLowerCase();
     if (lang.indexOf('uk') === 0 || lang.indexOf('ua') === 0) return 'uk';
+    if (lang.indexOf('be') === 0) return 'be';
     if (lang.indexOf('en') === 0) return 'en';
     return 'ru';
   }
@@ -397,7 +400,7 @@
 
   function onHashForReorder() {
     var h = (location.hash || '').toLowerCase();
-    var inSettings = (h.indexOf('settings') !== -1 || h.indexOf('настройк') !== -1 || h.indexOf('налашт') !== -1);
+    var inSettings = (h.indexOf('settings') !== -1 || h.indexOf('настройк') !== -1 || h.indexOf('налашт') !== -1 || h.indexOf('налад') !== -1);
 
     if (inSettings) startSettingsReorderWatch();
     else stopSettingsReorderWatch();
@@ -1095,7 +1098,7 @@ function drawBulb(b, w, now) {
 
       // если в настройках — периодически пробуем ещё раз (на случай ленивой отрисовки меню)
       var h = (location.hash || '').toLowerCase();
-      if (h.indexOf('settings') !== -1 || h.indexOf('настройк') !== -1) {
+      if (h.indexOf('settings') !== -1 || h.indexOf('настройк') !== -1 || h.indexOf('налашт') !== -1 || h.indexOf('налад') !== -1) {
         reorderGarlandAfterSnow();
       }
     }, 700);

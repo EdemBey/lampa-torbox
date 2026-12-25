@@ -55,6 +55,12 @@ static class LampaServer
             : Path.Combine(dir, "data");
         Directory.CreateDirectory(Path.Combine(data, "torrserver"));
         string settings = Path.Combine(data, "settings.txt");
+        string[] opensubtitles = {
+                "",
+                "# OpenSubtitles.com API consumer key (create one in your OpenSubtitles account):",
+                "#OPENSUBTITLES_API_KEY=",
+                "#OPENSUBTITLES_USER_AGENT=LampaX OpenSubtitles/1.0",
+        };
         string[] torbox = {
                 "# Ключ API TorBox (torbox.app → Settings → API Key): его сразу получит Lampa на каждом устройстве, открытая",
                 "# с адреса этого сервера (браузер, Media Station X). Ключ, введённый в Lampa вручную, важнее этого.",
@@ -73,7 +79,7 @@ static class LampaServer
                 "#TURBO_DOMAIN=",
                 "#TURBO_ID=",
                 "",
-            }.Concat(torbox).Concat(new[] {
+            }.Concat(torbox).Concat(opensubtitles).Concat(new[] {
                 "# Вход в HDrezka и токен Filmix вводятся в самой Lampa: Настройки → online_mod.",
                 "" }));
         string had = File.Exists(settings) ? File.ReadAllText(settings) : null;
@@ -83,6 +89,8 @@ static class LampaServer
             File.WriteAllText(settings, fresh);
         else if (!had.Contains("TORBOX_KEY"))
             File.AppendAllText(settings, "\r\n" + string.Join("\r\n", torbox));
+        else if (!had.Contains("OPENSUBTITLES_API_KEY"))
+            File.AppendAllText(settings, "\r\n" + string.Join("\r\n", opensubtitles));
         log = Path.Combine(data, "server.log");
         // shared: the menu opens it in Notepad while the server writes
         logw = new StreamWriter(new FileStream(log, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)) { AutoFlush = true };

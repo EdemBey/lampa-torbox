@@ -1696,7 +1696,7 @@
     // LampaX Where.ALIAS (089ac6d)
     var VOICE_ALIAS = [[/^((рус\.?|русский)\s+)?(дубляж|дублированный|dub|dubbed|dubbing)$/, 'dub'], [/^кубик в кубе$|\(kubik/, 'kubik'],
       // a language tag before it, as a source's own spelling («Eng.Original», «(PT) Original»), is still the original
-      [/^(\(?[a-z]{2,3}\)?[.\s]*)?(оригинал|оригинальный|оригинальная дорожка|original)(\s*\(|$)/, 'orig'],
+      [/^(\(?[a-z]{2,3}\)?[.\s]*)?(оригинал|оригинальный|оригинальная дорожка|оригінал|оригінальний|оригінальна доріжка|арыгінал|original)(\s*\(|$)/, 'orig'],
       // a Ukrainian dub by any spelling, Russian, Ukrainian or English
       [new RegExp('^((укр|украинский|украинская|український|українське|ukr|ukrainian|ua)\\.?\\s*)?' + '(дубльований|дубльована|дублювання|((укр|украинский|украинская|український|українське|ukr|ukrainian|ua)\\.?\\s+)' + '(дубляж|дублированный|дублированная|dub|dubbed|dubbing))$'), 'ukrdub'],
       // a voice named only by the language («Украинский», Alloha's) is the Ukrainian dub too
@@ -1707,7 +1707,7 @@
     var VOICE_WORDS = ['озвучка', 'озвучание', 'студия', 'субтитры', 'studio', 'subtitles', 'subs', 'voice', 'mvo', 'dvo', 'avo'];
     // one voice under other names, as keys (the owner's list, 2026-12-09: AniLibria is AniLiberty now)
     // «Дубляж Red Head Sound» is Red Head Sound's, a source's «Dubляж» (Latin and Cyrillic) is «Дубляж», «Яроцкий Михаил | Kyberpunk» is «Яроцкий» (8bc02cc)
-    var VOICE_SAME = { aniliberty: 'anilibria', anilibriatv: 'anilibria', anilibriatop: 'anilibria', anilibriya: 'anilibria', aniliberti: 'anilibria', anilibertytv: 'anilibria', dublyazhredheadsound: 'redheadsound', dublyazh: 'dub', yarockiymihailkyberpunk: 'yarockiy', yarockiymihail: 'yarockiy' };
+    var VOICE_SAME = { subtitri: 'субтитры', subtytry: 'субтитры', aniliberty: 'anilibria', anilibriatv: 'anilibria', anilibriatop: 'anilibria', anilibriya: 'anilibria', aniliberti: 'anilibria', anilibertytv: 'anilibria', dublyazhredheadsound: 'redheadsound', dublyazh: 'dub', yarockiymihailkyberpunk: 'yarockiy', yarockiymihail: 'yarockiy' };
     var VOICE_LAT = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'c', ч: 'ch', ш: 'sh', щ: 'sh', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya' };
     // Brackets that tag a release, not a voice (Filmix «Дубляж [1080+, Rus]»: the owner's report, 2026-12-09): quality and
     // Russian are dropped; another language stays as the voice's language, so «Дубляж [Ukr]» is not «Дубляж»
@@ -1795,6 +1795,11 @@
       var lang = x[1] ? x[1].slice(1, -1).toUpperCase() : '';
       return x[3].replace(/^\s+|\s+$/g, '') + (!lang || lang === 'RU' || lang === 'RUS' ? '' : ' (' + lang + ')');
     }
+    // the common names in the interface's language, on screen only; a studio's name is a name
+    function voiceShown(name) {
+      var key = { 'Дубляж': 'online_mod_voice_dubbed', 'Оригинал': 'online_mod_original', 'Украинский дубляж': 'online_mod_voice_ukrainian', 'Субтитры': 'online_mod_sub' }[name];
+      return key ? Lampa.Lang.translate(key) : name;
+    }
     // LampaX Where.voices (089ac6d, d7324f4): the sources' voices joined by name. found: [{src, title, voice}], src the source's id,
     // title its name for a voice with none; returns [{k, name, all: [found...]}] in the order met.
     function voiceMerge(found) {
@@ -1805,7 +1810,7 @@
         var ks = f.voice ? voiceKeys(f.voice) : ['src:' + f.src];
         // Naruto Based names its own voice-over «Dub» (languageLabel): its own voice, not the dub. Here the label comes
         // translated (online_mod_dub: ru «Озвучка», en «Dub»), the native keeps the key «Dub»
-        if (f.src === 'narutobased' && ks.length === 1 && (ks[0] === 'dub' || ks[0] === 'озвучка')) {
+        if (f.src === 'narutobased' && ks.length === 1 && (ks[0] === 'dub' || ks[0] === 'озвучка' || ks[0] === 'агучка' || ks[0] === 'aguchka')) {
           ks = ['src:' + f.src];
           name = f.title;
         }
@@ -2398,10 +2403,55 @@
       });
       if (have) setDddHeader(first, 'X-DDD-Audio', dddAscii(JSON.stringify(out)));
     }
+    // @module ddd-ids
+    // ddd_place: the item's episode as TMDB numbers it, for both subtitle searches. A timeline linked to the card is proven and
+    // wins; else the episode «Где смотреть» played the row for (ddd_pin). Lampa's split of a single season is counted back.
+    function placeItems(card, items, tmdbOf) {
+      items.forEach(function (item) {
+        if (!item) return;
+        delete item.ddd_place;
+        var view = item.timeline;
+        var line = view && view.card && view.season !== undefined ? view : view && view.ddd_pin;
+        if (!card || !line || !(Number(line.episode) > 0)) return;
+        // specials (season 0) are not part of the split
+        var place = Number(line.season) ? tmdbOf(card, Number(line.season), Number(line.episode)) : { season: 0, number: Number(line.episode) };
+        if (place.number > 0) item.ddd_place = { season: place.season, episode: place.number };
+      });
+    }
+
+    // X-DDD-Ids: TMDB's number of what DDD plays, so its «Find subtitles» needs no name. By the playlist's index as the segments are.
+    function dddIds(card, playlist) {
+      var yani = card && card.source === 'yani';
+      var id = yani ? card.tmdb && card.tmdb.id : card && (!card.source || card.source === 'tmdb' || card.source === 'cub') && card.id;
+      if (!/^\d+$/.test(String(id || ''))) return null;
+      var tv = yani ? card.tmdb.method === 'tv' : !!(card.name || card.original_name);
+      var out = {};
+      var have = false;
+      var index = 0;
+      playlist.forEach(function (item) {
+        if (!item || !item.url) return;
+        var at = String(index++);
+        if (!tv) {
+          out[at] = { tmdb: Number(id), type: 'movie' };
+          have = true;
+          return;
+        }
+        var place = item.ddd_place; // the source's own numbering may be another season's: never sent
+        if (!place) return;
+        out[at] = { tmdb: Number(id), type: 'tv', season: place.season, episode: place.episode };
+        have = true;
+      });
+      return have ? out : null;
+    }
+    // @end ddd-ids
+
     function startPlayer(first, playlist) {
       if (!first) return;
 
       first.continue_play = true;
+      var activity = Lampa.Activity && Lampa.Activity.active ? Lampa.Activity.active() : null;
+      var card = activity && (activity.movie || activity.card);
+      placeItems(card, [first].concat(playlist || []), function (c, s, e) { return watch.tmdbOf(c, s, e); });
       attachExternalQualities(first);
 
       // Voiceovers that are separate streams of one video (Alloha): DDD asks an item's own url
@@ -2411,6 +2461,12 @@
       if (isExternalAndroidPlayer() && first.voiceoverPath) setDddHeader(first, 'X-DDD-Voiceover-Path', first.voiceoverPath);
       if (isExternalAndroidPlayer()) attachSkipSegments(first, playlist && playlist.length ? playlist : [first]);
       if (isExternalAndroidPlayer()) attachAudio(first, playlist && playlist.length ? playlist : [first]);
+      if (isExternalAndroidPlayer()) {
+        var ids = dddIds(card, playlist && playlist.length ? playlist : [first]);
+        var json = ids && JSON.stringify(ids);
+        // a player that does not know the header sends it on with every video request: a huge playlist goes without it
+        if (json && json.length < 4000) setDddHeader(first, 'X-DDD-Ids', json);
+      }
 
       if (isExternalAndroidPlayer() && playlist && playlist.length > 1) {
         attachQualitySources(first, playlist);
@@ -3088,10 +3144,112 @@
 
     // The Kinopoisk id the balancers' search found for a TMDB card, this session: LampaX Mobile's Torrents hands it on
     var KP_OF = {};
-    function rememberKp(movie, found) {
+    // sure: found by the card's own title or id, so every source may ask by it; not one typed by the user or picked for one source
+    var KP_SURE = {};
+    function rememberKp(movie, found, sure) {
       var kp = found && +(found.kp_id || found.kinopoisk_id || found.kinopoiskId || found.filmId);
       if (movie && movie.id && kp > 0) KP_OF[(movie.name ? 'tv' : 'movie') + movie.id] = kp;
+      if (movie && movie.id && kp > 0 && sure) KP_SURE[(movie.name ? 'tv' : 'movie') + movie.id] = kp;
     }
+
+    // @module ru-title
+    // LampaX SearchTitles: the sources know a title by its Russian name, a card in another interface language has not got it
+    // («Severe Luxury» for «Тяжёлый люкс»). One TMDB read a card, with the alternative titles; null: nothing to change.
+    var RU_TITLES = {};
+    function ruTitle(movie, done) {
+      var source = movie && movie.source || 'tmdb';
+      var lang = Lampa.Storage.field('tmdb_lang') || Lampa.Storage.get('language', 'ru');
+      if (!movie || !movie.id || source !== 'tmdb' && source !== 'cub' || lang === 'ru' || !Lampa.TMDB) return done(null);
+      var type = movie.name || movie.original_name ? 'tv' : 'movie';
+      var had = RU_TITLES[type + movie.id];
+      if (had) return had.wait ? had.wait.push(done) : done(had.found);
+      had = RU_TITLES[type + movie.id] = { wait: [done] };
+      var finish = function finish(found, failed) {
+        var wait = had.wait;
+        had.wait = null;
+        had.found = found;
+        if (failed) delete RU_TITLES[type + movie.id];
+        wait.forEach(function (f) { f(found); });
+      };
+      var net = new Lampa.Reguest();
+      net.timeout(6000);
+      net.silent(Lampa.TMDB.api(type + '/' + movie.id + '?api_key=' + Lampa.TMDB.key() + '&language=ru-RU&append_to_response=alternative_titles'), function (json) {
+        var alt = json && json.alternative_titles || {};
+        var title = json && (json.title || json.name) || '';
+        finish(title ? { title: title, alternative: alt.results || alt.titles || [] } : null);
+      }, function () { finish(null, true); });
+    }
+    // @end ru-title
+
+    // @module kp-table
+    // The Kinopoisk id by the TMDB id, else by the IMDb id, from our own tables (github.com/EdemBey/kp-mirror: daily, a few KB a file).
+    // Asked before Kinopoisk's unofficial API, which has a daily limit and may be silent. 0: not in the table, or no answer.
+    var KP_FILES = {};
+    var kp_table_down = 0; // no answer: not asked for two minutes, so that no source waits for it again
+    function kpByTable(movie, done) {
+      var imdb = function imdb() { kpInTable('i', /^tt\d+$/.test(movie.imdb_id || '') ? +movie.imdb_id.slice(2) : 0, done); };
+      if (!kpTmdb(movie)) return imdb();
+      kpInTable(movie.name ? 't' : 'm', +movie.id, function (id) { id ? done(id) : imdb(); });
+    }
+    // The card's TMDB number; '' for a card of another catalogue
+    function kpTmdb(movie) {
+      return !movie.source || movie.source === 'tmdb' || movie.source === 'cub' ? movie.id : '';
+    }
+    // dir: m films by TMDB id, t series by TMDB id, i both by IMDb id
+    function kpInTable(dir, n, done) {
+      if (!(n > 0)) return done(0);
+      var name = dir + '/' + ('00' + n % 1024).slice(n % 1024 > 999 ? -4 : -3);
+      var file = KP_FILES[name];
+      if (!file && Date.now() < kp_table_down) return done(0);
+      if (file) return file.wait ? file.wait.push([n, done]) : done(+file.ids[n] || 0);
+      file = KP_FILES[name] = { wait: [[n, done]] };
+      var finish = function finish(ids) {
+        var wait = file.wait;
+        file.wait = null;
+        file.ids = ids || {};
+        if (!ids) {
+          delete KP_FILES[name];
+          kp_table_down = Date.now() + 120000;
+        }
+        wait.forEach(function (w) {
+          try { w[1](+file.ids[w[0]] || 0); } catch (e) {} // one source's error must not leave the others waiting
+        });
+      };
+      var net = new Lampa.Reguest();
+      net.timeout(5000);
+      net.silent('https://edembey.github.io/kp-mirror/' + name + '.json', finish, function () { finish(null); });
+    }
+    // What the table lacks (new titles): the helper asks Alloha by the ids, then by the exact name and year, and remembers it
+    // (server/kp.mjs). One question a card for all the sources; 0: not found, no helper or no answer.
+    var KP_HELPER = {};
+    var kp_helper_down = 0;
+    function kpByHelper(movie, name, done) {
+      var server = helperServer();
+      if (!server || !movie.id) return done(0);
+      var tv = !!movie.name;
+      var url = server + '/kp?type=' + (tv ? 'tv' : 'movie') + '&imdb=' + encodeURIComponent(movie.imdb_id || '') + '&tmdb=' + kpTmdb(movie)
+        + '&name=' + encodeURIComponent(name || '') + '&year=' + String(movie.release_date || movie.first_air_date || '').slice(0, 4);
+      var had = KP_HELPER[url];
+      if (!had && Date.now() < kp_helper_down) return done(0);
+      if (had) return had.wait ? had.wait.push(done) : done(had.id);
+      had = KP_HELPER[url] = { wait: [done] };
+      var finish = function finish(json) {
+        var wait = had.wait;
+        had.wait = null;
+        had.id = +(json && json.kp) || 0;
+        if (!json) {
+          delete KP_HELPER[url];
+          kp_helper_down = Date.now() + 120000;
+        }
+        wait.forEach(function (f) {
+          try { f(had.id); } catch (e) {} // one source's error must not leave the others waiting
+        });
+      };
+      var net = new Lampa.Reguest();
+      net.timeout(8000);
+      net["native"](url + helperToken(), finish, function () { finish(null); });
+    }
+    // @end kp-table
 
     // @module kp-decide
     // LampaX KpRatings.decide: the Kinopoisk card a TMDB title is, from the KP API's answer (films?imdbId= items, or
@@ -3128,6 +3286,20 @@
       for (var i = 0; i < keys.length; i++) if (+c[keys[i]] > 0) return +c[keys[i]];
       return 0;
     }
+    function kpSameKind(c, type) {
+      return !type || !c.type || c.type === 'UNKNOWN' || /^(TV_SERIES|MINI_SERIES|TV_SHOW)$/.test(c.type) === (type === 'tv');
+    }
+    // the cards of the title's kind; all of them when there is none
+    function kpKind(cards, type) {
+      var same = cards.filter(function (c) { return kpSameKind(c, type); });
+      return same.length ? same : cards;
+    }
+    // The list to pick from: the title's kind, then the other kind under the exact name (KP and TMDB may disagree on it); else all.
+    function kpOffer(cards, names, type) {
+      var other = cards.filter(function (c) { return !kpSameKind(c, type) && kpAnyOf(c, names, true); });
+      var offer = cards.filter(function (c) { return kpSameKind(c, type); }).concat(other);
+      return offer.length ? offer : cards;
+    }
     // type 'tv'/'movie' (beyond LampaX, the owner's call 2026-12-18: «Одесса» 2026 among four films of that name): the KP
     // type narrows first, and an exact name among several partial ones
     function kpDecide(all, imdb, originals, title, year, type) {
@@ -3138,11 +3310,7 @@
         var t = cards.filter(function (c) { return kpFirst(c, ['imdb_id', 'imdbId']) === imdb; });
         if (t.length) { cards = t; sure = byImdb = true; }
       }
-      if (!byImdb && type) {
-        var tv = /^(TV_SERIES|MINI_SERIES|TV_SHOW)$/;
-        var t1 = cards.filter(function (c) { return c.type ? tv.test(c.type) === (type === 'tv') : true; });
-        if (t1.length) cards = t1;
-      }
+      if (!byImdb) cards = kpKind(cards, type);
       [originals, title ? [title] : []].forEach(function (ws) {
         if (!ws.length) return;
         var t2 = cards.filter(function (c) { return kpAnyOf(c, ws, false); });
@@ -3161,7 +3329,7 @@
       if (cards.length === 1 && sure && !byImdb) {
         var c = cards[0];
         if (year && kpYear(c)) sure = Math.abs(kpYear(c) - year) <= 1;
-        if (sure) sure = kpAnyOf(c, originals, true) || !!title && kpAny(c, title, true);
+        if (sure) sure = kpSameKind(c, type) && (kpAnyOf(c, originals, true) || !!title && kpAny(c, title, true));
       }
       return cards.length === 1 && sure ? kpIdOf(cards[0]) : 0;
     }
@@ -3192,13 +3360,22 @@
         if (!title) return done(0);
         get('api/v2.1/films/search-by-keyword?keyword=' + encodeURIComponent(kpNorm(title)), function (json) {
           finish(json && json.films || []);
-        }, function () { done(0); }, net);
+        }, function () {
+          delete KP_ASKED[key]; // no answer is not «none»: asked again next time
+          done(0);
+        }, net);
       };
-      if (!imdb) return byTitle();
-      get('api/v2.2/films?imdbId=' + encodeURIComponent(imdb), function (json) {
-        var items = json && json.items || [];
-        if (items.length) finish(items);else byTitle();
-      }, byTitle, net);
+      kpByTable(movie, function (id) {
+        if (id) {
+          KP_OF[key] = id;
+          return done(id);
+        }
+        if (!imdb) return byTitle();
+        get('api/v2.2/films?imdbId=' + encodeURIComponent(imdb), function (json) {
+          var items = json && json.items || [];
+          if (items.length) finish(items);else byTitle();
+        }, byTitle, net);
+      });
     };
 
     function helperToken() {
@@ -3258,15 +3435,27 @@
     var CACHE_SIZE = 100;
     var CACHE_TIME = 1000 * 60 * 60;
 
+    // @module kp-get
+    // The API may take the connection and never answer (2026-12-24). Every source asks it twice before its own search, 15 s
+    // each time: a voice pressed in «Где смотреть» started a minute later. It answers within a second when it works, so one
+    // timeout is 6 s and then nobody asks for two minutes: the sources go on by the IMDb id.
+    var KP_TIMEOUT = 6000;
+    var KP_DOWN_MS = 120000;
+    var kp_down_until = 0;
     // net: a request of the caller's own (the «По сериям» probes run side by side; the shared one is cleared by each screen)
     function get(method, oncomplite, onerror, net) {
+      if (Date.now() < kp_down_until) return setTimeout(function () { onerror({ status: 0, statusText: 'timeout' }, 'timeout'); }, 0);
       var request = net || network$4;
+      var fail = function fail(a, c) {
+        if (a && a.statusText === 'timeout') kp_down_until = Date.now() + KP_DOWN_MS;
+        onerror(a, c);
+      };
       var use_proxy = total_cnt >= 10 && good_cnt > total_cnt / 2;
       if (!use_proxy) total_cnt++;
       var kp_prox = 'https://cors.kp556.workers.dev/';
       var url = 'https://kinopoiskapiunofficial.tech/';
       url += method;
-      request.timeout(15000);
+      request.timeout(KP_TIMEOUT);
       request.silent((use_proxy ? kp_prox : '') + url, function (json) {
         oncomplite(json);
       }, function (a, c) {
@@ -3274,22 +3463,23 @@
 
         if (use_proxy && (a.status == 429 || a.status == 451 || a.status == 0 && a.statusText !== 'timeout')) {
           proxy_cnt++;
-          request.timeout(15000);
+          request.timeout(KP_TIMEOUT);
           request.silent(kp_prox + url, function (json) {
             good_cnt++;
             oncomplite(json);
-          }, onerror, false, {
+          }, fail, false, {
             headers: {
               'X-API-KEY': Utils.decodeSecret([82, 90, 124, 99, 127, 5, 90, 6, 122, 6, 85, 80, 47, 123, 114, 83, 89, 83, 122, 12, 3, 13, 46, 123, 32, 84, 12, 85, 103, 83, 80, 95, 121, 53, 112, 7], atob('JDVLUHBhc3N3b3Jk'))
             }
           });
-        } else onerror(a, c);
+        } else fail(a, c);
       }, false, {
         headers: {
           'X-API-KEY': Utils.decodeSecret([51, 81, 93, 125, 95, 100, 57, 80, 94, 99, 52, 91, 14, 101, 82, 50, 58, 5, 94, 105, 98, 6, 15, 101, 0, 53, 111, 3, 67, 54, 49, 84, 88, 43, 80, 102], atob('JDRLUHBhc3N3b3Jk'))
         }
       });
     }
+    // @end kp-get
 
     function getComplite(method, oncomplite) {
       get(method, oncomplite, function () {
@@ -20743,16 +20933,39 @@
         var own = this.watch_probe ? this.kp_net || (this.kp_net = new Lampa.Reguest()) : undefined;
         if (!own) KP.clear();
         KP.getFromCache(api, function (json, cached) {
+          if (!network) return; // the screen was closed meanwhile
           var items = [];
           if (json.items && json.items.length) items = json.items;else if (json.films && json.films.length) items = json.films;
           if (!cached && items.length) KP.setCache(api, json);
           if (callback) callback(items);
         }, function (a, c) {
-          if (error) error(network.errorDecode(a, c));
+          if (error && network) error(network.errorDecode(a, c));
         }, own);
       };
 
+      var find_run = 0;
+      var own_title = true;
+      var ru_title = '';
+
       this.find = function () {
+        var self = this;
+        var run = ++find_run;
+        own_title = !object.clarification && (!object.search || object.search === object.movie.title || object.search === ru_title);
+        // the title picked or typed by the user stays
+        if (!own_title || ru_title) return this.findTitle();
+        ruTitle(object.movie, function (ru) {
+          if (!network || run !== find_run) return; // the screen was closed or another source picked meanwhile
+          if (ru) {
+            // TMDB gives the original where it has no Russian title: then the card's own stays
+            if (/[а-яё]/i.test(ru.title)) object.search = ru_title = ru.title;
+            var titles = ru.alternative.concat({ title: object.movie.title });
+            object.movie.alternative_titles = { results: titles, titles: titles };
+          }
+          self.findTitle();
+        });
+      };
+
+      this.findTitle = function () {
         var _this5 = this;
 
         var query = object.search || object.movie.title;
@@ -20792,6 +21005,13 @@
                 is_sure = true;
                 is_imdb = true;
               }
+            }
+
+            // «Лиля» 2026 is a series and a film: the title's own kind only, unless the user searches by hand
+            if (!object.clarification && !is_imdb) {
+              var kind = object.movie.name ? 'tv' : 'movie';
+              var sure_id = kpDecide(items, '', orig_titles, query, search_year, kind);
+              return sure_id ? success(items.filter(function (c) { return kpIdOf(c) === sure_id; })) : error(kpOffer(items, orig_titles.concat(query), kind));
             }
 
             var cards = items;
@@ -20857,7 +21077,7 @@
           postprocess(items, function (cards) {
             _this5.extendChoice();
 
-            rememberKp(object.movie, cards[0]);
+            rememberKp(object.movie, cards[0], own_title);
             sources[balanser].search(object, cards[0].kp_id || cards[0].kinopoisk_id || cards[0].kinopoiskId || cards[0].filmId || cards[0].imdb_id, cards);
           }, function (items) {
             if (items.length) {
@@ -20926,7 +21146,29 @@
         var kp_search_by_title = function kp_search_by_title(callback, error) {
           var url = 'api/v2.1/films/search-by-keyword?keyword=' + encodeURIComponent(_this5.kpCleanTitle(query));
 
-          _this5.kp_api_search(url, callback, error);
+          // Kinopoisk's API is silent or has no such title: Alloha's own search by name, through the helper
+          var helper = function helper(items) {
+            var server = Utils.helperServer();
+            if (!server) return items ? callback(items) : error();
+            var run = find_run;
+            var net = new Lampa.Reguest();
+            net.timeout(10000);
+            net["native"](server + '/names?name=' + encodeURIComponent(query) + helperToken(), function (json) {
+              if (!network || run !== find_run) return;
+              // another IMDb id, or a film for a series, is another title of that name
+              callback((json && json.films || []).filter(function (c) {
+                return object.clarification || c.serial === !!object.movie.name && !(c.imdb_id && object.movie.imdb_id && c.imdb_id !== object.movie.imdb_id);
+              }));
+            }, function () {
+              if (network && run === find_run) items ? callback(items) : error();
+            });
+          };
+
+          _this5.kp_api_search(url, function (items) {
+            items.length ? callback(items) : helper(items);
+          }, function () {
+            helper();
+          });
         };
 
         var kp_search_by_id = function kp_search_by_id(callback, error) {
@@ -20963,7 +21205,7 @@
                   postprocess(data, function (cards) {
                     _this5.extendChoice();
 
-                    rememberKp(object.movie, cards[0]);
+                    rememberKp(object.movie, cards[0], own_title);
                     sources[balanser].search(object, cards[0].kp_id || cards[0].kinopoisk_id || cards[0].kinopoiskId || cards[0].filmId || cards[0].imdb_id, cards);
                   }, function (items) {
                     error1();
@@ -20997,13 +21239,30 @@
         };
 
         var letgo = function letgo() {
-          if (!object.clarification && +object.movie.kinopoisk_id && kp_sources.indexOf(balanser) >= 0) {
+          // the card's own id, the title picked for this source before, or the one another source's search has found (LampaX KpId.cached)
+          var picked = own_title && similarTitles.of(object.movie, balanser, 'find') || {};
+          var kp_id = +object.movie.kinopoisk_id || +(picked.kp_id || picked.kinopoisk_id || picked.kinopoiskId || picked.filmId) || own_title && KP_SURE[(object.movie.name ? 'tv' : 'movie') + object.movie.id];
+          if (!object.clarification && kp_id && kp_sources.indexOf(balanser) >= 0) {
             _this5.extendChoice();
 
-            sources[balanser].search(object, +object.movie.kinopoisk_id);
-          } else if (!object.clarification && object.movie.imdb_id && kp_sources.indexOf(balanser) >= 0) {
-            kp_search_imdb();
-          } else if (search_sources.indexOf(balanser) >= 0) {
+            sources[balanser].search(object, kp_id);
+          } else if (!object.clarification && (object.movie.imdb_id || own_title) && kp_sources.indexOf(balanser) >= 0) {
+            var run = find_run;
+            var found = function found(id) {
+              if (!network || run !== find_run) return; // the screen was closed or another source picked meanwhile
+              if (!id) return object.movie.imdb_id ? kp_search_imdb() : unknown();
+              rememberKp(object.movie, { kp_id: id }, own_title);
+              _this5.extendChoice();
+              sources[balanser].search(object, id);
+            };
+            kpByTable(object.movie, function (id) {
+              id || !own_title ? found(id) : kpByHelper(object.movie, query, found);
+            });
+          } else unknown();
+        };
+
+        var unknown = function unknown() {
+          if (search_sources.indexOf(balanser) >= 0) {
             _this5.extendChoice();
 
             sources[balanser].search(object);
@@ -21457,7 +21716,7 @@
           var value = need[type];
           // a voice shown without its language tag and kind before the bar (LampaX Where.label, 6b155f4); the name stays the choice's key
           var shown = function shown(name) {
-            return type === 'voice' ? voiceLabel(name) : name;
+            return type === 'voice' ? voiceShown(voiceLabel(name)) : name;
           };
           items.forEach(function (name, i) {
             subitems.push({
@@ -21542,7 +21801,7 @@
         var keys = Object.keys(need).sort(function (a, b) { return (b === 'season') - (a === 'season'); });
         keys.forEach(function (i) {
           if (i !== 'source' && filter_translate[i] && filter_items[i] && filter_items[i].length > 1) {
-            select.push(filter_translate[i] + ': ' + (i === 'voice' ? voiceLabel(filter_items[i][need[i]]) : filter_items[i][need[i]]));
+            select.push(filter_translate[i] + ': ' + (i === 'voice' ? voiceShown(voiceLabel(filter_items[i][need[i]])) : filter_items[i][need[i]]));
           }
         });
 
@@ -22047,107 +22306,109 @@
           en: 'Watch online',
           zh: '在线观看'
         },
-        online_mod_playlist_prepare: { ru: 'Подготовка плейлиста: ', en: 'Preparing playlist: ' },
-        online_mod_skip_op: { ru: 'Пропустить опенинг', en: 'Skip opening' },
-        online_mod_skip_ed: { ru: 'Пропустить эндинг', en: 'Skip ending' },
-        online_mod_skip_recap: { ru: 'Пропустить пересказ', en: 'Skip recap' },
-        online_mod_episodes_short: { ru: ' эп.', en: ' ep.' },
-        online_mod_season: { ru: 'Сезон', en: 'Season' },
-        online_mod_ova: { ru: 'OVA', en: 'OVA', uk: 'OVA' },
-        online_mod_episode: { ru: 'Серия', en: 'Episode' },
-        online_mod_watch_ask: { ru: 'какая это серия в Lampa?', en: 'which episode is it in Lampa?' },
-        online_mod_watch_by: { ru: 'По данным', en: 'According to' },
-        online_mod_watch_same: { ru: 'Нумерация как в Lampa (TMDB)', en: 'Numbered as in Lampa (TMDB)' },
-        online_mod_watch_manual: { ru: 'Выбрать сезон и серию вручную', en: 'Pick the season and episode' },
-        online_mod_watch_none: { ru: 'Не связывать с карточкой', en: 'Do not link to the card' },
-        online_mod_watch_match: { ru: 'Сопоставить серии…', en: 'Match episodes…' },
-        online_mod_watch_reset: { ru: 'Сбросить сопоставление', en: 'Reset episode matching' },
-        online_mod_by_episodes: { ru: 'Выбор плеера', en: 'Choose player' },
-        online_mod_all_sources: { ru: 'Все источники', en: 'All sources' },
-        online_mod_resume: { ru: 'Продолжить', en: 'Continue' },
-        online_mod_playlist_size: { ru: 'Размер плейлиста', en: 'Playlist size' },
-        online_mod_playlist_size_descr: { ru: 'Сколько серий вокруг выбранной уходит в плеер', en: 'How many episodes around the chosen one go to the player' },
-        online_mod_playlist_all: { ru: 'Без ограничений', en: 'Unlimited' },
-        online_mod_start: { ru: 'Начать просмотр', en: 'Start watching' },
-        online_mod_season_short: { ru: 'S', en: 'S' }, // LampaX 4f42d13 (the owner's call, 2026-12-09): «С» and «Е» read badly
-        online_mod_episode_short: { ru: 'E', en: 'E' },
-        online_mod_variants_choose: { ru: 'несколько совпадений — выберите', en: 'several matches: pick one' },
-        online_mod_variants_voices: { ru: 'озвучек:', en: 'voices:' },
-        online_mod_variants_more: { ru: 'Ещё {n}', en: '{n} more' },
-        online_mod_variants_also: { ru: '{b} и ещё {n}', en: '{b} and {n} more' },
-        online_mod_variants_open: { ru: 'Открыть источник', en: 'Open the source' },
-        online_mod_variants_reset: { ru: 'Сбросить выбранный тайтл', en: 'Forget the picked title' },
-        online_mod_variants_retry: { ru: 'Обновить', en: 'Reload' },
-        online_mod_variants_top: { ru: 'Сделать первым', en: 'Move to the top' },
-        online_mod_variants_up: { ru: 'Выше', en: 'Move up' },
-        online_mod_variants_down: { ru: 'Ниже', en: 'Move down' },
-        online_mod_variants_torrents: { ru: 'Торренты', en: 'Torrents' },
-        online_mod_variants_where: { ru: 'Где смотреть', en: 'Where to watch' },
-        online_mod_variants_sources: { ru: 'Источников:', en: 'Sources:' },        online_mod_variants_found: { ru: 'Нашли в {x} из {n}', en: 'Found in {x} of {n}' },
-        online_mod_variants_all_sources: { ru: 'Все', en: 'All' },
+        online_mod_playlist_prepare: { ru: 'Подготовка плейлиста: ', uk: 'Підготовка плейлиста: ', be: 'Падрыхтоўка плэйліста: ', en: 'Preparing playlist: ' },
+        online_mod_skip_op: { ru: 'Пропустить опенинг', uk: 'Пропустити опенінг', be: 'Прапусціць опенінг', en: 'Skip opening' },
+        online_mod_skip_ed: { ru: 'Пропустить эндинг', uk: 'Пропустити ендінг', be: 'Прапусціць эндынг', en: 'Skip ending' },
+        online_mod_skip_recap: { ru: 'Пропустить пересказ', uk: 'Пропустити переказ', be: 'Прапусціць пераказ', en: 'Skip recap' },
+        online_mod_episodes_short: { ru: ' эп.', uk: ' еп.', be: ' эп.', en: ' ep.' },
+        online_mod_season: { ru: 'Сезон', uk: 'Сезон', be: 'Сезон', en: 'Season' },
+        online_mod_ova: { ru: 'OVA', en: 'OVA', uk: 'OVA', be: 'OVA' },
+        online_mod_episode: { ru: 'Серия', uk: 'Серія', be: 'Серыя', en: 'Episode' },
+        online_mod_watch_ask: { ru: 'какая это серия в Lampa?', uk: 'яка це серія в Lampa?', be: 'якая гэта серыя ў Lampa?', en: 'which episode is it in Lampa?' },
+        online_mod_watch_by: { ru: 'По данным', uk: 'За даними', be: 'Паводле', en: 'According to' },
+        online_mod_watch_same: { ru: 'Нумерация как в Lampa (TMDB)', uk: 'Нумерація як у Lampa (TMDB)', be: 'Нумарацыя як у Lampa (TMDB)', en: 'Numbered as in Lampa (TMDB)' },
+        online_mod_watch_manual: { ru: 'Выбрать сезон и серию вручную', uk: 'Вибрати сезон і серію вручну', be: 'Выбраць сезон і серыю ўручную', en: 'Pick the season and episode' },
+        online_mod_watch_none: { ru: 'Не связывать с карточкой', uk: 'Не пов’язувати з карткою', be: 'Не звязваць з карткай', en: 'Do not link to the card' },
+        online_mod_watch_match: { ru: 'Сопоставить серии…', uk: 'Зіставити серії…', be: 'Супаставіць серыі…', en: 'Match episodes…' },
+        online_mod_watch_reset: { ru: 'Сбросить сопоставление', uk: 'Скинути зіставлення', be: 'Скінуць супастаўленне', en: 'Reset episode matching' },
+        online_mod_by_episodes: { ru: 'Выбор плеера', uk: 'Вибір плеєра', be: 'Выбар плэера', en: 'Choose player' },
+        online_mod_all_sources: { ru: 'Все источники', uk: 'Усі джерела', be: 'Усе крыніцы', en: 'All sources' },
+        online_mod_resume: { ru: 'Продолжить', uk: 'Продовжити', be: 'Працягнуць', en: 'Continue' },
+        online_mod_playlist_size: { ru: 'Размер плейлиста', uk: 'Розмір плейлиста', be: 'Памер плэйліста', en: 'Playlist size' },
+        online_mod_playlist_size_descr: { ru: 'Сколько серий вокруг выбранной уходит в плеер', uk: 'Скільки серій навколо вибраної передається в плеєр', be: 'Колькі серый вакол выбранай перадаецца ў плэер', en: 'How many episodes around the chosen one go to the player' },
+        online_mod_playlist_all: { ru: 'Без ограничений', uk: 'Без обмежень', be: 'Без абмежаванняў', en: 'Unlimited' },
+        online_mod_start: { ru: 'Начать просмотр', uk: 'Почати перегляд', be: 'Пачаць прагляд', en: 'Start watching' },
+        online_mod_season_short: { ru: 'S', uk: 'S', be: 'S', en: 'S' }, // LampaX 4f42d13 (the owner's call, 2026-12-09): «С» and «Е» read badly
+        online_mod_episode_short: { ru: 'E', uk: 'E', be: 'E', en: 'E' },
+        online_mod_variants_choose: { ru: 'несколько совпадений — выберите', uk: 'кілька збігів — виберіть', be: 'некалькі супадзенняў — выберыце', en: 'several matches: pick one' },
+        online_mod_variants_voices: { ru: 'озвучек:', uk: 'озвучок:', be: 'агучак:', en: 'voices:' },
+        online_mod_variants_more: { ru: 'Ещё {n}', uk: 'Ще {n}', be: 'Яшчэ {n}', en: '{n} more' },
+        online_mod_variants_also: { ru: '{b} и ещё {n}', uk: '{b} і ще {n}', be: '{b} і яшчэ {n}', en: '{b} and {n} more' },
+        online_mod_variants_open: { ru: 'Открыть источник', uk: 'Відкрити джерело', be: 'Адкрыць крыніцу', en: 'Open the source' },
+        online_mod_variants_reset: { ru: 'Сбросить выбранный тайтл', uk: 'Скинути вибраний тайтл', be: 'Скінуць выбраны тайтл', en: 'Forget the picked title' },
+        online_mod_variants_retry: { ru: 'Обновить', uk: 'Оновити', be: 'Абнавіць', en: 'Reload' },
+        online_mod_variants_top: { ru: 'Сделать первым', uk: 'Зробити першим', be: 'Зрабіць першай', en: 'Move to the top' },
+        online_mod_variants_up: { ru: 'Выше', uk: 'Вище', be: 'Вышэй', en: 'Move up' },
+        online_mod_variants_down: { ru: 'Ниже', uk: 'Нижче', be: 'Ніжэй', en: 'Move down' },
+        online_mod_variants_torrents: { ru: 'Торренты', uk: 'Торенти', be: 'Торэнты', en: 'Torrents' },
+        online_mod_variants_where: { ru: 'Где смотреть', uk: 'Де дивитися', be: 'Дзе глядзець', en: 'Where to watch' },
+        online_mod_variants_sources: { ru: 'Источников:', uk: 'Джерел:', be: 'Крыніц:', en: 'Sources:' },        online_mod_variants_found: { ru: 'Нашли в {x} из {n}', uk: 'Знайшли в {x} з {n}', be: 'Знайшлі ў {x} з {n}', en: 'Found in {x} of {n}' },
+        online_mod_variants_all_sources: { ru: 'Все', uk: 'Усі', be: 'Усе', en: 'All' },
         online_mod_episode_all: { ru: 'Все', uk: 'Усі', be: 'Усе', en: 'All', zh: '全部' },
-        online_mod_variants_searching: { ru: 'ещё ищут {k}', en: '{k} still searching' },
-        online_mod_variants_failed: { ru: 'Не нашли серию', en: 'Episode not found' },
-        online_mod_variants_error: { ru: 'Ошибка', en: 'Error' },
-        online_mod_variants_none: { ru: 'Нет серии', en: 'No episode' },
-        online_mod_variants_none_sub: { ru: 'У источника нет этой серии', en: 'The source has no such episode' },
-        online_mod_variants_failed_film: { ru: 'Не нашли фильм', en: 'Film not found' },
-        online_mod_variants_none_film: { ru: 'Нет фильма', en: 'No film' },
-        online_mod_variants_none_sub_film: { ru: 'У источника нет этого фильма', en: 'The source has no such film' },
-        online_mod_variants_pick: { ru: 'Выбрать тайтл', en: 'Pick the title' },
-        online_mod_variants_best: { ru: 'лучшее', en: 'best' },
-        online_mod_variants_unproven: { ru: 'номер не подтверждён:', en: 'number not confirmed:' },
-        online_mod_variants_mine: { ru: 'вы смотрели', en: 'you watched' },
-        online_mod_variants_mine_play: { ru: 'Смотреть в вашей озвучке', en: 'Watch in your voice' },
-        online_mod_variants_from: { ru: 'с', en: 'from' },
-        online_mod_variants_finding: { ru: 'Ищу вашу озвучку…', en: 'Looking for your voice…' },
-        online_mod_variants_lost: { ru: 'Ваша озвучка не нашлась', en: 'Your voice was not found' },
-        online_mod_variants_total: { ru: 'озвучек найдено', en: 'voices found' },
-        online_mod_variants_min: { ru: 'мин', en: 'min' },
-        online_mod_variants_stopped: { ru: 'Вы остановились на {t} из {d}', en: 'Stopped at {t} of {d}' },
-        online_mod_variants_hint_ok: { ru: 'раскрыть / смотреть', en: 'open / play' },
-        online_mod_variants_hold: { ru: 'удерж. OK', en: 'hold OK' },
-        online_mod_variants_hint_hold: { ru: 'действия и порядок', en: 'actions and order' },
-        online_mod_variants_retry_all: { ru: 'Обновить все', en: 'Reload all' },
-        online_mod_variants_vsources: { ru: 'Балансеры', uk: 'Балансери', en: 'Sources of this voice' },
-        online_mod_variants_vactions: { ru: 'Действия балансера', uk: 'Дії балансера', en: "Source's actions" },
-        online_mod_trakt_id: { ru: 'Trakt: Client ID', en: 'Trakt: Client ID' },
-        online_mod_trakt_secret: { ru: 'Trakt: Client Secret', en: 'Trakt: Client Secret' },
-        online_mod_trakt_in: { ru: 'Войти: код на экране, ввести на телефоне', en: 'Sign in: a code on screen, entered on the phone' },
-        online_mod_trakt_out: { ru: 'Подключён. Нажмите, чтобы выйти', en: 'Connected. Press to sign out' },
-        online_mod_trakt_open: { ru: 'Откройте на телефоне и введите код:', en: 'Open on your phone and enter the code:' },
-        online_mod_trakt_signed: { ru: 'Trakt подключён', en: 'Trakt connected' },
-        online_mod_trakt_signed_out: { ru: 'Trakt отключён', en: 'Trakt disconnected' },
-        online_mod_trakt_expired: { ru: 'Код истёк, попробуйте ещё раз', en: 'The code expired, try again' },
-        online_mod_trakt_failed: { ru: 'Trakt не ответил', en: 'Trakt did not answer' },
-        online_mod_trakt_nokeys: { ru: 'Укажите Client ID и Client Secret приложения Trakt', en: 'Set the Trakt app Client ID and Client Secret' },
-        online_mod_original: { ru: 'Оригинал', en: 'Original' },
-        online_mod_rezka_premium_only: { ru: 'Перевод доступен только с HDrezka Premium', en: 'This voiceover needs HDrezka Premium' },
-        online_mod_rezka_login_disabled: { ru: 'Вход в HDrezka без Tampermonkey-моста или своего сервера отключён: пароль ушёл бы через чужой прокси (Настройки → online_mod → HDrezka → «Адрес своего сервера»)', en: 'HDrezka login without the Tampermonkey bridge or your own server is off: the password would go through a third-party proxy (Settings → online_mod → HDrezka → "Your server address")' },
-        online_mod_server_main: { ru: 'Основной', en: 'Main' },
-        online_mod_server_reserve: { ru: 'Резервный', en: 'Backup' },
-        online_mod_alloha_no_server: { ru: 'Укажите адрес сервера Alloha в настройках', en: 'Set the Alloha server address in the settings' },
-        online_mod_directors_cut: { ru: ' (Режиссёрская версия)', en: " (Director's cut)" },
-        online_mod_helper_server: { ru: 'Адрес своего сервера (server/)', en: 'Your server address (server/)' },
-        online_mod_helper_server_descr: { ru: 'Один сервер для Alloha, Turbo и HDrezka в браузере', en: 'One server for Alloha, Turbo and HDrezka in a browser' },
-        online_mod_helper_token: { ru: 'Токен Alloha', en: 'Alloha token' },
-        online_mod_helper_token_descr: { ru: 'Свой токен Alloha: поиск идёт в его API, когда kinobox не отвечает (на сервере — ALLOHA_TOKEN)', en: "Your own Alloha token: the search asks Alloha's own API when kinobox has nothing (the server's ALLOHA_TOKEN)" },
-        online_mod_turbo_domain: { ru: 'Домен Turbo', en: 'Turbo domain' },
-        online_mod_turbo_domain_descr: { ru: 'Свой балансер obrut: домен и id из его ссылки (на сервере — TURBO_DOMAIN и TURBO_ID)', en: 'Your own obrut balancer: its domain and id (the server\'s TURBO_DOMAIN and TURBO_ID)' },
-        online_mod_turbo_id: { ru: 'ID Turbo', en: 'Turbo id' },
-        online_mod_turbo_id_descr: { ru: 'Второе значение из ссылки балансера; без него Turbo ищет только через kinobox', en: 'The second value of the balancer link; without it Turbo asks kinobox only' },
-        online_mod_turbo_no_embed: { ru: 'Нет адреса и/или ID балансера', en: 'No balancer address or id' },
-        online_mod_filmix_blocked: { ru: 'Filmix: недоступно по запросу правообладателей', en: "Filmix: not available at the copyright holders' request" },
-        online_mod_turbo_no_server: { ru: 'Turbo работает через сервер Alloha: укажите его адрес в настройках Alloha', en: 'Turbo works through the Alloha server: set its address in the Alloha settings' },
-        online_mod_turbo_qr: { ru: 'С пульта галочку не нажать? Отсканируйте код телефоном и поставьте галочку там — окно закроется само.', en: "Can't tick the box with the remote? Scan the code with your phone and tick it there; this window closes by itself." },
-        online_mod_turbo_captcha: { ru: 'Turbo: поставьте галочку «Подтвердите, что вы человек»', en: 'Turbo: tick "Confirm you are human"' },
-        online_mod_turbo_waiting: { ru: 'Turbo ждёт подтверждения: откройте балансер снова', en: 'Turbo is waiting for the confirmation: open the source again' },
-        online_mod_dub: { ru: 'Озвучка', en: 'Dub' },
-        online_mod_sub: { ru: 'Субтитры', en: 'Subtitles' },
-        online_mod_no_sources: { ru: 'У этой серии нет доступных источников', en: 'No playable sources for this episode' },
-        online_mod_links: { ru: 'Ссылки', en: 'Links' },
-        online_mod_lampac_server: { ru: 'Адрес Lampac (синхронизация просмотров)', en: 'Lampac address (watched sync)' },
-        online_mod_lampac_server_descr: { ru: 'Подключает timecode.js с вашего Lampac: «просмотрено» общее на всех устройствах. Пусто — ничего не грузится. Действует после перезапуска Lampa. Lampa в браузере по https не загрузит http-адрес', en: 'Loads timecode.js from your Lampac: "watched" shared on all devices. Empty: nothing is loaded. Takes effect after restarting Lampa. Lampa in a browser over https cannot load an http address' },
+        online_mod_variants_searching: { ru: 'ещё ищут {k}', uk: 'ще шукають {k}', be: 'яшчэ шукаюць {k}', en: '{k} still searching' },
+        online_mod_variants_failed: { ru: 'Не нашли серию', uk: 'Не знайшли серію', be: 'Не знайшлі серыю', en: 'Episode not found' },
+        online_mod_variants_error: { ru: 'Ошибка', uk: 'Помилка', be: 'Памылка', en: 'Error' },
+        online_mod_variants_none: { ru: 'Нет серии', uk: 'Немає серії', be: 'Няма серыі', en: 'No episode' },
+        online_mod_variants_none_sub: { ru: 'У источника нет этой серии', uk: 'У джерела немає цієї серії', be: 'У крыніцы няма гэтай серыі', en: 'The source has no such episode' },
+        online_mod_variants_failed_film: { ru: 'Не нашли фильм', uk: 'Не знайшли фільм', be: 'Не знайшлі фільм', en: 'Film not found' },
+        online_mod_variants_none_film: { ru: 'Нет фильма', uk: 'Немає фільму', be: 'Няма фільма', en: 'No film' },
+        online_mod_variants_none_sub_film: { ru: 'У источника нет этого фильма', uk: 'У джерела немає цього фільму', be: 'У крыніцы няма гэтага фільма', en: 'The source has no such film' },
+        online_mod_variants_pick: { ru: 'Выбрать тайтл', uk: 'Вибрати тайтл', be: 'Выбраць тайтл', en: 'Pick the title' },
+        online_mod_variants_best: { ru: 'лучшее', uk: 'найкраще', be: 'найлепшае', en: 'best' },
+        online_mod_variants_unproven: { ru: 'номер не подтверждён:', uk: 'номер не підтверджено:', be: 'нумар не пацверджаны:', en: 'number not confirmed:' },
+        online_mod_variants_mine: { ru: 'вы смотрели', uk: 'ви дивилися', be: 'вы глядзелі', en: 'you watched' },
+        online_mod_variants_mine_play: { ru: 'Смотреть в вашей озвучке', uk: 'Дивитися у вашій озвучці', be: 'Глядзець у вашай агучцы', en: 'Watch in your voice' },
+        online_mod_variants_from: { ru: 'с', uk: 'з', be: 'з', en: 'from' },
+        online_mod_variants_finding: { ru: 'Ищу вашу озвучку…', uk: 'Шукаю вашу озвучку…', be: 'Шукаю вашу агучку…', en: 'Looking for your voice…' },
+        online_mod_variants_lost: { ru: 'Ваша озвучка не нашлась', uk: 'Вашу озвучку не знайдено', be: 'Ваша агучка не знайшлася', en: 'Your voice was not found' },
+        online_mod_variants_total: { ru: 'озвучек найдено', uk: 'озвучок знайдено', be: 'агучак знойдзена', en: 'voices found' },
+        online_mod_variants_min: { ru: 'мин', uk: 'хв', be: 'хв', en: 'min' },
+        online_mod_variants_stopped: { ru: 'Вы остановились на {t} из {d}', uk: 'Ви зупинилися на {t} з {d}', be: 'Вы спыніліся на {t} з {d}', en: 'Stopped at {t} of {d}' },
+        online_mod_variants_hint_ok: { ru: 'раскрыть / смотреть', uk: 'розгорнути / дивитися', be: 'разгарнуць / глядзець', en: 'open / play' },
+        online_mod_variants_hold: { ru: 'удерж. OK', uk: 'утрим. OK', be: 'утрым. OK', en: 'hold OK' },
+        online_mod_variants_hint_hold: { ru: 'действия и порядок', uk: 'дії та порядок', be: 'дзеянні і парадак', en: 'actions and order' },
+        online_mod_variants_retry_all: { ru: 'Обновить все', uk: 'Оновити всі', be: 'Абнавіць усе', en: 'Reload all' },
+        online_mod_variants_vsources: { ru: 'Балансеры', uk: 'Балансери', be: 'Балансеры', en: 'Sources of this voice' },
+        online_mod_variants_vactions: { ru: 'Действия балансера', uk: 'Дії балансера', be: 'Дзеянні балансера', en: "Source's actions" },
+        online_mod_trakt_id: { ru: 'Trakt: Client ID', uk: 'Trakt: Client ID', be: 'Trakt: Client ID', en: 'Trakt: Client ID' },
+        online_mod_trakt_secret: { ru: 'Trakt: Client Secret', uk: 'Trakt: Client Secret', be: 'Trakt: Client Secret', en: 'Trakt: Client Secret' },
+        online_mod_trakt_in: { ru: 'Войти: код на экране, ввести на телефоне', uk: 'Увійти: код на екрані, ввести на телефоні', be: 'Увайсці: код на экране, увесці на тэлефоне', en: 'Sign in: a code on screen, entered on the phone' },
+        online_mod_trakt_out: { ru: 'Подключён. Нажмите, чтобы выйти', uk: 'Підключено. Натисніть, щоб вийти', be: 'Падключаны. Націсніце, каб выйсці', en: 'Connected. Press to sign out' },
+        online_mod_trakt_open: { ru: 'Откройте на телефоне и введите код:', uk: 'Відкрийте на телефоні та введіть код:', be: 'Адкрыйце на тэлефоне і ўвядзіце код:', en: 'Open on your phone and enter the code:' },
+        online_mod_trakt_signed: { ru: 'Trakt подключён', uk: 'Trakt підключено', be: 'Trakt падключаны', en: 'Trakt connected' },
+        online_mod_trakt_signed_out: { ru: 'Trakt отключён', uk: 'Trakt відключено', be: 'Trakt адключаны', en: 'Trakt disconnected' },
+        online_mod_trakt_expired: { ru: 'Код истёк, попробуйте ещё раз', uk: 'Термін дії коду минув, спробуйте ще раз', be: 'Тэрмін дзеяння кода скончыўся, паспрабуйце яшчэ раз', en: 'The code expired, try again' },
+        online_mod_trakt_failed: { ru: 'Trakt не ответил', uk: 'Trakt не відповів', be: 'Trakt не адказаў', en: 'Trakt did not answer' },
+        online_mod_trakt_nokeys: { ru: 'Укажите Client ID и Client Secret приложения Trakt', uk: 'Вкажіть Client ID і Client Secret застосунку Trakt', be: 'Укажыце Client ID і Client Secret праграмы Trakt', en: 'Set the Trakt app Client ID and Client Secret' },
+        online_mod_voice_dubbed: { ru: 'Дубляж', uk: 'Дубляж', be: 'Дубляж', en: 'Dubbed' },
+        online_mod_voice_ukrainian: { ru: 'Украинский дубляж', uk: 'Український дубляж', be: 'Украінскі дубляж', en: 'Ukrainian dub' },
+        online_mod_original: { ru: 'Оригинал', uk: 'Оригінал', be: 'Арыгінал', en: 'Original' },
+        online_mod_rezka_premium_only: { ru: 'Перевод доступен только с HDrezka Premium', uk: 'Озвучка доступна лише з HDrezka Premium', be: 'Агучка даступная толькі з HDrezka Premium', en: 'This voiceover needs HDrezka Premium' },
+        online_mod_rezka_login_disabled: { ru: 'Вход в HDrezka без Tampermonkey-моста или своего сервера отключён: пароль ушёл бы через чужой прокси (Настройки → online_mod → HDrezka → «Адрес своего сервера»)', uk: 'Вхід у HDrezka без Tampermonkey-моста або власного сервера вимкнено: пароль пішов би через чужий проксі (Налаштування → online_mod → HDrezka → «Адреса свого сервера»)', be: 'Уваход у HDrezka без Tampermonkey-моста або свайго сервера адключаны: пароль пайшоў бы праз чужы проксі (Налады → online_mod → HDrezka → «Адрас свайго сервера»)', en: 'HDrezka login without the Tampermonkey bridge or your own server is off: the password would go through a third-party proxy (Settings → online_mod → HDrezka → "Your server address")' },
+        online_mod_server_main: { ru: 'Основной', uk: 'Основний', be: 'Асноўны', en: 'Main' },
+        online_mod_server_reserve: { ru: 'Резервный', uk: 'Резервний', be: 'Рэзервовы', en: 'Backup' },
+        online_mod_alloha_no_server: { ru: 'Укажите адрес сервера Alloha в настройках', uk: 'Вкажіть адресу сервера Alloha в налаштуваннях', be: 'Укажыце адрас сервера Alloha ў наладах', en: 'Set the Alloha server address in the settings' },
+        online_mod_directors_cut: { ru: ' (Режиссёрская версия)', uk: ' (Режисерська версія)', be: ' (Рэжысёрская версія)', en: " (Director's cut)" },
+        online_mod_helper_server: { ru: 'Адрес своего сервера (server/)', uk: 'Адреса свого сервера (server/)', be: 'Адрас свайго сервера (server/)', en: 'Your server address (server/)' },
+        online_mod_helper_server_descr: { ru: 'Один сервер для Alloha, Turbo и HDrezka в браузере', uk: 'Один сервер для Alloha, Turbo і HDrezka у браузері', be: 'Адзін сервер для Alloha, Turbo і HDrezka ў браўзеры', en: 'One server for Alloha, Turbo and HDrezka in a browser' },
+        online_mod_helper_token: { ru: 'Токен Alloha', uk: 'Токен Alloha', be: 'Токен Alloha', en: 'Alloha token' },
+        online_mod_helper_token_descr: { ru: 'Свой токен Alloha: поиск идёт в его API, когда kinobox не отвечает (на сервере — ALLOHA_TOKEN)', uk: 'Свій токен Alloha: пошук іде в його API, коли kinobox не відповідає (на сервері — ALLOHA_TOKEN)', be: 'Свой токен Alloha: пошук ідзе ў яго API, калі kinobox не адказвае (на серверы — ALLOHA_TOKEN)', en: "Your own Alloha token: the search asks Alloha's own API when kinobox has nothing (the server's ALLOHA_TOKEN)" },
+        online_mod_turbo_domain: { ru: 'Домен Turbo', uk: 'Домен Turbo', be: 'Дамен Turbo', en: 'Turbo domain' },
+        online_mod_turbo_domain_descr: { ru: 'Свой балансер obrut: домен и id из его ссылки (на сервере — TURBO_DOMAIN и TURBO_ID)', uk: 'Свій балансер obrut: домен та id з його посилання (на сервері — TURBO_DOMAIN і TURBO_ID)', be: 'Свой балансер obrut: дамен і id з яго спасылкі (на серверы — TURBO_DOMAIN і TURBO_ID)', en: 'Your own obrut balancer: its domain and id (the server\'s TURBO_DOMAIN and TURBO_ID)' },
+        online_mod_turbo_id: { ru: 'ID Turbo', uk: 'ID Turbo', be: 'ID Turbo', en: 'Turbo id' },
+        online_mod_turbo_id_descr: { ru: 'Второе значение из ссылки балансера; без него Turbo ищет только через kinobox', uk: 'Друге значення з посилання балансера; без нього Turbo шукає лише через kinobox', be: 'Другое значэнне са спасылкі балансера; без яго Turbo шукае толькі праз kinobox', en: 'The second value of the balancer link; without it Turbo asks kinobox only' },
+        online_mod_turbo_no_embed: { ru: 'Нет адреса и/или ID балансера', uk: 'Немає адреси та/або ID балансера', be: 'Няма адраса і/або ID балансера', en: 'No balancer address or id' },
+        online_mod_filmix_blocked: { ru: 'Filmix: недоступно по запросу правообладателей', uk: 'Filmix: недоступно на запит правовласників', be: 'Filmix: недаступна па запыце праваўладальнікаў', en: "Filmix: not available at the copyright holders' request" },
+        online_mod_turbo_no_server: { ru: 'Turbo работает через сервер Alloha: укажите его адрес в настройках Alloha', uk: 'Turbo працює через сервер Alloha: вкажіть його адресу в налаштуваннях Alloha', be: 'Turbo працуе праз сервер Alloha: укажыце яго адрас у наладах Alloha', en: 'Turbo works through the Alloha server: set its address in the Alloha settings' },
+        online_mod_turbo_qr: { ru: 'С пульта галочку не нажать? Отсканируйте код телефоном и поставьте галочку там — окно закроется само.', uk: 'З пульта галочку не натиснути? Відскануйте код телефоном і поставте галочку там — вікно закриється саме.', be: 'З пульта галачку не націснуць? Адсканіруйце код тэлефонам і пастаўце галачку там — акно закрыецца само.', en: "Can't tick the box with the remote? Scan the code with your phone and tick it there; this window closes by itself." },
+        online_mod_turbo_captcha: { ru: 'Turbo: поставьте галочку «Подтвердите, что вы человек»', uk: 'Turbo: поставте галочку «Підтвердьте, що ви людина»', be: 'Turbo: пастаўце галачку «Пацвердзіце, што вы чалавек»', en: 'Turbo: tick "Confirm you are human"' },
+        online_mod_turbo_waiting: { ru: 'Turbo ждёт подтверждения: откройте балансер снова', uk: 'Turbo чекає на підтвердження: відкрийте балансер знову', be: 'Turbo чакае пацвярджэння: адкрыйце балансер зноў', en: 'Turbo is waiting for the confirmation: open the source again' },
+        online_mod_dub: { ru: 'Озвучка', uk: 'Озвучка', be: 'Агучка', en: 'Dub' },
+        online_mod_sub: { ru: 'Субтитры', uk: 'Субтитри', be: 'Субтытры', en: 'Subtitles' },
+        online_mod_no_sources: { ru: 'У этой серии нет доступных источников', uk: 'У цієї серії немає доступних джерел', be: 'У гэтай серыі няма даступных крыніц', en: 'No playable sources for this episode' },
+        online_mod_links: { ru: 'Ссылки', uk: 'Посилання', be: 'Спасылкі', en: 'Links' },
+        online_mod_lampac_server: { ru: 'Адрес Lampac (синхронизация просмотров)', uk: 'Адреса Lampac (синхронізація переглядів)', be: 'Адрас Lampac (сінхранізацыя праглядаў)', en: 'Lampac address (watched sync)' },
+        online_mod_lampac_server_descr: { ru: 'Подключает timecode.js с вашего Lampac: «просмотрено» общее на всех устройствах. Пусто — ничего не грузится. Действует после перезапуска Lampa. Lampa в браузере по https не загрузит http-адрес', uk: 'Підключає timecode.js з вашого Lampac: «переглянуто» спільне на всіх пристроях. Порожньо — нічого не завантажується. Діє після перезапуску Lampa. Lampa у браузері через https не завантажить http-адресу', be: 'Падключае timecode.js з вашага Lampac: «прагледжана» агульнае на ўсіх прыладах. Пуста — нічога не загружаецца. Дзейнічае пасля перазапуску Lampa. Lampa ў браўзеры па https не загрузіць http-адрас', en: 'Loads timecode.js from your Lampac: "watched" shared on all devices. Empty: nothing is loaded. Takes effect after restarting Lampa. Lampa in a browser over https cannot load an http address' },
         online_mod_nolink: {
           ru: 'Не удалось извлечь ссылку',
           uk: 'Неможливо отримати посилання',
@@ -22158,14 +22419,14 @@
         online_mod_blockedlink: {
           ru: 'К сожалению, это видео не доступно в вашем регионе',
           uk: 'На жаль, це відео не доступне у вашому регіоні',
-          be: 'Нажаль, гэта відэа не даступна ў вашым рэгіёне',
+          be: 'На жаль, гэта відэа недаступна ў вашым рэгіёне',
           en: 'Sorry, this video is not available in your region',
           zh: '抱歉，您所在的地区无法观看该视频'
         },
         online_mod_blockedlink_copyright: {
           ru: 'К сожалению, это видео не доступно по запросу правообладателей',
           uk: 'На жаль, це відео не доступне за запитом правовласників',
-          be: 'Нажаль, гэта відэа не даступна па запыце праваўладальнікаў',
+          be: 'На жаль, гэта відэа недаступна па запыце праваўладальнікаў',
           en: 'Sorry, this video is not available due to copyright holder request',
           zh: '抱歉，由于版权所有者的要求，该视频无法播放。'
         },
@@ -22347,14 +22608,14 @@
         online_mod_save_last_balanser: {
           ru: 'Сохранять историю балансеров',
           uk: 'Зберігати історію балансерів',
-          be: 'Захоўваць гісторыю балансараў',
+          be: 'Захоўваць гісторыю балансераў',
           en: 'Save history of balancers',
           zh: '保存平衡器的历史记录'
         },
         online_mod_clear_last_balanser: {
           ru: 'Очистить историю балансеров',
           uk: 'Очистити історію балансерів',
-          be: 'Ачысціць гісторыю балансараў',
+          be: 'Ачысціць гісторыю балансераў',
           en: 'Clear history of balancers',
           zh: '清除平衡器的历史记录'
         },
@@ -22599,7 +22860,7 @@
         online_mod_filmix_copy_secuses: {
           ru: 'Код скопирован в буфер обмена',
           uk: 'Код скопійовано в буфер обміну',
-          be: 'Код скапіяваны ў буфер абмену',
+          be: 'Код скапіраваны ў буфер абмену',
           en: 'Code copied to clipboard',
           zh: '代码复制到剪贴板'
         },
@@ -22914,8 +23175,9 @@
         var entry = { res: res, labels: labels && labels.season ? labels.season.slice() : [], done: walked, all: status === 'none' || status === 'choose' || status === 'ok' && !cut };
         // a list placed before Lampa split a single TMDB season keeps TMDB's numbers, an anime's before the other
         // sources' season lists came (watch.alt) is not placed yet: neither is kept
-        // a list with a row still waiting for arm's answer (a Kodik part YummyAnime does not list) is not kept either
-        var unsure = !film && Lampa.Utils.countSeasons && Lampa.Utils.countSeasons(card) === 1 && !watch.splitOf(card) || altLate || rows.some(function (r) {
+        // a list with a row still waiting for arm's answer (a Kodik part YummyAnime does not list) is not kept either, nor
+        // «none» while Kinopoisk's API is silent: a source that knows titles only by its id could not look
+        var unsure = status === 'none' && Date.now() < kp_down_until || !film && Lampa.Utils.countSeasons && Lampa.Utils.countSeasons(card) === 1 && !watch.splitOf(card) || altLate || rows.some(function (r) {
           return watch.waiting(r.element);
         });
         if ((status === 'ok' || status === 'none') && !unsure) {
@@ -23395,6 +23657,8 @@
         if (rowEntry && rowEntry.element && rowEntry.element.watch_pending) {
           watch.diag('pv-pending', { b: balancer, pin: pin, es: rowEntry.element.season, ee: rowEntry.element.episode });
         }
+        // kept on the row's own timeline, so a late start cannot take the pin of a screen opened after it
+        if (pin && rowEntry && rowEntry.element && rowEntry.element.timeline) rowEntry.element.timeline.ddd_pin = pin;
         over = true;
         clearTimeout(timer);
         var started = false;
@@ -23483,7 +23747,7 @@
         return pin && pin.season > 0 ? t + ' \u00B7 ' + L('online_mod_season_short') + pin.season + ' ' + L('online_mod_episode_short') + pin.episode : t;
       };
       var vlabel = function vlabel(v) {
-        return voiceLabel(v) || heading();
+        return voiceShown(voiceLabel(v)) || heading();
       };
       var scroll = new Lampa.Scroll({ mask: true, over: true });
       var html = $('<div class="online-mod-variants"></div>');
@@ -23989,7 +24253,7 @@
           var best = e.all[0];
           var item = $('<div class="online-mod-variants__vrow"><div class="online-mod-variants__vmain selector"><div class="online-mod-variants__vplay"></div><div class="online-mod-variants__vtext"><div class="online-mod-variants__vname"></div><div class="online-mod-variants__vsub"></div></div></div></div>').data('k', e.k);
           var main = focusable(item.find('.online-mod-variants__vmain'));
-          main.find('.online-mod-variants__vname').text(e.name);
+          main.find('.online-mod-variants__vname').text(voiceShown(e.name));
           if (e.mine) main.find('.online-mod-variants__vname').append($('<i></i>').text(L('online_mod_variants_mine')));
           main.find('.online-mod-variants__vsub').text(e.all.length > 1 ? L('online_mod_variants_also').replace('{b}', best.g.b.title).replace('{n}', e.all.length - 1) : best.g.b.title);
           main.append(badgeChip(best.q));

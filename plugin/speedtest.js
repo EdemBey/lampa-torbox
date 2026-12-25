@@ -3,6 +3,19 @@
 (function () {
   'use strict';
 
+  // The Russian text -> [English, Ukrainian, Belarusian]; any other interface language reads English
+  var SAY = {
+    'Недоступно': ['Not reachable', 'Недоступно', 'Недаступна'],
+    'Мбит/с': ['Mbps', 'Мбіт/с', 'Мбіт/с'],
+    'OK качает файл с Cloudflare 8 секунд по 4 соединениям (до ~100 МБ и больше трафика на быстрой линии): скорость, которую это устройство получает из интернета': ['OK downloads from Cloudflare for 8 seconds over 4 connections (up to ~100 MB or more of traffic on a fast line): the speed this device gets from the internet', 'OK завантажує файл із Cloudflare 8 секунд через 4 з’єднання (до ~100 МБ і більше трафіку на швидкій лінії): швидкість, яку цей пристрій отримує з інтернету', 'OK спампоўвае файл з Cloudflare 8 секунд праз 4 злучэнні (да ~100 МБ і больш трафіку на хуткай лініі): хуткасць, якую гэта прылада атрымлівае з інтэрнэту'],
+    'Тестирование…': ['Testing…', 'Тестування…', 'Тэставанне…'],
+    'Тест скорости': ['Speed test', 'Тест швидкості', 'Тэст хуткасці']
+  };
+  function T(ru) {
+    var lang = Lampa.Storage.get('language', 'ru'), said = SAY[ru];
+    return lang === 'ru' || !said ? ru : said[lang === 'uk' ? 1 : lang === 'be' ? 2 : 0];
+  }
+
   if (window.lx_speedtest_plugin) return;
   window.lx_speedtest_plugin = true;
 
@@ -14,15 +27,11 @@
   function mbps(bytes, ms) {
     return ms > 0 ? bytes * 8 / 1000 / ms : 0;
   }
-  function speedLine(v, ru) {
-    if (!(v > 0)) return ru ? 'Недоступно' : 'Not reachable';
-    return (v < 10 ? v.toFixed(1) : String(Math.round(v))) + ' ' + (ru ? 'Мбит/с' : 'Mbps');
+  function speedLine(v) {
+    if (!(v > 0)) return T('Недоступно');
+    return (v < 10 ? v.toFixed(1) : String(Math.round(v))) + ' ' + T('Мбит/с');
   }
   // @end speedtest-core
-
-  function ru() {
-    return Lampa.Lang.selected(['ru', 'uk', 'be']);
-  }
 
   var line = '', running = false;
   function show() {
@@ -30,7 +39,7 @@
     $('.settings-param[data-name="' + NAME + '"] .settings-param__descr').text(line || descr());
   }
   function descr() {
-    return ru() ? 'OK качает файл с Cloudflare 8 секунд по 4 соединениям (до ~100 МБ и больше трафика на быстрой линии): скорость, которую это устройство получает из интернета' : 'OK downloads from Cloudflare for 8 seconds over 4 connections (up to ~100 MB or more of traffic on a fast line): the speed this device gets from the internet';
+    return T('OK качает файл с Cloudflare 8 секунд по 4 соединениям (до ~100 МБ и больше трафика на быстрой линии): скорость, которую это устройство получает из интернета');
   }
 
   // one connection: the file again and again until the deadline, bytes counted as they come
@@ -59,18 +68,18 @@
   function test() {
     if (running) return;
     if (typeof fetch !== 'function' || !window.AbortController) {
-      line = speedLine(0, ru());
+      line = speedLine(0);
       return show();
     }
     running = true;
-    line = ru() ? 'Тестирование…' : 'Testing…';
+    line = T('Тестирование…');
     show();
     var bytes = 0, start = Date.now(), end = start + MS, ctl = new AbortController(), all = [];
     for (var i = 0; i < STREAMS; i++) all.push(stream(end, function (n) { bytes += n; }, ctl));
     setTimeout(function () { ctl.abort(); }, MS); // a stalled connection ends with the deadline too
     Promise.all(all).then(function () {
       running = false;
-      line = speedLine(mbps(bytes, Math.min(Date.now(), end) - start), ru());
+      line = speedLine(mbps(bytes, Math.min(Date.now(), end) - start));
       show();
     });
   }
@@ -79,7 +88,7 @@
     Lampa.SettingsApi.addParam({
       component: 'more',
       param: { name: NAME, type: 'button' },
-      field: { name: ru() ? 'Тест скорости' : 'Speed test', description: descr() },
+      field: { name: T('Тест скорости'), description: descr() },
       onChange: test
     });
     Lampa.Settings.listener.follow('open', function (e) {

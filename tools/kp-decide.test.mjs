@@ -2,7 +2,7 @@
 import assert from 'node:assert';
 import { read, slice } from './_slice.mjs';
 
-const { kpDecide } = new Function(slice(read('online_mod.js'), 'kp-decide') + 'return { kpDecide };')();
+const { kpDecide, kpOffer } = new Function(slice(read('online_mod.js'), 'kp-decide') + 'return { kpDecide, kpOffer };')();
 
 // by IMDb id: sure at once
 assert.strictEqual(kpDecide([{ kinopoiskId: 5, imdbId: 'tt1', nameRu: 'X' }, { kinopoiskId: 6, imdbId: 'tt2' }], 'tt1', [], 'Y', 2020), 5);
@@ -29,4 +29,19 @@ const odessa = [
 ];
 assert.strictEqual(kpDecide(odessa, '', ['Одесса'], 'Одесса', 2026, 'tv'), 4853493);
 assert.strictEqual(kpDecide(odessa, '', ['Одесса'], 'Одесса', 2026, 'movie'), 0); // three films named so, none of 2025-2027
+// «Лиля» 2026: a series and a film of one name and year
+const lilya = [
+  { filmId: 8237728, nameRu: 'Лиля', type: 'FILM', year: '2026' },
+  { filmId: 14273325, nameRu: 'Лиля', type: 'TV_SERIES', year: '2026' },
+  { filmId: 15016376, nameRu: 'Лиля Брик. Муза. Святая. Ведьма', type: 'FILM', year: '2026' },
+];
+assert.strictEqual(kpDecide(lilya, '', ['Лиля'], 'Лиля', 2026, 'tv'), 14273325);
+assert.strictEqual(kpDecide(lilya, '', ['Лиля'], 'Лиля', 2026, 'movie'), 8237728);
+assert.strictEqual(kpDecide([lilya[0]], '', ['Лиля'], 'Лиля', 2026, 'tv'), 0); // only the film is there: not opened for the series
+assert.strictEqual(kpDecide([{ ...lilya[0], type: 'UNKNOWN' }], '', ['Лиля'], 'Лиля', 2026, 'tv'), 8237728); // KP does not know its kind
+// the list to pick from: its kind first, then the exact name of the other kind; all when there is neither
+const offer = (cards, name, type) => kpOffer(cards, [name], type).map((c) => c.filmId);
+assert.deepStrictEqual(offer(lilya, 'Лиля', 'tv'), [14273325, 8237728]);
+assert.deepStrictEqual(offer(lilya, 'Другая', 'tv'), [14273325]);
+assert.deepStrictEqual(offer([lilya[0]], 'Другая', 'tv'), [8237728]);
 console.log('kp-decide ok');

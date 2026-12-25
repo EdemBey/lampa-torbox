@@ -1,0 +1,58 @@
+# A new version: push an annotated tag, its text is what is new:
+#   git tag -a v1.2.0 --cleanup=whitespace -m "…" && git push origin v1.2.0
+# All tests run again, the Windows and Mac programs are built from the tag, and the release is made as a draft nobody sees yet. The
+# Apple silicon app cannot run on GitHub's Mac: take that very file, start it on such a Mac, then publish:
+#   gh release download v1.2.0 -p '*AppleSilicon.dmg'
+#   gh release edit v1.2.0 --draft=false --latest
+# Publishing also builds the Docker image of that version (docker.yml). Old releases stay as they were;
+# https://github.com/EdemBey/lampa-torbox/releases/latest/download/<file> is always the newest one.
+name: Release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
+  windows:
+    uses: ./.github/workflows/windows.yml
+  mac:
+    uses: ./.github/workflows/mac.yml
+
+  release:
+    needs: [tests, windows, mac]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      # the tag's own text: checkout fetches the commit only
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows
+          path: files
+      - uses: actions/download-artifact@v8
+        with:
+          name: mac
+          path: files
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch -q --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          {
+            git tag -l --format='%(contents)' "$GITHUB_REF_NAME"
+            echo
+            echo '### Какой файл скачать'
+            echo '- **Windows:** `LampaServer-Setup.exe` (установщик) или `lampa-server-windows.zip` (без установки). Если появится «Windows защитила ваш компьютер»: «Подробнее» → «Выполнить в любом случае».'
+            echo '- **Mac с M1 и новее:** `LampaServer-Mac-AppleSilicon.dmg`. **Mac с Intel:** `LampaServer-Mac-Intel.dmg`. Нужна macOS 13.5 или новее. Перетащите LampaX Server в «Программы»; при первом запуске: Системные настройки → Конфиденциальность и безопасность → «Всё равно открыть».'
+            echo '- **Linux:** команда в [инструкции](https://github.com/EdemBey/lampa-torbox#быстрый-старт).'
+          } > notes.md
+          gh release create "$GITHUB_REF_NAME" files/LampaServer-Setup.exe files/lampa-server-windows.zip files/LampaServer-Mac-AppleSilicon.dmg files/LampaServer-Mac-Intel.dmg \
+            -R "$GITHUB_REPOSITORY" --verify-tag --draft --title "LampaX Server ${GITHUB_REF_NAME#v}" --notes-file notes.md

@@ -8,7 +8,8 @@ const read = (p) => fs.readFileSync(new URL(p, root), 'utf8');
 
 // Written in ES2015+ on purpose: one SyntaxError on an old engine (webOS/Tizen ≤ 6, WebView < 80) would stop the whole bundle,
 // so these go in as a string to eval inside try/catch and only they are lost there. Everything else must stay ES5 (tools/build-ultra.test.mjs).
-const modern = ['torbox-lampa-plugin.js'];
+// The copies of other authors' plugins go in the same way: an error thrown in one must not stop the plugins after it.
+const modern = ['torbox-lampa-plugin.js', 'rus.js', 'rating.js', 'head_filter.js', 'vote_colour.js', 'WikiFind.js', 'buttons.js', 'cache.js'];
 
 // Entries are "file.js" / "https://…" or { src, about }; about is a note for people only.
 const list = JSON.parse(read('plugin/ultra.json')).plugins.map((e) => (typeof e === 'string' ? e : e.src));
@@ -34,7 +35,10 @@ const head = [
   '// Install: ' + 'https://edembey.github.io/lampa-torbox/ultra.js',
 ].join('\n');
 
+// Chrome 44 (the WebView of Android 6) has no NodeList.forEach, which several plugins call.
+const polyfill = '\nif (!NodeList.prototype.forEach) NodeList.prototype.forEach = Array.prototype.forEach;\n';
+
 // Once a page: Lampa adds a random reset= to a non-IP plugin URL and loads it again on later events, and not every
 // plugin guards itself (online_mod's buttons came four times). A block, not a function: plugins' globals stay global.
-fs.writeFileSync(new URL('ultra.js', root), head + '\nif (!window.lx_ultra_loaded) {\nwindow.lx_ultra_loaded = true;' + parts.join('') + '\n}\n');
+fs.writeFileSync(new URL('ultra.js', root), head + '\nif (!window.lx_ultra_loaded) {\nwindow.lx_ultra_loaded = true;' + polyfill + parts.join('') + '\nwindow.lx_ultra_done = true;\n}\n');
 console.log('ultra.js:', list.length, 'plugins,', fs.statSync(new URL('ultra.js', root)).size, 'bytes');

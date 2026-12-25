@@ -6,6 +6,7 @@ server/*.test.mjs
 !server/entrypoint.sh
 !server/lampa-modification.js
 !tools/build-ultra.mjs
+!tools/patch-lampa-subtitles.mjs
 !plugin/*.js
 !plugin/ultra.json
 plugin/rezka-bridge.user.js

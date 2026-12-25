@@ -27,11 +27,12 @@ RUN mkdir /out \
 FROM base AS lampa
 ADD --checksum=sha256:74e8d41f75fd00525dcff8c95a616b9e497952307a26c1bfc79ab2f87a42cbaf https://codeload.github.com/yumata/lampa/tar.gz/a299315ae0c738e86c22c4b394dbddd7418cc699 /tmp/lampa.tgz
 WORKDIR /src
-COPY tools/build-ultra.mjs tools/
+COPY tools/build-ultra.mjs tools/patch-lampa-subtitles.mjs tools/
 COPY plugin/ plugin/
 RUN mkdir /lampa \
  && tar xzf /tmp/lampa.tgz -C /lampa --strip-components=1 \
  && rm -f /lampa/Dockerfile /lampa/.dockerignore \
+ && node tools/patch-lampa-subtitles.mjs /lampa/app.min.js \
  && node tools/build-ultra.mjs \
  && mv ultra.js /lampa/ultra.js \
  && mkdir -p /lampa/plugins \
@@ -50,7 +51,8 @@ COPY --from=tools /out/ /usr/local/bin/
 WORKDIR /app
 COPY --from=lampa /lampa/ lampa/
 # The build context is the repo root (see docker-compose.yml): ultra.js needs plugin/.
-COPY server/alloha.mjs server/alloha-sign.mjs server/body.mjs server/turbo.mjs server/rezka.mjs server/torbox.mjs server/static.mjs server/torrserver.mjs server/smart.mjs server/yani.mjs server/warp-check.mjs ./
+# Tests are left out by Dockerfile.dockerignore.
+COPY server/*.mjs ./
 COPY --chmod=755 server/entrypoint.sh ./
 
 # /data: what must outlive a restart (Turbo's approval); a named volume mounted there takes this owner.
@@ -64,7 +66,7 @@ HEALTHCHECK --interval=60s --timeout=5s --start-period=30s --retries=3 \
   CMD ["node", "-e", "fetch('http://127.0.0.1:'+process.env.PORT,{method:'OPTIONS'}).then(r=>process.exit(r.status===204?0:1),()=>process.exit(1))"]
 CMD ["./entrypoint.sh"]
 
-# GPU build (docker-compose.gpu.yml, start.sh; Linux with an Intel/AMD GPU): Debian's ffmpeg has VAAPI, the static one below does not.
+# GPU build (docker-compose.gpu.yml and docker-compose.nvidia.yml, start.sh): Debian's ffmpeg has VAAPI and NVENC, the static one below does not.
 FROM app AS gpu
 ARG TARGETARCH
 USER root

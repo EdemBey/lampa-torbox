@@ -7,7 +7,7 @@ x-logging: &logging
 
 services:
   alloha:
-    # Published for amd64 and arm64 by .github/workflows/docker.yml; start.sh pulls it, `--build` builds it here instead.
+    # Published for amd64 and arm64 with every version (.github/workflows/docker.yml); start.sh pulls it, `--build` builds it here instead.
     image: ghcr.io/edembey/lampax-web:latest
     # Repo root as context: the image also builds ultra.js from plugin/.
     build:
@@ -17,7 +17,8 @@ services:
     restart: unless-stopped
     # Lampa with the plugins at http://<this machine>:8790 on the local network.
     ports:
-      - "8790:8790"
+      # IPv4 only: over IPv6 Docker shows every client as its own gateway, and «from the home network» could not be told
+      - "0.0.0.0:8790:8790"
     # tini as PID 1: the entrypoint's watchdog signals it, and `docker stop` reaches node.
     init: true
     environment:
@@ -28,6 +29,9 @@ services:
       TURBO_ID: ${TURBO_ID:-}
       # The owner's TorBox key: every device that opens Lampa from this server's address gets it in Settings → TorBox (one typed there wins).
       TORBOX_KEY: ${TORBOX_KEY:-}
+      # OpenSubtitles REST API consumer key. Kept on the helper; clients never see it.
+      OPENSUBTITLES_API_KEY: ${OPENSUBTITLES_API_KEY:-}
+      OPENSUBTITLES_USER_AGENT: ${OPENSUBTITLES_USER_AGENT:-LampaX OpenSubtitles/1.0}
       # Torrents with no TorBox key: Lampa reaches TorrServer through this helper at /ts.
       TORRSERVER: http://torrserver:8090
     volumes:
@@ -66,7 +70,7 @@ services:
     logging: *logging
 
   # Optional public https address for watching away from home:
-  #   docker compose --profile tunnel up -d
+  #   docker compose --profile tunnel up -d --no-deps tunnel   (alone: with alloha it would lose start.sh's GPU file)
   #   docker compose logs tunnel | grep trycloudflare
   tunnel:
     profiles: [tunnel]

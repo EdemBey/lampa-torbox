@@ -11,6 +11,12 @@ const TYPES = {
   '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav',
 };
 
+// Cloudflare puts cf-connecting-ip on every request (http too); a client faking either header only loses the owner's keys
+export function viaTunnel(req) {
+  const h = req.headers || {};
+  return !!h['cf-connecting-ip'] || /^https$/i.test(h['x-forwarded-proto'] || '');
+}
+
 // True when the request was answered with a file; false lets the helper's own routes run.
 export function serveStatic(req, res, pathname, dir = process.env.LAMPA_DIR) {
   if (!dir || (req.method !== 'GET' && req.method !== 'HEAD')) return false;
@@ -44,10 +50,10 @@ export function serveStatic(req, res, pathname, dir = process.env.LAMPA_DIR) {
     return true;
   }
   // The owner's TorBox key (TORBOX_KEY: server/.env, or settings.txt on Windows) goes ahead of the first-start defaults, so
-  // every device gets it without typing; whoever can open this server can read it, the tunnel's address included
+  // every device on the home network gets it without typing. Not through the tunnel, whose address is public.
   // Only a key of letters, digits and dashes: anything else (a stray paste) would make the page's btoa throw.
   const key = String(process.env.TORBOX_KEY || '').trim();
-  if (rel === '/defaults.js' && /^[A-Za-z0-9-]+$/.test(key)) {
+  if (rel === '/defaults.js' && !viaTunnel(req) && /^[A-Za-z0-9-]+$/.test(key)) {
     const body = 'window.LX_TORBOX_KEY = ' + JSON.stringify(key) + ';\n' + fs.readFileSync(file, 'utf8');
     res.writeHead(200, { 'Content-Type': TYPES['.js'], 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-store' });
     res.end(req.method === 'HEAD' ? undefined : body);

@@ -4,6 +4,15 @@
 (function () {
   'use strict';
 
+  // The Russian text -> [English, Ukrainian, Belarusian]; any other interface language reads English
+  var SAY = {
+    'Жанры': ['Genres', 'Жанри', 'Жанры']
+  };
+  function T(ru) {
+    var lang = Lampa.Storage.get('language', 'ru'), said = SAY[ru];
+    return lang === 'ru' || !said ? ru : said[lang === 'uk' ? 1 : lang === 'be' ? 2 : 0];
+  }
+
   if (window.lx_search_genres_plugin) return;
   window.lx_search_genres_plugin = true;
 
@@ -39,7 +48,7 @@
   function build() {
     var body = $('.search .search__history .scroll__body').first();
     if (!body.length || body.find('.lx-genre').length) return;
-    body.append($('<div class="lx-genres-title"></div>').text(Lampa.Lang.selected(['ru', 'uk', 'be']) ? 'Жанры' : 'Genres'));
+    body.append($('<div class="lx-genres-title"></div>').text(T('Жанры')));
     GENRES.forEach(function (g) {
       var key = $('<div class="search-history-key selector lx-genre"><div><span></span></div></div>');
       key.find('span').text(name(g));

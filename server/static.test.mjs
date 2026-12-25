@@ -44,7 +44,7 @@ fs.writeFileSync(path.join(dir, 'msx', 'start.json'), '{"parameter":"content:{PR
   assert.ok(serveStatic({ method: 'GET', headers: {} }, r, '/big.bin', dir));
   await new Promise((k) => setTimeout(k, 50));
   r.destroy();
-  await new Promise((k) => setTimeout(k, 100));
+  for (let i = 0; i < 600 && !opened.destroyed; i++) await new Promise((k) => setTimeout(k, 50));
   fs.createReadStream = orig;
   assert.equal(opened.destroyed, true);
 }
@@ -52,9 +52,12 @@ fs.writeFileSync(path.join(dir, 'msx', 'start.json'), '{"parameter":"content:{PR
 {
   fs.copyFileSync(new URL('./lampa-defaults.js', import.meta.url), path.join(dir, 'defaults.js'));
   // with a key the page is the answer's body; without one the file is streamed as is, so the file is the page
-  const get = () => { let body = ''; const r = { ...res(), end(b) { body = b || ''; } }; serveStatic({ method: 'GET', headers: {} }, r, '/defaults.js', dir); return body || fs.readFileSync(path.join(dir, 'defaults.js'), 'utf8'); };
+  const get = (headers = {}) => { let body = ''; const r = { ...res(), end(b) { body = b || ''; } }; serveStatic({ method: 'GET', headers }, r, '/defaults.js', dir); return body || fs.readFileSync(path.join(dir, 'defaults.js'), 'utf8'); };
   assert.ok(!get().includes('LX_TORBOX_KEY ='), 'no key, no line');
   process.env.TORBOX_KEY = ' tb-key-1 ';
+  assert.ok(get().includes('tb-key-1'), 'the home network gets the key');
+  assert.ok(!get({ 'cf-connecting-ip': '203.0.113.7', 'x-forwarded-proto': 'http' }).includes('tb-key-1'), 'the tunnel does not, over http either');
+  assert.ok(!get({ 'x-forwarded-proto': 'https' }).includes('tb-key-1'), 'nor any https proxy');
   const page = (store) => {
     const ls = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } };
     const win = {};

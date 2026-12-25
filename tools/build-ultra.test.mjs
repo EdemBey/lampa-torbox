@@ -6,9 +6,10 @@
 import assert from 'node:assert';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 const root = new URL('..', import.meta.url);
-execFileSync(process.execPath, [new URL('tools/build-ultra.mjs', root).pathname], { stdio: 'ignore' });
+execFileSync(process.execPath, [fileURLToPath(new URL('tools/build-ultra.mjs', root))], { stdio: 'ignore' });
 const src = fs.readFileSync(new URL('ultra.js', root), 'utf8');
 
 const KEYWORDS_BEFORE_REGEX = /^(return|typeof|case|in|of|delete|void|throw|new|else|do|instanceof)$/;
