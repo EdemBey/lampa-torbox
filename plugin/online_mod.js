@@ -2403,6 +2403,37 @@
       });
       if (have) setDddHeader(first, 'X-DDD-Audio', dddAscii(JSON.stringify(out)));
     }
+    // @module ddd-ids
+    // X-DDD-Ids: TMDB's number of what DDD plays, so its «Find subtitles» needs no name. By the playlist's index as the segments are.
+    function dddIds(card, playlist, tmdbOf) {
+      var yani = card && card.source === 'yani';
+      var id = yani ? card.tmdb && card.tmdb.id : card && (!card.source || card.source === 'tmdb' || card.source === 'cub') && card.id;
+      if (!/^\d+$/.test(String(id || ''))) return null;
+      var tv = yani ? card.tmdb.method === 'tv' : !!(card.name || card.original_name);
+      var out = {};
+      var have = false;
+      var index = 0;
+      playlist.forEach(function (item) {
+        if (!item || !item.url) return;
+        var at = String(index++);
+        if (!tv) {
+          out[at] = { tmdb: Number(id), type: 'movie' };
+          have = true;
+          return;
+        }
+        // Only a proven place: the timeline is linked to the card then. The source's own numbering may be another season's.
+        // Its numbers are Lampa's, which splits some single TMDB seasons: tmdbOf counts them back.
+        var line = item.timeline;
+        if (!line || !line.card || line.season === undefined) return;
+        var place = tmdbOf(card, Number(line.season), Number(line.episode));
+        if (!(place.number > 0)) return;
+        out[at] = { tmdb: Number(id), type: 'tv', season: place.season, episode: place.number };
+        have = true;
+      });
+      return have ? out : null;
+    }
+    // @end ddd-ids
+
     function startPlayer(first, playlist) {
       if (!first) return;
 
@@ -2416,6 +2447,14 @@
       if (isExternalAndroidPlayer() && first.voiceoverPath) setDddHeader(first, 'X-DDD-Voiceover-Path', first.voiceoverPath);
       if (isExternalAndroidPlayer()) attachSkipSegments(first, playlist && playlist.length ? playlist : [first]);
       if (isExternalAndroidPlayer()) attachAudio(first, playlist && playlist.length ? playlist : [first]);
+      if (isExternalAndroidPlayer()) {
+        var activity = Lampa.Activity && Lampa.Activity.active ? Lampa.Activity.active() : null;
+        var card = activity && (activity.movie || activity.card);
+        var ids = dddIds(card, playlist && playlist.length ? playlist : [first], function (c, s, e) { return watch.tmdbOf(c, s, e); });
+        var json = ids && JSON.stringify(ids);
+        // a player that does not know the header sends it on with every video request: a huge playlist goes without it
+        if (json && json.length < 4000) setDddHeader(first, 'X-DDD-Ids', json);
+      }
 
       if (isExternalAndroidPlayer() && playlist && playlist.length > 1) {
         attachQualitySources(first, playlist);

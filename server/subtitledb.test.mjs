@@ -1,5 +1,5 @@
 ﻿import assert from 'node:assert/strict';
-import { subtitleDbTarget, normalizeSubtitleDb, handleSubtitleDb, subtitleDbResult } from './subtitledb.mjs';
+import { subtitleDbTarget, normalizeSubtitleDb, handleSubtitleDb, subtitleDbResult, pickTitle } from './subtitledb.mjs';
 
 const tv = subtitleDbTarget({ tmdb_id: '1396', type: 'tv', season_number: '2', episode_number: '3', languages: 'ru,en', limit: '20' });
 assert.equal(tv.toString(), 'https://api.thesubtitledb.org/v1/by-tmdb/tv/1396/season/2/episode/3?lang=ru%2Cen&limit=20&client=lampax%2F0.3');
@@ -32,4 +32,11 @@ let status = 0;
 const res = { writeHead(code) { status = code; }, end() {} };
 assert.equal(await handleSubtitleDb({ method: 'GET' }, res, new URL('http://x/subtitles/status')), true);
 assert.equal(status, 200);
+const metas = [{ imdb_id: 'tt1', name: 'The Matrix Reloaded', releaseInfo: '2003' }, { imdb_id: 'tt2', name: 'The Matrix', releaseInfo: '1999' }];
+assert.equal(pickTitle(metas, 'the matrix', '1999').imdb_id, 'tt2');
+assert.equal(pickTitle(metas, 'Матрица', '2003').imdb_id, 'tt1');
+assert.equal(pickTitle(metas, 'Волк', '1999'), null);
+assert.equal(pickTitle(metas, 'The Matrix', '').imdb_id, 'tt2');
+assert.equal(pickTitle(metas, 'Matrix', ''), null);
+assert.equal(pickTitle(metas, 'The Matrix', '1950'), null);
 console.log('subtitledb: ok');

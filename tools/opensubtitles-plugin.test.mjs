@@ -277,6 +277,14 @@ test('nothing is asked for before «Найти субтитры»; the episode i
   assert.equal(asked({ title: 'Сезон 2 / 9 серия' }), '2x9');
   assert.equal(asked({ title: 'Серия 7' }), null);
   assert.match(w.notes.pop(), /какая это серия/);
+  // a YummyAnime card: its id is yani's, TMDB's is in tmdb; with no match, no number at all
+  Object.keys(show).forEach(key => delete show[key]);
+  Object.assign(show, { id: 5768, source: 'yani', name: 'Anime', original_name: 'Anime', tmdb: { id: 209867, method: 'tv' } });
+  asked({ title: 'S1 / Серия 1' });
+  assert.equal(w.requests.find(url => url.pathname === '/subtitles/search').searchParams.get('tmdb_id'), '209867');
+  show.tmdb = 0;
+  asked({ title: 'S1 / Серия 2' });
+  assert.equal(w.requests.find(url => url.pathname === '/subtitles/search').searchParams.get('tmdb_id'), null);
   // a film whose file name looks like an episode
   Object.keys(show).forEach(key => delete show[key]);
   Object.assign(show, { id: 170, title: '28 Days Later', original_title: '28 Days Later', imdb_id: 'tt0289043' });
