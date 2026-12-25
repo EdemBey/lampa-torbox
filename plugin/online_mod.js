@@ -3230,6 +3230,20 @@
       for (var i = 0; i < keys.length; i++) if (+c[keys[i]] > 0) return +c[keys[i]];
       return 0;
     }
+    function kpSameKind(c, type) {
+      return !type || !c.type || c.type === 'UNKNOWN' || /^(TV_SERIES|MINI_SERIES|TV_SHOW)$/.test(c.type) === (type === 'tv');
+    }
+    // the cards of the title's kind; all of them when there is none
+    function kpKind(cards, type) {
+      var same = cards.filter(function (c) { return kpSameKind(c, type); });
+      return same.length ? same : cards;
+    }
+    // The list to pick from: the title's kind, then the other kind under the exact name (KP and TMDB may disagree on it); else all.
+    function kpOffer(cards, names, type) {
+      var other = cards.filter(function (c) { return !kpSameKind(c, type) && kpAnyOf(c, names, true); });
+      var offer = cards.filter(function (c) { return kpSameKind(c, type); }).concat(other);
+      return offer.length ? offer : cards;
+    }
     // type 'tv'/'movie' (beyond LampaX, the owner's call 2026-12-18: «Одесса» 2026 among four films of that name): the KP
     // type narrows first, and an exact name among several partial ones
     function kpDecide(all, imdb, originals, title, year, type) {
@@ -3240,11 +3254,7 @@
         var t = cards.filter(function (c) { return kpFirst(c, ['imdb_id', 'imdbId']) === imdb; });
         if (t.length) { cards = t; sure = byImdb = true; }
       }
-      if (!byImdb && type) {
-        var tv = /^(TV_SERIES|MINI_SERIES|TV_SHOW)$/;
-        var t1 = cards.filter(function (c) { return c.type ? tv.test(c.type) === (type === 'tv') : true; });
-        if (t1.length) cards = t1;
-      }
+      if (!byImdb) cards = kpKind(cards, type);
       [originals, title ? [title] : []].forEach(function (ws) {
         if (!ws.length) return;
         var t2 = cards.filter(function (c) { return kpAnyOf(c, ws, false); });
@@ -3263,7 +3273,7 @@
       if (cards.length === 1 && sure && !byImdb) {
         var c = cards[0];
         if (year && kpYear(c)) sure = Math.abs(kpYear(c) - year) <= 1;
-        if (sure) sure = kpAnyOf(c, originals, true) || !!title && kpAny(c, title, true);
+        if (sure) sure = kpSameKind(c, type) && (kpAnyOf(c, originals, true) || !!title && kpAny(c, title, true));
       }
       return cards.length === 1 && sure ? kpIdOf(cards[0]) : 0;
     }
@@ -20939,6 +20949,13 @@
                 is_sure = true;
                 is_imdb = true;
               }
+            }
+
+            // «Лиля» 2026 is a series and a film: the title's own kind only, unless the user searches by hand
+            if (!object.clarification && !is_imdb) {
+              var kind = object.movie.name ? 'tv' : 'movie';
+              var sure_id = kpDecide(items, '', orig_titles, query, search_year, kind);
+              return sure_id ? success(items.filter(function (c) { return kpIdOf(c) === sure_id; })) : error(kpOffer(items, orig_titles.concat(query), kind));
             }
 
             var cards = items;
