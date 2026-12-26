@@ -1,9 +1,13 @@
+import { once } from 'node:events';
+import https from 'node:https';
+import { pipeline } from 'node:stream/promises';
 import { readBody } from './body.mjs';
 // HDrezka proxy for online_mod. Rezka sends no CORS headers and its Anubis bot check
 // passes only app user agents (okhttp/4.12.0 gets the real page), so a browser cannot
 // reach it directly: the helper relays with that UA, mirroring the CORS-proxy URL protocol
 // the plugin already speaks, so plugin changes stay tiny.
 const TIMEOUT = 20000;
+const VIDEO_HOST = 'old.tut-video.net'; // Aksor's files
 
 export function isRezkaPath(pathname) {
   return pathname.startsWith('/enc2/') || pathname.startsWith('/enc/') || pathname.startsWith('/param/') ||
@@ -82,9 +86,9 @@ export function parseProxyPath(raw) {
   } catch {
     return null;
   }
-  if (u.protocol !== 'https:' || u.port || !/(^|\.)(hd)?rezka\.ag$|^malsed\.site$|^(kodikplayer\.com|kodik\.info|aniqit\.com|kodik\.cc)$/i.test(u.hostname)) return null;
+  if (u.protocol !== 'https:' || u.port || !/(^|\.)(hd)?rezka\.ag$|^malsed\.site$|^(kodikplayer\.com|kodik\.info|aniqit\.com|kodik\.cc)$|^player\.aksor\.tv$|^old\.tut-video\.net$/i.test(u.hostname)) return null;
   // Only rezka.ag / hdrezka.ag, FanSerials' player page malsed.site and Kodik's player hosts (its page and the POST
-  // that gives the links send no CORS headers) over https: the helper is public and must not reach other hosts or the LAN.
+  // that gives the links send no CORS headers), Aksor's API and its files (they want Aksor's Referer) over https: the helper is public and must not reach other hosts or the LAN.
   return { url: rest, headers, cookiePlus };
 }
 
@@ -127,6 +131,20 @@ export async function handleRezka(req, res) {
       }
       upHeaders['Content-Type'] = req.headers['content-type'] || 'application/x-www-form-urlencoded';
       upHeaders['X-Requested-With'] = 'XMLHttpRequest';
+    }
+
+    // Aksor's video is passed on as it comes, not held in memory. A connection of its own for each piece: the file server is
+    // several times slower on one used before (2026-12-26: median 3 s against 0.5 s), and the player drops a piece after 20 s.
+    // The limit is for the answer to begin (a slow viewer may take longer over a piece); a viewer who leaves stops it
+    if (targetHost === VIDEO_HOST) {
+      const ask = https.request(url, { method: req.method === 'HEAD' ? 'HEAD' : 'GET', headers: upHeaders, agent: false }).end();
+      res.on('close', () => ask.destroy());
+      const timer = setTimeout(() => ask.destroy(new Error('no answer in time')), TIMEOUT);
+      const [video] = await once(ask, 'response').finally(() => clearTimeout(timer));
+      ask.on('error', () => {}); // a cut in the body reaches pipeline too
+      res.writeHead(video.statusCode, { ...cors, 'Content-Type': video.headers['content-type'] || 'application/octet-stream' });
+      await pipeline(video, res);
+      return true;
     }
 
     const up = await fetch(url, {

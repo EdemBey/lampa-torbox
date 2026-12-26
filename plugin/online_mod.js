@@ -1,5 +1,6 @@
 //25.10.2026 - Fix
 //08.11.2026 - Added Naruto Based balancer (anime.home.kopenkin.tech)
+//26.12.2026 - Added Aksor balancer (player.aksor.tv, YummyAnime's own player)
 //08.11.2026 - Forward URL qualities to DDD for all balancers
 //08.11.2026 - DDD quality transport via X-DDD-Quality header
 //21.11.2026 - Alloha via onomovie.ru + helper server (server/), search by kp/imdb id
@@ -714,7 +715,7 @@
       // {season, episode} = proven or answered; false = never linked; null = not proven, ask
       // The decisions in their order. Each answers for the rows that are its case ({season, episode} counted from 1,
       // false or null as above) and returns undefined for the rest; q.by names the one that answered.
-      order: ['answer', 'listed', 'part', 'group', 'release', 'season'],
+      order: ['answer', 'placed', 'listed', 'part', 'group', 'release', 'season'],
       rule: function rule(map, counts, anime, q, alt) {
         for (var i = 0; i < this.order.length; i++) {
           var r = this.decide[this.order[i]].call(this, map, counts, anime, q, alt);
@@ -731,6 +732,10 @@
           var saved = q.src || own !== undefined ? own : map['std:' + q.season];
           if (saved === 0) return false;
           if (saved) return this.canon(saved, q.episode, counts) || false;
+        },
+        // the source knows Lampa's number itself (Aksor, by arm's season)
+        placed: function (map, counts, anime, q) {
+          return q.place || undefined;
         },
         // the title's season list picked in the match menu
         listed: function (map, counts, anime, q) {
@@ -1258,6 +1263,7 @@
         var q = {
           src: info.src || '',
           part: typeof info.part == 'function' ? info.part() : info.part,
+          place: info.place ? info.place() : null,
           balancer: balancer,
           season: season,
           episode: episode,
@@ -2810,6 +2816,12 @@
       if (name === 'fanserials' && Lampa.Storage.field('online_mod_proxy_fanserials') !== true && !Lampa.Platform.is('android')) {
         var fan_helper = helperServer();
         if (fan_helper) return fan_helper + '/';
+      }
+
+      // Aksor's API sends none, and its files want its Referer: the helper relays both
+      if (name === 'aksor') {
+        var aksor_helper = !Lampa.Platform.is('android') && helperServer();
+        return aksor_helper ? aksor_helper + '/' : '';
       }
 
       // Kodik's player page and its links POST send no CORS headers (the TV app asks natively): relayed by the helper too;
@@ -20275,6 +20287,463 @@
       };
     }
 
+    /**
+     * Aksor, YummyAnime's own player (player.aksor.tv). Ported from the LampaX plugin
+     * (EdemBey/lampax-plugins src/aksor/Aksor.java): arm.haglund.dev names the MAL entries of the TMDB title with
+     * their seasons, YummyAnime's mirror (yummyani.js) gives each one's anime_id and episode count, and Aksor lists
+     * the uploads by anime_id. Its API sends no CORS headers and its files want the player's Referer: Android asks
+     * directly, a browser through the helper (server/rezka.mjs).
+     */
+    // @module aksor
+    // arm's entries that are this title, oldest first (by MAL id): Aksor.own. TMDB counts films and series apart, so one
+    // number is a film and some other series: a film's entry is a MOVIE with no season
+    function aksorOwn(entries, film, imdb) {
+      return (Array.isArray(entries) ? entries : []).filter(function (e) {
+        if (!e || !(e.myanimelist > 0)) return false;
+        var season = e['themoviedb-season'];
+        var none = season === null || season === undefined;
+        if (film) return e.media === 'MOVIE' && none && !(imdb && e.imdb && e.imdb !== imdb);
+        return e.media !== 'MOVIE' && e.media !== 'OVA' && season !== 0;
+      }).map(function (e) {
+        return { mal: e.myanimelist, season: e['themoviedb-season'] || 0 };
+      }).sort(function (a, b) {
+        return a.mal - b.mal;
+      });
+    }
+    // Where each entry's first episode is in its TMDB season, as the episodes before it (Aksor.place); null: not known for
+    // sure. One entry with no season is the whole show. parts: [{mal, season, id, count}] in aksorOwn's order
+    function aksorBefore(parts, i) {
+      var me = parts[i];
+      if (!me.season) return parts.length === 1 ? 0 : null;
+      var before = 0;
+      var seen = false;
+      for (var j = 0; j < i; j++) {
+        var p = parts[j];
+        if (p.season === me.season) {
+          if (!(p.count > 0)) return null;
+          seen = true;
+          before += p.count;
+        } else if (seen) return null; // another season amid this one: arm contradicts itself (Jujutsu Kaisen: 1, 2, 1)
+      }
+      return before;
+    }
+    // An upload's number as its entry counts it: a later part may go on with the numbers before it (13, 14…)
+    function aksorNumber(n, before, first) {
+      return before > 0 && first > before ? n - before : n;
+    }
+    // Lampa's {season, episode} of an entry's episode; null: not known. counts: watch.counts(card)
+    function aksorPlace(part, n, counts) {
+      if (part.season) return { season: part.season, episode: part.before + n };
+      // a whole show: through all of TMDB's seasons when they count the same, else the first season only
+      if (part.count > 0 && watch.whole(part.count, counts)) return watch.at(n, counts);
+      return counts[1] && n <= counts[1] ? { season: 1, episode: n } : null;
+    }
+    function aksorVoice(item) {
+      var studio = String(item.studio_name || '').trim();
+      if (!item.is_subtitle) return studio;
+      return !studio || studio.toLowerCase() === 'subtitles' ? 'Субтитры' : studio + ' (субтитры)';
+    }
+    function aksorFiles(video) {
+      var q = video && video.qualities || {};
+      return [['q4k', '2160p'], ['q2k', '1440p'], ['q1080', '1080p'], ['q720', '720p'], ['q480', '480p'], ['q360', '360p']].filter(function (k) {
+        return /^https?:\/\//.test(q[k[0]] || '');
+      }).map(function (k) {
+        return { label: k[1], file: q[k[0]].trim().replace(/ /g, '%20') }; // ".../MC Entertainment/25/1080.mpd"
+      });
+    }
+    // @end aksor
+
+    function aksor(component, _object, config) {
+      var self = this;
+      var nets = [];
+      var alive = true;
+      var run = 0;
+      var extract = null; // {seasons: [{id, title}], rows: [{season, voice, ...}]}
+      var object = _object;
+      var select_title = '';
+      var embed = 'https://player.aksor.tv/api/';
+      var ref = 'https://player.aksor.tv/';
+      var prox = component.proxy('aksor');
+      var prox_enc = prox ? 'param/Referer=' + encodeURIComponent(ref) + '/' : '';
+      var headers = Lampa.Platform.is('android') ? { 'Referer': ref } : {};
+      var filter_items = {};
+      var choice = {
+        season: 0,
+        voice: 0,
+        voice_name: ''
+      };
+
+      // the screen was closed, another search began or another source was picked meanwhile
+      function stale(me) {
+        return !alive || me !== run || component.source() !== self;
+      }
+
+      // call(answer), call(null) for a 404, fail(message) for no answer, asked twice
+      function ask(url, text, call, fail, again) {
+        var net = new Lampa.Reguest();
+        nets.push(net);
+        net.timeout(10000);
+        net["native"](component.proxyLink(url, prox, prox_enc), function (res) {
+          if (alive) call(res);
+        }, function (a, c) {
+          if (!alive) return;
+          if (a && a.status == 404) call(null);else if (!again) ask(url, text, call, fail, true);else fail(net.errorDecode(a, c));
+        }, false, {
+          dataType: text ? 'text' : 'json',
+          headers: headers
+        });
+      }
+
+      // work(item, next) for all at once, then done()
+      function each(list, work, done) {
+        var left = list.length;
+        if (!left) return done();
+        list.forEach(function (x) {
+          work(x, function () {
+            if (!--left) done();
+          });
+        });
+      }
+
+      // YummyAnime's record: the mirror through yummyani.js
+      function record(query, call) {
+        animeSkip.get('/anime?limit=1&' + query, function (list) {
+          if (alive) call(list[0] || null);
+        }, function () {
+          if (alive) call(null);
+        });
+      }
+
+      function toPart(r, mal, season) {
+        return { mal: mal, season: season, id: r && r.anime_id || 0, count: r && r.episodes && r.episodes.count || 0 };
+      }
+
+      this.search = function (_object) {
+        object = _object;
+        select_title = object.search || object.movie.title;
+        var me = ++run;
+        var film = !object.movie.name;
+        var tmdb = kpTmdb(object.movie);
+        nets.forEach(function (n) {
+          n.clear();
+        });
+        nets = [];
+        if (!tmdb) return component.emptyForQuery(select_title);
+        var net = new Lampa.Reguest();
+        nets.push(net);
+        net.timeout(10000);
+        net.silent('https://arm.haglund.dev/api/v2/themoviedb?id=' + tmdb, function (entries) {
+          if (stale(me)) return;
+          var own = aksorOwn(entries, film, object.movie.imdb_id);
+          if (!own.length) return byKinopoisk(film, me);
+          var parts = [];
+          each(own, function (e, next) {
+            record('mal_ids=' + e.mal, function (r) {
+              parts[own.indexOf(e)] = toPart(r, e.mal, e.season);
+              next();
+            });
+          }, function () {
+            if (!stale(me)) film && parts.length !== 1 ? component.emptyForQuery(select_title) : uploads(parts, film, me);
+          });
+        }, function (a, c) {
+          if (!stale(me)) component.empty(net.errorDecode(a, c));
+        });
+      };
+
+      // A title arm doesn't know (Avatar: The Last Airbender): the mirror's Kinopoisk index names the first anime with the id,
+      // enough for a film and for a show of one entry (Aksor.byKinopoisk)
+      function byKinopoisk(film, me) {
+        var found = function found(kp) {
+          if (stale(me)) return;
+          if (!(kp > 0)) return component.emptyForQuery(select_title);
+          record('kp_ids=' + kp, function (r) {
+            if (stale(me)) return;
+            var imdb = r && r.remote_ids && r.remote_ids.imdb_id;
+            var shows = (r && r.viewing_order || []).filter(function (v) {
+              return v.type && v.type.alias === 'tv';
+            }).length;
+            if (!r || imdb && object.movie.imdb_id && imdb !== object.movie.imdb_id || film !== !!(r.type && r.type.alias === 'movie') || !film && shows > 1) return component.emptyForQuery(select_title);
+            uploads([toPart(r, 0, 0)], film, me);
+          });
+        };
+        if (+object.movie.kinopoisk_id) found(+object.movie.kinopoisk_id);else kpByTable(object.movie, found);
+      }
+
+      function uploads(parts, film, me) {
+        var rows = [];
+        var problem = '';
+        each(parts, function (part, next) {
+          part.before = aksorBefore(parts, parts.indexOf(part));
+          if (!part.id || part.before === null) return next();
+          ask(embed + 'anime/' + part.id, false, function (json) {
+            var items = json && json.items || [];
+            var first = Math.min.apply(null, items.map(function (i) {
+              return /^\d+$/.test(i.episode) ? +i.episode : Infinity;
+            }));
+            var voices = {};
+            items.forEach(function (i) {
+              if (!/^\d+$/.test(i.episode)) return;
+              var n = film ? 0 : aksorNumber(+i.episode, part.before, first);
+              if (film ? +i.episode !== 1 : n < 1 || part.count && n > part.count) return;
+              var voice = aksorVoice(i);
+              (voices[voice] = voices[voice] || []).push({ part: part, voice: voice, number: n, video: i.id });
+            });
+            // Aksor lists voices whose files are deleted (Hunter x Hunter's JAM, all of Gurren Lagann): one episode of each is tried
+            each(Object.keys(voices), function (voice, done) {
+              var list = voices[voice];
+              var silent = function silent(message) {
+                problem = message;
+                done();
+              };
+              files(list[0].video, function (items) {
+                var best = function best(i) {
+                  if (!items[i]) return done();
+                  ask(items[i].file, true, function (mpd) {
+                    if (mpd === null) return best(i + 1);
+                    list.forEach(function (r) {
+                      r.quality = items[i].label;
+                      rows.push(r);
+                    });
+                    done();
+                  }, silent);
+                };
+                best(0);
+              }, silent);
+            }, next);
+          }, function (message) {
+            problem = message;
+            next();
+          });
+        }, function () {
+          if (stale(me)) return;
+          // «Где смотреть» keeps an answer for hours: one with a part missing is an error to it, the screen shows what there is
+          if (problem && (!rows.length || component.watch_probe)) return component.empty(problem);
+          if (!rows.length) return component.emptyForQuery(select_title);
+          build(rows, film);
+        });
+      }
+
+      function files(id, call, fail) {
+        ask(embed + 'video/' + encodeURIComponent(id), false, function (json) {
+          call(aksorFiles(json));
+        }, fail);
+      }
+
+      function build(rows, film) {
+        var counts = watch.counts(object.movie);
+        var seasons = [];
+        if (!film) rows.forEach(function (r) {
+          var at = aksorPlace(r.part, r.number, counts) || { season: 1, episode: r.number };
+          r.season = at.season;
+          r.episode = at.episode;
+          if (seasons.indexOf(r.season) < 0) seasons.push(r.season);
+        });
+        rows.sort(function (a, b) {
+          return a.season - b.season || a.episode - b.episode;
+        });
+        seasons.sort(function (a, b) {
+          return a - b;
+        });
+        extract = { rows: rows, seasons: seasons };
+        component.loading(false);
+        filter();
+        append(filtred());
+      }
+
+      this.extendChoice = function (saved) {
+        Lampa.Arrays.extend(choice, saved, true);
+      };
+
+      this.reset = function () {
+        if (!extract) return;
+        component.reset();
+        choice = {
+          season: 0,
+          voice: 0,
+          voice_name: ''
+        };
+        filter();
+        append(filtred());
+        component.saveChoice(choice);
+      };
+
+      this.filter = function (type, a, b) {
+        if (!extract) return;
+        choice[a.stype] = b.index;
+        if (a.stype == 'voice') choice.voice_name = filter_items.voice[b.index];
+        component.reset();
+        filter();
+        append(filtred());
+        component.saveChoice(choice);
+      };
+
+      this.destroy = function () {
+        alive = false;
+        nets.forEach(function (n) {
+          n.clear();
+        });
+        extract = null;
+      };
+
+      function filter() {
+        filter_items = {
+          season: extract.seasons.map(function (s) {
+            return Lampa.Lang.translate('torrent_serial_season') + ' ' + s;
+          }),
+          voice: []
+        };
+        if (!filter_items.season[choice.season]) choice.season = 0;
+        extract.rows.forEach(function (r) {
+          if (r.season === extract.seasons[choice.season] && filter_items.voice.indexOf(r.voice) < 0) filter_items.voice.push(r.voice);
+        });
+        if (!filter_items.voice[choice.voice]) choice.voice = 0;
+        if (choice.voice_name) {
+          var inx = filter_items.voice.indexOf(choice.voice_name);
+          choice.voice = inx < 0 ? 0 : inx;
+        }
+        component.filter(filter_items, choice);
+      }
+
+      function filtred() {
+        var season = extract.seasons[choice.season];
+        return extract.rows.filter(function (r) {
+          return r.season === season && r.voice === filter_items.voice[choice.voice];
+        }).map(function (r) {
+          var element = {
+            title: r.season ? component.formatEpisodeTitle(r.season, r.episode) : select_title,
+            quality: r.quality,
+            info: ' / ' + Lampa.Utils.shortText(r.voice, 50),
+            video: r.video,
+            malId: r.part.mal || ''
+          };
+          if (!r.season) return element;
+          element.season = r.season;
+          element.episode = r.episode;
+          element.number = r.number;
+          // proven by arm's season: Lampa's own numbers, asked when the row is placed (its split of a single season may come later)
+          element.watch_info = {
+            src: 'aksor:' + r.part.id, // the user's own match is kept for this anime
+            place: function place() {
+              var at = aksorPlace(r.part, r.number, watch.counts(object.movie));
+              return at && r.part.season ? watch.lampaOf(object.movie, at.season, at.episode) : at;
+            }
+          };
+          return element;
+        });
+      }
+
+      // AniSkip counts the MAL entry's own episodes
+      function skip(element) {
+        return element.malId && element.number ? skipOf({ season: 1, episode: element.number, malId: element.malId }) : skipOf(element);
+      }
+
+      function getStream(element, call, error) {
+        if (element.stream) return call(element);
+        files(element.video, function (items) {
+          // the qualities above the voice's own are deleted
+          items = items.filter(function (i) {
+            return parseInt(i.label) <= parseInt(element.quality);
+          });
+          if (!items.length) return error();
+          element.qualitys = {};
+          items.forEach(function (i) {
+            element.qualitys[i.label] = component.proxyLink(i.file, prox, prox_enc);
+          });
+          element.stream = element.qualitys[items[0].label];
+          call(element);
+        }, error);
+      }
+
+      function append(items) {
+        component.reset();
+        var viewed = Lampa.Storage.cache('online_view', 5000, []);
+        items.forEach(function (element) {
+          var hash = Lampa.Utils.hash(element.season ? [element.season, element.season > 10 ? ':' : '', element.episode, object.movie.original_title].join('') : object.movie.original_title);
+          var view = component.watchView(element, hash, items);
+          var item = Lampa.Template.get('online_mod', element);
+          var hash_file = Lampa.Utils.hash(element.season ? [element.season, element.season > 10 ? ':' : '', element.episode, object.movie.original_title, filter_items.voice[choice.voice]].join('') : object.movie.original_title + element.video);
+          element.timeline = view;
+          item.append(Lampa.Timeline.render(view));
+
+          if (Lampa.Timeline.details) {
+            item.find('.online__quality').append(Lampa.Timeline.details(view, ' / '));
+          }
+
+          if (viewed.indexOf(hash_file) !== -1) item.append('<div class="torrent-item__viewed">' + Lampa.Template.get('icon_star', {}, true) + '</div>');
+          item.on('hover:enter', function () {
+            if (element.loading) return;
+            if (object.movie.id) Lampa.Favorite.add('history', object.movie, 100);
+            element.loading = true;
+            getStream(element, function (element) {
+              element.loading = false;
+              var first = {
+                anime_skip: skip(element),
+                url: component.getDefaultQuality(element.qualitys, element.stream),
+                quality: component.renameQualityMap(element.qualitys),
+                timeline: element.timeline,
+                title: element.title,
+                headers: headers
+              };
+              var playlist = [first];
+
+              if (element.season && Lampa.Platform.version) {
+                playlist = items.map(function (elem) {
+                  if (elem == element) return first;
+                  var cell = {
+                    anime_skip: skip(elem),
+                    url: function url(call) {
+                      getStream(elem, function (elem) {
+                        cell.url = component.getDefaultQuality(elem.qualitys, elem.stream);
+                        cell.quality = component.renameQualityMap(elem.qualitys);
+                        call();
+                      }, function () {
+                        cell.url = '';
+                        call();
+                      });
+                    },
+                    timeline: elem.timeline,
+                    title: elem.title,
+                    headers: headers
+                  };
+                  return cell;
+                });
+              }
+
+              playWithoutPreroll(first, playlist);
+
+              if (viewed.indexOf(hash_file) == -1) {
+                viewed.push(hash_file);
+                item.append('<div class="torrent-item__viewed">' + Lampa.Template.get('icon_star', {}, true) + '</div>');
+                Lampa.Storage.set('online_view', viewed);
+              }
+            }, function () {
+              element.loading = false;
+              Lampa.Noty.show(Lampa.Lang.translate('online_mod_nolink'));
+            });
+          });
+          component.append(item);
+          component.contextmenu({
+            item: item,
+            view: view,
+            element: element,
+            viewed: viewed,
+            hash_file: hash_file,
+            file: function file(call) {
+              getStream(element, function (element) {
+                call({
+                  file: element.stream,
+                  quality: element.qualitys
+                });
+              }, function () {
+                Lampa.Noty.show(Lampa.Lang.translate('online_mod_nolink'));
+              });
+            }
+          });
+        });
+        component.start(true);
+      }
+    }
+
     var disable_dbg = !Utils.isDebug();
     var isAndroid = Lampa.Platform.is('android');
     isAndroid && Utils.checkAndroidVersion(339);
@@ -20485,6 +20954,18 @@
       imdb: false,
       disabled: false
     }, {
+      name: 'aksor',
+      title: 'Aksor',
+      module: aksor,
+      config: {},
+      search: true,
+      kp: false,
+      imdb: false,
+      // a browser asks it through the helper, as FanSerials
+      get disabled() {
+        return !isAndroid && !Utils.helperServer();
+      }
+    }, {
       name: 'alloha',
       title: 'Alloha',
       module: alloha,
@@ -20521,7 +21002,7 @@
 
     // @module balancer-order
     // Online.java:195-196 ORDER, by plugin source name
-    var NATIVE_ORDER = ['alloha', 'kodik', 'rezka2', 'collaps', 'collaps-dash', 'filmix', 'fancdn', 'fanserials', 'cdnvideohub', 'anilibria2', 'narutobased', 'turbo'];
+    var NATIVE_ORDER = ['alloha', 'kodik', 'rezka2', 'collaps', 'collaps-dash', 'filmix', 'fancdn', 'fanserials', 'cdnvideohub', 'anilibria2', 'narutobased', 'turbo', 'aksor'];
     function nativeOrder(names) {
       var rank = function rank(n) {
         return NATIVE_ORDER.indexOf(n);

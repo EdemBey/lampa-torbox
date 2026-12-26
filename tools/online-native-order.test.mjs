@@ -6,9 +6,9 @@ const src = read('online_mod.js');
 const { nativeOrder } = new Function(slice(src, 'balancer-order') + '\nreturn { nativeOrder };')();
 const { zeroOnly } = new Function(slice(src, 'zero-only') + '\nreturn { zeroOnly };')();
 
-const names = ['lumex', 'rezka2', 'collaps', 'collaps-dash', 'filmix', 'fancdn', 'fanserials', 'cdnvideohub', 'anilibria2', 'kodik', 'narutobased', 'alloha', 'turbo', 'kinopub'];
+const names = ['lumex', 'rezka2', 'collaps', 'collaps-dash', 'filmix', 'fancdn', 'fanserials', 'cdnvideohub', 'anilibria2', 'kodik', 'narutobased', 'aksor', 'alloha', 'turbo', 'kinopub'];
 // unlisted sources stay first, in their place; the rest as ORDER
-assert.deepStrictEqual(nativeOrder(names), ['lumex', 'kinopub', 'alloha', 'kodik', 'rezka2', 'collaps', 'collaps-dash', 'filmix', 'fancdn', 'fanserials', 'cdnvideohub', 'anilibria2', 'narutobased', 'turbo']);
+assert.deepStrictEqual(nativeOrder(names), ['lumex', 'kinopub', 'alloha', 'kodik', 'rezka2', 'collaps', 'collaps-dash', 'filmix', 'fancdn', 'fanserials', 'cdnvideohub', 'anilibria2', 'narutobased', 'turbo', 'aksor']);
 
 const all = names.map((name) => ({ name }));
 const only = (l) => l.map((b) => b.name).join();

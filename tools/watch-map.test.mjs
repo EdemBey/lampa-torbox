@@ -555,7 +555,7 @@ function q(extra) { return Object.assign({ src: '', balancer: 'rezka2' }, extra)
 // every TMDB-like balancer and Kodik go through the shared key; the six with their own keys do not yet
 {
   // redheadsound (movies) keeps its own key; Naruto Based is placed by its MAL id (watch_info.part)
-  assert.strictEqual(src.split('component.watchView(element, hash, items)').length - 1, 22);
+  assert.strictEqual(src.split('component.watchView(element, hash, items)').length - 1, 23);
   assert.strictEqual(src.split('var view = Lampa.Timeline.view(hash);').length - 1, 1);
   // release-numbered balancers are never placed by the TMDB rules: their own release key
   ['anilibria:', 'anilibria2:', 'animelib:'].forEach((s) => assert.ok(src.indexOf("watch_info: { src: '" + s + "'") > 0, s));
