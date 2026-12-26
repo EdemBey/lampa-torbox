@@ -131,13 +131,13 @@ const prepared = function (api, list) {
   assert.deepStrictEqual(list[0].anime_segments, { aniskip: aniskips(61469, 1) });
 }
 
-// d4c) Alloha: only its own /skips url, no TheIntroDB
+// d4c) Alloha: its own /skips url first, TheIntroDB after it
 {
   const tv = { id: 5, number_of_seasons: 1, genres: [], original_language: 'en' };
   const { api } = load({}, tv);
   const list = [{ url: 'u1', anime_skip: api.skipOf({ season: 1, episode: 2, alloha_skips: 'https://h/skips?url=x' }) }];
   api.animeSkip.prepare(list, function () {});
-  assert.deepStrictEqual(list[0].anime_segments, { url: 'https://h/skips?url=x' });
+  assert.deepStrictEqual(list[0].anime_segments, { url: ['https://h/skips?url=x', 'https://api.theintrodb.org/v4/media?tmdb_id=5&season=1&episode=2'] });
 }
 {
   const { api } = load({}, animeCard);
@@ -283,6 +283,16 @@ const prepared = function (api, list) {
     }
   });
   const resolved = function (source, duration) { return new Promise(function (r) { api.resolve(source, duration, r); }); };
+  // urls in order: TheIntroDB is asked only when Alloha's own answer has no opening
+  fixtures['own-op'] = { intro: [{ start_ms: 1000, end_ms: 60000 }], credits: [] };
+  fixtures['own-ed'] = { intro: [], credits: [{ start_ms: 900000, end_ms: 1000000 }] };
+  fixtures['db'] = { intro: [{ start_ms: 5000, end_ms: 70000 }] };
+  fixtures['db-ed'] = { credits: [{ start_ms: 800000, end_ms: null }] };
+  const starts = async function (urls) { return (await resolved({ url: urls }, 1000)).map(function (x) { return x.type + x.start; }); };
+  assert.deepStrictEqual(await starts(['own-op', 'db']), ['op1']);
+  assert.deepStrictEqual(await starts(['own-ed', 'db-ed']), ['ed900']);
+  assert.deepStrictEqual(await starts(['none', 'db']), ['op5']);
+  assert.deepStrictEqual(await starts(['own-ed', 'db']), ['op5', 'ed900']);
   // JoJo SBR ep 2 (1516 s): its own ed, the opening from AniSkip's ep 1; ep 3's same-length opening does not add a second one
   assert.deepStrictEqual(await resolved({ aniskip: [ep2, ep1, ep3] }, 1516), [{ type: 'op', start: 136.8, end: 223.8 }, { type: 'ed', start: 1297.7, end: 1387.5 }]);
   // ep 3 (1512 s): only the 1512 s opening

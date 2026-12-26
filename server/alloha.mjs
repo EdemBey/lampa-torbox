@@ -686,8 +686,10 @@ function send(res, status, body, type = 'text/plain; charset=utf-8') {
   res.end(body);
 }
 
-const isAllowedIframe = (u) => {
-  try { const x = new URL(u); return x.protocol === 'https:' && /(^|\.)stravers\.live$/i.test(x.hostname); }
+// Alloha's own domains only (standoffyc.com since December 2026).
+// shortcut: a list by hand, add the next domain when Alloha's links answer «bad url».
+export const isAllowedIframe = (u) => {
+  try { const x = new URL(u); return x.protocol === 'https:' && /(^|\.)(stravers\.live|standoffyc\.com)$/i.test(x.hostname); }
   catch { return false; }
 };
 
