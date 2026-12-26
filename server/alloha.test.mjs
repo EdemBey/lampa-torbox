@@ -20,7 +20,11 @@ else if (/\\/vorf$/.test(u)) out('200 OK', '{"token":"g"}');
 else out('404 Not Found', '');
 `, { mode: 0o755 });
 process.env.CURL_IMPERSONATE = fake;
-const { recoverOnce, searchQuery, searchAnswer, isApiAnswer, trackOf, tokenFor } = await import('./alloha.mjs');
+const { recoverOnce, searchQuery, searchAnswer, isApiAnswer, trackOf, tokenFor, isAllowedIframe } = await import('./alloha.mjs');
+
+for (const [u, ok] of [['https://a.stravers.live/?token=t', true], ['https://sansa.standoffyc.com/?token=t', true],
+  ['http://sansa.standoffyc.com/', false], ['https://evilstandoffyc.com/', false], ['https://standoffyc.com.evil.com/', false]])
+  assert.strictEqual(isAllowedIframe(u), ok, u);
 
 // the server's own token wins; else a sent one is used and kept, then the kept one when none is sent
 assert.deepStrictEqual(tokenFor('own', 'abcdef12', ''), { token: 'own' });

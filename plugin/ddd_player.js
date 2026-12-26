@@ -872,19 +872,19 @@
       var a = animeOf(item);
       if (a) aniskip = aniUrls(a.mal, a.episode);
     }
-    var series = flag('ddd_introdb', true) && src && !Array.isArray(src) ? src.url : '';
+    var series = src && !Array.isArray(src) ? src.url : '';
     series = (Array.isArray(series) ? series : series ? [series] : []).filter(function (u) {
-      return !/introdb\.app/.test(u);
-    })[0];
+      return !/introdb\.app/.test(u) && (flag('ddd_introdb', true) || !/^https?:\/\/[^\/]*theintrodb\.org/.test(u));
+    });
     var answers = [];
-    var left = aniskip.length + (series ? 1 : 0);
+    var marks = []; // of the urls in order, up to the first with an opening: a later one only adds what is missing
+    var left = aniskip.length + (series.length ? 1 : 0);
     var done = function () {
       var lists = answers.slice(0, aniskip.length).map(function (j) {
         return DddLogic.parseAniSkip(j, duration);
       });
       var list = DddLogic.combine(inline, DddLogic.mergeByType(lists));
-      if (series) list = DddLogic.combine(list, DddLogic.parseSeries(answers[aniskip.length], duration));
-      call(list);
+      call(DddLogic.combine(list, marks));
     };
     if (!left) return done();
     aniskip.forEach(function (url, i) {
@@ -893,10 +893,18 @@
         if (--left === 0) done();
       });
     });
-    if (series) fetchJson(series, function (json) {
-      answers[aniskip.length] = json;
-      if (--left === 0) done();
-    });
+    var ask = function (i) {
+      fetchJson(series[i], function (json) {
+        var got = DddLogic.parseSeries(json, duration);
+        var opening = got.some(function (s) { return s.type === 'op'; });
+        marks = marks.concat(got.filter(function (s) {
+          return !marks.some(function (m) { return m.type === s.type; });
+        }));
+        if (!opening && i + 1 < series.length) return ask(i + 1);
+        if (--left === 0) done();
+      });
+    };
+    if (series.length) ask(0);
   }
 
   function ticksOf(dur) {
