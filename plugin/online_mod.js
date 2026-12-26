@@ -1999,7 +1999,7 @@
     /**
      * Opening/ending/recap timings for DDD's "Skip" button (X-DDD-Segments). Anime: AniSkip urls for the
      * episode and its neighbours ({aniskip}), DDD keeps the results whose video length matches; Kodik adds
-     * the YummyAnime timings of its own upload ({segments}). Alloha: the helper's /skips url ({url}), only; replaces TheIntroDB. Regular TV series: TheIntroDB/IntroDB urls ({url}).
+     * the YummyAnime timings of its own upload ({segments}). Alloha: the helper's /skips url ({url}), TheIntroDB after it. Regular TV series: TheIntroDB/IntroDB urls ({url}).
      */
     var animeSkip = {
       cache: {},
@@ -2117,13 +2117,14 @@
         var self = this;
         var withUrls = playlist.length <= 30 || !isExternalAndroidPlayer();
         var ready = done;
-        // Alloha: only its own timings (the file that plays); TheIntroDB marks another release's cut
+        // Alloha: its own timings first (the file that plays); TheIntroDB, which may mark another release's cut, is
+        // asked only when they have no opening
         done = function () {
           playlist.forEach(function (item) {
             var own = withUrls && item && item.anime_skip && item.anime_skip.alloha;
             if (!own) return;
             var seg = item.anime_segments || {};
-            seg.url = own;
+            seg.url = seg.url ? [own].concat(seg.url) : own;
             item.anime_segments = seg;
           });
           ready();
@@ -2245,9 +2246,10 @@
         var series = source && !Array.isArray(source) && source.url;
         series = (Array.isArray(series) ? series : series ? [series] : []).filter(function (u) {
           return !/introdb\.app/.test(u);
-        })[0];
+        });
         var answers = [];
-        var left = aniskip.length + (series ? 1 : 0);
+        var marks = []; // of the urls in order, up to the first with an opening: a later one only adds what is missing
+        var left = aniskip.length + (series.length ? 1 : 0);
         var done = function done() {
           var list = inline;
           // Each type from the episode first; a neighbour of the same length only fills a type it lacks
@@ -2260,7 +2262,7 @@
             });
           });
           list = self.add(list, matched);
-          if (series) list = self.add(list, self.series(answers[aniskip.length], duration));
+          list = self.add(list, marks);
           call(list.sort(function (a, b) {
             return a.start - b.start;
           }));
@@ -2272,10 +2274,18 @@
             if (--left === 0) done();
           });
         });
-        if (series) self.fetch(series, function (json) {
-          answers[aniskip.length] = json;
-          if (--left === 0) done();
-        });
+        var ask = function ask(i) {
+          self.fetch(series[i], function (json) {
+            var got = self.series(json, duration);
+            var opening = got.some(function (s) { return s.type == 'op'; });
+            marks = marks.concat(got.filter(function (s) {
+              return !marks.some(function (m) { return m.type == s.type; });
+            }));
+            if (!opening && i + 1 < series.length) return ask(i + 1);
+            if (--left === 0) done();
+          });
+        };
+        if (series.length) ask(0);
       },
       install: function install() {
         if (this.installed || !Lampa.PlayerVideo || !Lampa.PlayerVideo.listener) return;

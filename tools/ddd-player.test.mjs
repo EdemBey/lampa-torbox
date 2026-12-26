@@ -249,7 +249,7 @@ console.log('lampaAdjust OK');
 
 // timeupdate handler in the player: resume point vs an ad at 0, and auto-skip into the next episode
 function dddPlayer(opts) {
-  const state = { setEnd: 0, next: 0, to: [] };
+  const state = { asked: [], setEnd: 0, next: 0, to: [] };
   const video = { duration: opts.duration, currentTime: opts.currentTime, paused: true, readyState: 4, videoWidth: 1920, videoHeight: 1080, style: { setProperty: function () {} } };
   const store = Object.assign({ ddd_auto_ad: '0' }, opts.store || {});
   const jq = function () {
@@ -295,7 +295,11 @@ function dddPlayer(opts) {
       canNext: function () { return !!opts.canNext; },
       next: function () { state.next++; }
     },
-    Timeline: { setEnd: function () { state.setEnd++; } }
+    Timeline: { setEnd: function () { state.setEnd++; } },
+    Reguest: function () {
+      this.timeout = function () {};
+      this.silent = function (url, ok) { state.asked.push(url); ok(opts.answers[url]); };
+    }
   };
   const styles = {};
   const document = {
@@ -331,5 +335,26 @@ function dddPlayer(opts) {
   p.emitTime({ current: 1160, duration: 1200 });
   assert.strictEqual(p.state.next, 1);
   assert.strictEqual(p.state.setEnd, 1);
+}
+{
+  // urls in order: Alloha's own ending stays, TheIntroDB only adds the opening; its switch leaves Alloha's marks alone
+  const own = 'http://h/skips?url=x', db = 'https://api.theintrodb.org/v4/media?tmdb_id=1';
+  const answers = {
+    [own]: { credits: [{ start_ms: 1100000, end_ms: 1190000 }] },
+    [db]: { intro: [{ start_ms: 10000, end_ms: 70000 }], credits: [{ start_ms: 900000, end_ms: 1000000 }] }
+  };
+  const play = function (at, store) {
+    const p = dddPlayer({ duration: 1200, currentTime: at, answers: answers, store: Object.assign({ ddd_auto_op: '0', ddd_auto_ed: '0' }, store) });
+    p.emit('start', { url: 'u', anime_segments: { url: [own, db] } });
+    p.emitVideo('loadeddata');
+    p.emitTime({ current: at, duration: 1200 });
+    return p.state;
+  };
+  assert.deepStrictEqual(play(20).asked, [own, db]);
+  assert.strictEqual(play(20).to.length, 1);
+  assert.strictEqual(play(910).to.length, 0);
+  assert.strictEqual(play(1110).to.length, 1);
+  assert.deepStrictEqual(play(20, { ddd_introdb: false }).asked, [own]);
+  assert.strictEqual(play(1110, { ddd_introdb: false }).to.length, 1);
 }
 console.log('onTime OK');
