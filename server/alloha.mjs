@@ -686,10 +686,28 @@ function send(res, status, body, type = 'text/plain; charset=utf-8') {
   res.end(body);
 }
 
-// Alloha's own domains only (standoffyc.com since December 2026).
-// shortcut: a list by hand, add the next domain when Alloha's links answer «bad url».
+// The hosts Alloha's own API named, beside the domains below: Alloha moves (standoffyc.com in December 2026), and a server
+// that knew only those refused every link until its update (lampa-native's AllohaApi.trust). Exact hosts, kept across restarts.
+const HOSTS = STATE && join(dirname(STATE), 'alloha_hosts.json');
+const namedHosts = new Set();
+try { if (HOSTS) for (const h of JSON.parse(readFileSync(HOSTS, 'utf8'))) namedHosts.add(h); } catch { /* none kept yet */ }
+
+// Only for a page the API answered, never one a client sent. A public name: no address of this machine or its network.
+export function trustHost(page) {
+  let x;
+  try { x = new URL(page); } catch { return false; }
+  if (x.protocol !== 'https:' || x.port || isAllowedIframe(page) || !/^([a-z0-9-]+\.)+[a-z]{2,}$/.test(x.hostname)) return false;
+  namedHosts.add(x.hostname);
+  console.log('alloha: a new domain,', x.hostname);
+  if (HOSTS) {
+    try { writeFileSync(HOSTS + '.tmp', JSON.stringify([...namedHosts])); renameSync(HOSTS + '.tmp', HOSTS); } catch (e) { console.warn('alloha: domain not kept (' + (e.code || 'error') + ')'); }
+  }
+  return true;
+}
+
+// Alloha's own domains, or a host its API named.
 export const isAllowedIframe = (u) => {
-  try { const x = new URL(u); return x.protocol === 'https:' && /(^|\.)(stravers\.live|standoffyc\.com)$/i.test(x.hostname); }
+  try { const x = new URL(u); return x.protocol === 'https:' && (/(^|\.)(stravers\.live|standoffyc\.com)$/i.test(x.hostname) || namedHosts.has(x.hostname)); }
   catch { return false; }
 };
 
@@ -738,6 +756,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) http.createServer(async 
       if (!token && !turbo) return send(res, 503, 'no ALLOHA_TOKEN');
       // Alloha failing must not take Turbo's answer with it
       const answer = !token ? { data: [] } : turbo ? await apiGet(token, query).then(searchAnswer, () => ({ data: [] })) : searchAnswer(await apiGet(token, query));
+      if (answer.data[0]) trustHost(answer.data[0].iframeUrl); // the plugin comes back with this page: /tracks, /play.m3u8
       if (turbo) answer.data.push({ type: 'Turbo', iframeUrl: turbo });
       return send(res, 200, JSON.stringify(answer), 'application/json; charset=utf-8');
     }

@@ -20,11 +20,22 @@ else if (/\\/vorf$/.test(u)) out('200 OK', '{"token":"g"}');
 else out('404 Not Found', '');
 `, { mode: 0o755 });
 process.env.CURL_IMPERSONATE = fake;
-const { recoverOnce, searchQuery, searchAnswer, isApiAnswer, trackOf, tokenFor, isAllowedIframe } = await import('./alloha.mjs');
+process.env.ALLOHA_STATE = join(dir, 'alloha_token');
+const { recoverOnce, searchQuery, searchAnswer, isApiAnswer, trackOf, tokenFor, isAllowedIframe, trustHost } = await import('./alloha.mjs');
 
 for (const [u, ok] of [['https://a.stravers.live/?token=t', true], ['https://sansa.standoffyc.com/?token=t', true],
   ['http://sansa.standoffyc.com/', false], ['https://evilstandoffyc.com/', false], ['https://standoffyc.com.evil.com/', false]])
   assert.strictEqual(isAllowedIframe(u), ok, u);
+
+// a host Alloha's API named is taken from then on: that host only, by https, and never an address of the local network
+const next = 'https://Sansa.next-domain.com/?token=t';
+assert.ok(!isAllowedIframe(next));
+assert.ok(trustHost(next) && !trustHost(next));
+assert.ok(isAllowedIframe(next));
+for (const u of ['http://sansa.next-domain.com/', 'https://other.next-domain.com/']) assert.ok(!isAllowedIframe(u), u);
+assert.ok(!trustHost('https://a.stravers.live/')); // known already
+for (const u of [null, '', 'junk', 'http://a.com/', 'https://127.0.0.1/', 'https://localhost/', 'https://a.com:8443/', 'https://[::1]/'])
+  assert.ok(!trustHost(u) && !isAllowedIframe(u), String(u));
 
 // the server's own token wins; else a sent one is used and kept, then the kept one when none is sent
 assert.deepStrictEqual(tokenFor('own', 'abcdef12', ''), { token: 'own' });
@@ -87,6 +98,10 @@ for (const path of ['/ts/torrents', '/smart/source', '/qualities']) {
   assert.strictEqual(r.headers.get('access-control-allow-origin'), '*', path);
   assert.strictEqual(r.headers.get('access-control-allow-headers'), 'content-type', path);
 }
+// a restarted server still knows the named host (404 is the stand-in curl's page), and a client can't name one
+const tracks = (u) => fetch(`http://127.0.0.1:${port}/tracks?url=${encodeURIComponent(u)}`).then((r) => r.status);
+assert.notStrictEqual(await tracks(next), 400);
+assert.strictEqual(await tracks('https://a.unnamed.com/'), 400);
 } finally { child.kill(); }
 console.log('alloha ok');
 // The file's housekeeping timer would keep the test process alive.
