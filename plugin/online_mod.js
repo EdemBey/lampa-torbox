@@ -2004,7 +2004,7 @@
 
     /**
      * Opening/ending/recap timings for DDD's "Skip" button (X-DDD-Segments). Anime: AniSkip urls for the
-     * episode and its neighbours ({aniskip}), DDD keeps the results whose video length matches; Kodik adds
+     * episode ({aniskip}), DDD keeps the results whose video length matches; Kodik adds
      * the YummyAnime timings of its own upload ({segments}). Alloha: the helper's /skips url ({url}), TheIntroDB after it. Regular TV series: TheIntroDB/IntroDB urls ({url}).
      */
     var animeSkip = {
@@ -2097,15 +2097,11 @@
         });
         return out;
       },
-      // AniSkip numbers episodes as its submitters did (JoJo SBR: its ep 1 opening is the 1516 s ep 2), but every
-      // result keeps the length of the video it was marked on. DDD fetches the episode and its neighbours and keeps
-      // only results whose length matches the playing video.
+      // Every AniSkip result keeps the length of the video it was marked on: DDD keeps only those matching the playing
+      // video. The episode alone, not its neighbours: episodes of one show are often equally long, so another one's
+      // opening passed the match and showed as a second opening (Devils' Crest S1E9).
       aniskipUrls: function aniskipUrls(mal, episode) {
-        var urls = [];
-        [episode, episode - 1, episode + 1].forEach(function (e) {
-          if (e > 0) urls.push('https://api.aniskip.com/v2/skip-times/' + mal + '/' + e + '?types[]=op&types[]=ed&types[]=mixed-op&types[]=mixed-ed&types[]=recap&episodeLength=0');
-        });
-        return urls;
+        return ['https://api.aniskip.com/v2/skip-times/' + mal + '/' + episode + '?types[]=op&types[]=ed&types[]=mixed-op&types[]=mixed-ed&types[]=recap&episodeLength=0'];
       },
       // Regular TV series: intro/recap/credits urls (TheIntroDB, then IntroDB by IMDb id) for DDD to fetch for the playing episode.
       // Cards from other sources (ivi, okko...) have ids that are not TMDB ids.
@@ -2189,10 +2185,9 @@
 
     /**
      * Skip button for Lampa's own player. Lampa takes segments only at start, before the video length is known,
-     * so it cannot pick AniSkip results by length the way DDD does (AniSkip numbering can be shifted: JoJo SBR
-     * ep 2's opening is filed under ep 1). This waits for the video, then resolves the item's `anime_segments`
-     * like DDD: the release's own timings (Kodik), AniSkip results whose episodeLength matches the video (±1.5 s,
-     * the episode first, neighbours only for types it lacks), TheIntroDB for series (IntroDB sends no CORS header).
+     * so it cannot pick AniSkip results by length the way DDD does. This waits for the video, then resolves the item's `anime_segments`
+     * like DDD: the release's own timings (Kodik), AniSkip results whose episodeLength matches the video (±1.5 s),
+     * TheIntroDB for series (IntroDB sends no CORS header).
      * Marks go on Lampa's timeline; the button (or Enter with the panel hidden) jumps to the segment's end.
      */
     // @module browser-skip
@@ -2258,7 +2253,7 @@
         var left = aniskip.length + (series.length ? 1 : 0);
         var done = function done() {
           var list = inline;
-          // Each type from the episode first; a neighbour of the same length only fills a type it lacks
+          // One mark of each type
           var matched = [];
           aniskip.forEach(function (url, i) {
             (answers[i] || []).forEach(function (seg) {

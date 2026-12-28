@@ -67,9 +67,9 @@ function load(fixtures, card) {
 const aniskip = function (mal, n) {
   return 'https://api.aniskip.com/v2/skip-times/' + mal + '/' + n + '?types[]=op&types[]=ed&types[]=mixed-op&types[]=mixed-ed&types[]=recap&episodeLength=0';
 };
-// The episode first, then its neighbours (no episode 0)
+// The episode alone, never its neighbours
 const aniskips = function (mal, n) {
-  return [n, n - 1, n + 1].filter(function (e) { return e > 0; }).map(function (e) { return aniskip(mal, e); });
+  return [aniskip(mal, n)];
 };
 const animeCard = { kinopoisk_id: 1, genres: [{ id: 16 }], original_language: 'ja' };
 
@@ -83,7 +83,7 @@ const prepared = function (api, list) {
   return new Promise(function (resolve) { api.animeSkip.prepare(list, resolve); });
 };
 
-// d) MAL id known (Naruto Based, Alloha...): AniSkip urls for the episode and its neighbours, no request, done at once
+// d) MAL id known (Naruto Based, Alloha...): the AniSkip url of the episode alone, no request, done at once
 {
   const { api, state, headers } = load({}, animeCard);
   const list = [1, 2].map(function (n) { return { url: 'u' + n, anime_skip: api.skipOf({ episode: n, malId: 7 }) }; });
@@ -93,7 +93,6 @@ const prepared = function (api, list) {
   assert.strictEqual(state.calls, 0);
   assert.deepStrictEqual(list[0].anime_segments, { aniskip: aniskips(7, 1) });
   assert.deepStrictEqual(list[1].anime_segments, { aniskip: aniskips(7, 2) });
-  assert.strictEqual(list[1].anime_segments.aniskip.length, 3);
   api.attachSkipSegments({}, list);
   assert.deepStrictEqual(headers, [['X-DDD-Segments', JSON.stringify({ 0: list[0].anime_segments, 1: list[1].anime_segments })]]);
 }
