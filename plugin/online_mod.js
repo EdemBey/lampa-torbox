@@ -25531,7 +25531,7 @@
                 }
               }
             });
-            // LampaX Episodes.zeroOf: the «00» row above episode 1 when Kodik or Alloha have this anime season's episode 0;
+            // LampaX Episodes.zeroOf: the «00» row above episode 1 when Kodik or Alloha have this season's episode 0;
             // a copy of the list (Lampa's cached TMDB answer is never written to); a late answer redraws while still here
             var eps = data.episodes;
             if (!ova && season > 0 && window.online_mod_zero && window.YummyAnime && window.YummyAnime.zeroEpisode && !eps.some(function (e) {
@@ -25593,8 +25593,9 @@
     // looked up ahead: the sources that answer every season and voice in one go; the others start on the episode's screen
     episodesScreen.prefetch = ['alloha', 'kodik', 'rezka2', 'turbo'];
 
-    // LampaX Episodes.zeroOf, for Lampa's own episodes screen (yummyani.js): does Kodik or Alloha have this anime season's
-    // episode 0 (an OVA kept there)? done(bool) at once for a known answer, else when both answered; one search per card+season.
+    // LampaX Episodes.zeroOf, for Lampa's own episodes screen (yummyani.js): does Kodik or Alloha have this season's episode 0
+    // (often an OVA kept there)? Any series, not anime alone (the owner's call, 2026-12-28). done(bool) at once for a known
+    // answer, else when both answered; one search per card+season.
     // @module zero-row
     // A source's rows (episodeVariants: {season, voice, element}) hold an episode 0 of this season only when a row is numbered
     // 0 there (its proven place, else its own numbers); never by absolute numbering (guess/pinRow: S2's 0 would be S1's finale).
@@ -25623,7 +25624,7 @@
       }).map(function (b) {
         return b.name;
       });
-      if (!names.length || !animeSkip.isAnime(card)) return done(false);
+      if (!names.length) return done(false);
       var waiting = zeroSeen.wait[key] = [done];
       var left = names.length;
       var hit = false;
