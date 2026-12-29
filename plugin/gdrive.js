@@ -380,6 +380,43 @@
       return out;
     }
 
+    // marks.js's marks of someone synced with CUB without Premium (lx_marks: {"tv_1": [mark, card]}) as the file's
+    function marksOut(own) {
+      var out = {};
+      for (var k in own) if (filed(own[k])) out[k] = own[k][0];
+      return out;
+    }
+    function filed(m) { // the others («Смотрю», another source's title, '') are this device's alone
+      return MARKS.indexOf(m[0]) >= 0 && (!m[1] || tmdb(m[1]));
+    }
+    // Signed in again, another profile, Premium over: the file went on without these. Only what was marked since they were last sent
+    // (sent: {"tv_1": mark}) is news, the rest is the file's to say
+    function marksSince(own, sent) {
+      var out = {};
+      for (var k in own) if (!filed(own[k]) || sent[k] !== own[k][0]) out[k] = own[k];
+      return out;
+    }
+    // ... with the ones taken off since as the base, so that they go from the file too
+    function marksGone(own, sent) {
+      var out = {};
+      for (var k in own) if (own[k][0] === '' && MARKS.indexOf(sent[k]) >= 0) out[k] = sent[k];
+      return { marks: out };
+    }
+    // ... and back: own as it is now, was as it went into the merge; one changed meanwhile stays, for the next sync
+    function marksIn(merged, own, was) {
+      var marks = keyed(merged, 'marks'), out = {}, cards = {}, k;
+      ['history'].concat(KINDS, ['viewed']).forEach(function (kind) {
+        var e = entries(merged, kind);
+        for (var x in e) if (!cards[x] && e[x][1][2]) cards[x] = lampaCard(e[x][1]);
+      });
+      for (k in own) {
+        var kept = !was[k] || was[k][0] !== own[k][0];
+        if (kept || marks[k] === own[k][0] || !marks[k] && !filed(own[k])) out[k] = own[k];
+      }
+      for (k in marks) if (!out[k] && !(was[k] && !own[k])) out[k] = [marks[k], own[k] && own[k][1] || cards[k] || null];
+      return out;
+    }
+
     // The starting points whose series still has the mark
     function marked(starts, marks) {
       var e = entries({ v: starts }, 'v');
@@ -453,7 +490,7 @@
       return out;
     }
 
-    return { titlesOf: titlesOf, hashOf: hashOf, pointsOf: pointsOf, HAND_MAX: HAND_MAX, merge: merge, canon: canon, fromLampa: fromLampa, toLampa: toLampa, startsOf: startsOf, array: array, lampaCard: lampaCard, POINTS_MAX: POINTS_MAX };
+    return { marksSince: marksSince, marksGone: marksGone, marked: marked, marksOut: marksOut, marksIn: marksIn, titlesOf: titlesOf, hashOf: hashOf, pointsOf: pointsOf, HAND_MAX: HAND_MAX, merge: merge, canon: canon, fromLampa: fromLampa, toLampa: toLampa, startsOf: startsOf, array: array, lampaCard: lampaCard, POINTS_MAX: POINTS_MAX };
   })();
   // @end gdrive-core
 
@@ -587,13 +624,25 @@
       var fav = cubKeepsBookmarks() ? null : Lampa.Storage.get('favorite', '{}');
       // CUB turned on or off, or its profile changed: this device's lists are others now, and against the old base what
       // they lack would read as removed
-      var side = Lampa.Timeline.filename() + (fav ? '' : ' cub'), was = store('gdrive_side');
+      var mine = !fav && window.lx_marks ? window.lx_marks() : null, own = mine && mine.kept;
+      var side = Lampa.Timeline.filename() + (fav ? '' : own ? ' cub own' : ' cub'), was = store('gdrive_side');
       var safe = store('gdrive_safe') || {};
-      if (was && was !== side) base = safe = {};
+      if (own && was !== side) {
+        base = safe = {};
+        if (f.text) {
+          var before = store('gdrive_' + mine.name) || {};
+          base = core.marksGone(own, before);
+          own = core.marksSince(own, before);
+        }
+      } else if (was && was !== side) base = safe = {};
       var device = store('gdrive_device');
       if (!device) store('gdrive_device', device = Math.random().toString(16).slice(2, 12));
       var snapshot = JSON.stringify(fav);
       var local = core.fromLampa(Lampa.Storage.get(Lampa.Timeline.filename(), {}), fav, base, store('gdrive_hidden') || [], Date.now(), store('lx_viewed'));
+      if (own) {
+        local.marks = core.marksOut(own);
+        local.viewed = core.marked(core.startsOf({ viewed: base.viewed }, store('lx_viewed'), null), local.marks);
+      }
       var merged = core.merge(base, local, f.text, core.titlesOf(Lampa.Storage.get('favorite', '{}'), Lampa.Storage.get('lx_titles', '{}')), safe, device);
       var remote = f.text ? (function () { try { return JSON.parse(f.text); } catch (e) { return null; } })() : null;
       var same = remote && core.canon(merged) === core.canon(remote);
@@ -615,6 +664,16 @@
         if (still) store('gdrive_hidden', got.hidden);
         var starts = core.startsOf(merged, store('lx_viewed'), still ? now : null);
         if (core.canon(starts) !== core.canon(store('lx_viewed'))) store('lx_viewed', starts);
+        if (own) {
+          var ownNow = Lampa.Storage.get(mine.name, '{}') || {}, taken = core.marksIn(merged, ownNow, mine.kept), sent = {};
+          for (var k in own) sent[k] = own[k][0];
+          for (k in merged.marks) sent[k] = merged.marks[k];
+          store('gdrive_' + mine.name, sent);
+          if (core.canon(taken) !== core.canon(ownNow)) {
+            Lampa.Storage.set(mine.name, taken);
+            Lampa.Listener.send('state:changed', { target: 'favorite', reason: 'read' });
+          }
+        }
         if (got.changed.viewed) {
           Lampa.Storage.set(Lampa.Timeline.filename(), viewed);
           if (Lampa.Timeline.read) Lampa.Timeline.read();
