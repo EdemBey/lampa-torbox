@@ -63,6 +63,7 @@ await listen(alloha);
 
 const dir = mkdtempSync(join(tmpdir(), 'alloha-session-'));
 writeFileSync(join(dir, 'curl'), `#!/usr/bin/env node
+if (process.env.CURL_IMPERSONATE) process.exit(27); // as the real one with a path there
 const a = process.argv.slice(2), headers = {};
 a.forEach((x, i) => { if (a[i - 1] === '-H') { const j = x.indexOf(':'); headers[x.slice(0, j).toLowerCase()] = x.slice(j + 1).trim(); } });
 fetch('http://127.0.0.1:${alloha.address().port}/', { method: 'POST', body: JSON.stringify({ method: a[a.indexOf('-X') + 1], url: a[a.length - 1], headers }) })

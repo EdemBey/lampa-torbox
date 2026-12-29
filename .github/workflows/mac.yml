@@ -45,6 +45,7 @@ jobs:
           codesign -v --strict "$A" || fail 'signature'
           open "$A" --args --quiet
           up || fail 'Lampa at :8790 and TorrServer through /ts'; ok 'Lampa at :8790 and TorrServer through /ts'
+          curl -s 'http://127.0.0.1:8790/yani/anime?limit=1' >/dev/null; grep -qE 'curl [0-9]+: ' "$DATA/server.log" && fail 'the server reaches the internet with curl-impersonate'; ok 'the server reaches the internet with curl-impersonate'
           curl -s http://127.0.0.1:8790/smart/caps | grep -qE '"gpu":"(none|videotoolbox)"' || fail '/smart/caps'; ok '/smart/caps'
           lsof -nP -iTCP:18790 -sTCP:LISTEN | tail -n +2 | grep -qv '127.0.0.1:18790' && fail 'TorrServer is on the network'; ok 'TorrServer only on this Mac'
           grep -q '#TORBOX_KEY=' "$DATA/settings.txt" || fail 'settings.txt'; ok 'settings.txt'

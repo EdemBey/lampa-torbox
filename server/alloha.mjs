@@ -33,6 +33,10 @@ const PORT = Number(process.env.PORT || 8790);
 const IMPERSONATE = 'chrome152';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36';
 const CURL = process.env.CURL_IMPERSONATE || '/usr/local/bin/curl-impersonate';
+// curl-impersonate reads a variable of that very name as the browser to be, and a path there ends it at once (code 27): the
+// Windows and Mac programs set it, so nothing went out from them. It gets the rest of the environment (HTTPS_PROXY).
+const CURL_ENV = { ...process.env };
+delete CURL_ENV.CURL_IMPERSONATE;
 
 // What Chrome adds to a request from the player iframe on top of curl-impersonate's defaults,
 // which describe a top-level navigation. An empty value drops a default header.
@@ -55,7 +59,7 @@ function cfetch(url, { method = 'GET', headers = {}, body, signal } = {}) {
   // The href curl sees is the one the allow-list checked: raw, `host\@evil` is a different host to curl than to WHATWG.
   args.push(new URL(url).href);
   return new Promise((ok, bad) => {
-    const child = spawn(CURL, args, { stdio: [body != null ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
+    const child = spawn(CURL, args, { env: CURL_ENV, stdio: [body != null ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
     let err = '', head = Buffer.alloc(0), done = false;
     const exit = new Promise((r) => child.on('close', r));
     const fail = (e) => { if (!done) { done = true; child.kill(); bad(e); } };

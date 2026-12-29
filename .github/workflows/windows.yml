@@ -106,6 +106,8 @@ jobs:
           $enc = & "$dir\bin\ffmpeg.exe" -hide_banner -encoders 2>&1 | Out-String
           check 'ffmpeg has the NVIDIA, Intel and AMD encoders' (($enc -match 'h264_nvenc') -and ($enc -match 'h264_qsv') -and ($enc -match 'h264_amf'))
           check '/smart/caps answers (no card on the runner)' ((Invoke-RestMethod http://127.0.0.1:8790/smart/caps).gpu -match '^(none|nvenc|qsv|amf)$')
+          try { Invoke-WebRequest 'http://127.0.0.1:8790/yani/anime?limit=1' -UseBasicParsing | Out-Null } catch {}
+          check 'the server reaches the internet with curl-impersonate' (-not ((Get-Content "$dir\data\server.log" -Raw) -match 'curl \d+: '))
           & "$dir\bin\curl-impersonate.exe" --impersonate chrome152 -sS -o NUL https://www.google.com/ ; check 'curl-impersonate' ($LASTEXITCODE -eq 0)
           Start-Process "$dir\LampaServer.exe" -ArgumentList '/autostart' -Wait
           check 'a second start leaves the first running' ((@(Get-Process LampaServer -EA 0).Count -eq 1) -and (Invoke-WebRequest http://127.0.0.1:8790/ts/echo -UseBasicParsing).Content -match 'MatriX')
