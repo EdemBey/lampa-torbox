@@ -1,7 +1,7 @@
 import assert from 'node:assert';
 import { read, slice } from './_slice.mjs';
 
-const m = new Function(slice(read('news.js'), 'news-core') + '; return { epochDay, isoOf, isNews, furthest, played, inVoice, fresh, gridDays, coming, trim, past, reach, verdict, inTurn };')();
+const m = new Function(slice(read('news.js'), 'news-core') + '; return { epochDay, isoOf, isNews, furthest, played, inVoice, fresh, gridDays, coming, trim, past, reach, verdict, inTurn, numberedOn };')();
 const today = m.epochDay('2024-10-04'); // a Friday
 
 // news: aired in the past two weeks and past the furthest watched
@@ -74,6 +74,21 @@ assert(!m.isNews(['', 0, 0, '2024-10-01', 2, 2], m.reach([1, 1], start), today) 
   }
   assert.strictEqual(asked.size, 7);
   assert.deepStrictEqual(m.inTurn([8, 1], dates, 9, today), [8, 1]);
+}
+
+// One Piece: TMDB numbers on through the seasons, LampaX's points in Drive's file count each from 1 (LocalMineTest.testSeriesNumberedOnThroughItsSeasons)
+{
+  const seasons = (...n) => n.map((episode_count, i) => ({ season_number: i, episode_count })); // the specials first
+  const tv = (s, e, ...n) => ({ last_episode_to_air: { season_number: s, episode_number: e }, seasons: seasons(...n) });
+  assert.strictEqual(m.numberedOn(tv(3, 10, 7, 5, 3, 3)), 8);
+  assert.strictEqual(m.numberedOn(tv(3, 2, 7, 5, 3, 3)), 0, 'counted from 1');
+  assert.strictEqual(m.numberedOn(tv(1, 30, 7, 30)), 0);
+  assert.strictEqual(m.numberedOn({}), 0);
+  const on = ['', 0, 0, '2024-10-01', 3, 10, 8], w = (episode) => m.furthest({ 1: { card: 'tv_1', season: 3, episode, percent: 100 }, 2: { card: 'tv_1', season: 2, episode: 7, percent: 100 } }, 'tv_1', on);
+  assert.deepStrictEqual([w(2), w(10)], [[3, 10], [3, 10]]);
+  assert(!m.isNews(on, w(2), today) && m.isNews(on, w(1), today));
+  assert.strictEqual(m.verdict({ '3_2': true }, on), true);
+  assert.strictEqual(m.verdict({ '3_1': true }, on), null);
 }
 
 console.log('news ok');

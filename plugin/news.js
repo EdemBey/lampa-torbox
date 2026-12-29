@@ -46,7 +46,7 @@
   }
 
   // The last aired episode is news: aired in the past two weeks and past the furthest one watched.
-  // a = [nextDate, nextS, nextE, lastDate, lastS, lastE], w = [season, episode]
+  // a = [nextDate, nextS, nextE, lastDate, lastS, lastE, numberedOn], w = [season, episode]
   function isNews(a, w, today) {
     var d = a && epochDay(a[3]);
     if (d === null || d === undefined) return false;
@@ -54,14 +54,31 @@
     return d <= today && d >= today - 14;
   }
 
+  // TMDB numbers some series on through their seasons (One Piece S23 = 1156..1180), LampaX counts each season from 1: how far on
+  // the last episode's season starts (1155), 0 for any other series (LocalMine.Show.own). j: TMDB's tv/{id}
+  function numberedOn(j) {
+    var l = j.last_episode_to_air, before = 0, own = 0;
+    if (!l) return 0;
+    (j.seasons || []).forEach(function (s) {
+      if (s.season_number > 0 && s.season_number < l.season_number) before += s.episode_count || 0;
+      if (s.season_number === l.season_number) own = s.episode_count || 0;
+    });
+    return own && before >= own && l.episode_number > before ? before : 0;
+  }
+  function byTmdb(season, episode, air) { // LampaX's number of the last season's episode as TMDB has it
+    return air && air[6] && season === air[4] && episode <= air[6] ? episode + air[6] : episode;
+  }
+
   // The furthest episode watched through (90 %) of a card key ("tv_1399") in Lampa's file_view
-  function furthest(viewed, key) {
+  function furthest(viewed, key, air) {
     var s = 0, e = 0, h;
     for (h in viewed) {
       var v = viewed[h];
-      if (v && v.card === key && v.season > 0 && v.percent >= 90 && (v.season > s || v.season === s && v.episode > e)) {
-        s = +v.season;
-        e = +v.episode;
+      if (!v || v.card !== key || !(v.season > 0) || !(v.percent >= 90)) continue;
+      var ep = [+v.season, byTmdb(+v.season, +v.episode, air)];
+      if (past(ep, [s, e])) {
+        s = ep[0];
+        e = ep[1];
       }
     }
     return [s, e];
@@ -76,7 +93,7 @@
   function verdict(eps, air) {
     var at = Object.keys(eps).filter(function (k) {
       var ep = k.split('_').map(Number);
-      return air[4] > 0 && ep[0] === air[4] && ep[1] >= air[5];
+      return air[4] > 0 && ep[0] === air[4] && byTmdb(ep[0], ep[1], air) >= air[5];
     });
     return at.length ? at.some(function (k) { return eps[k]; }) : null;
   }
@@ -273,7 +290,7 @@
     var air = state().air, viewed = Lampa.Storage.get(Lampa.Timeline.filename(), '{}') || {};
     return list('viewed').filter(function (c) {
       var a = isSeries(c) && air[c.id], s = a && startOf(c.id);
-      return s && past([a[4], a[5]], [s[2], s[3]]) && past([a[4], a[5]], furthest(viewed, 'tv_' + c.id));
+      return s && past([a[4], a[5]], [s[2], s[3]]) && past([a[4], a[5]], furthest(viewed, 'tv_' + c.id, a));
     }).sort(function (x, y) { return air[x.id][3] < air[y.id][3] ? 1 : -1; });
   }
 
@@ -343,7 +360,7 @@
   function airOf(j) {
     var n = j.next_episode_to_air, l = j.last_episode_to_air;
     return [n ? n.air_date || '' : '', n ? n.season_number || 0 : 0, n ? n.episode_number || 0 : 0,
-      l ? l.air_date || '' : '', l ? l.season_number || 0 : 0, l ? l.episode_number || 0 : 0];
+      l ? l.air_date || '' : '', l ? l.season_number || 0 : 0, l ? l.episode_number || 0 : 0, numberedOn(j)];
   }
 
   function notify(card, s, e, kind, voice, time) {
@@ -394,7 +411,7 @@
         if (asked[i].all && !startOf(id)) setStart(card, air, 0); // an older mark, or CUB's: it starts here (LocalMine.caughtUp)
         var season = air[0] ? air[1] : (j && j.last_episode_to_air || {}).season_number; // TMDB's own
         var step = function () {
-          var w = reach(furthest(asked[i].viewed, 'tv_' + id), startOf(id));
+          var w = reach(furthest(asked[i].viewed, 'tv_' + id, air), startOf(id));
           var ep = asked[i].played ? fresh(air, st.voiced[id], w, now) : null; // a bookmark nothing of was played: no news
           var raised = function () {
             if (asked[i].played && isNews(air, w, now) && !(st.voiced[id] && st.voiced[id][0] === air[4] && st.voiced[id][1] === air[5])) notify(card, air[4], air[5], 'new', '', Date.now());
