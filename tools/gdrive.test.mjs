@@ -128,7 +128,7 @@ const store = (points, history, marks) => ({ points, history, book: [], marks })
   const got = { id: 1399, name: 'Игра престолов', original_name: 'Game of Thrones', first_air_date: '2011-04-17', poster_path: '', vote_average: 0 };
   const fav = (viewed, cards) => ({ card: cards, history: [], book: [], like: [], wath: [], look: [], viewed, scheduled: [], continued: [], thrown: [] });
   const start = [5000, core.array(got), 2, 2];
-  const tv = { points: {}, runs: [], runsAt: 0, history: [], book: [], like: [], wath: [], marks: { tv_1399: 'viewed' }, viewed: [start], last: {}, later: { a: 1 } };
+  const tv = { points: {}, runs: [], runsAt: 0, seen: {}, history: [], book: [], like: [], wath: [], marks: { tv_1399: 'viewed' }, viewed: [start], last: {}, later: { a: 1 } };
 
   // a browser that never had it takes the mark, the start and the card the file has for it; and gives the file back whole
   const here = fav([], []);
@@ -232,9 +232,34 @@ const store = (points, history, marks) => ({ points, history, book: [], marks })
   for (let s = 1; s <= 6; s++) mark(many, s, 1, 1500, NOW + s);
   const kept = core.pointsOf(core.merge('', { points: many }, '', titles), {});
   assert.strictEqual(Object.keys(kept).length, core.HAND_MAX + 1);
+  // a series of 10000 episodes: its first ones don't fit, and another series keeps its last watched
+  const long = mark({}, 23, 1, 9, NOW - 9);
+  for (let e = 1; e <= 10000; e++) long[core.hashOf('Long', 1, e)] = [0, 0, 100, NOW, 'tv_5', 1, e];
+  const fit = core.pointsOf(core.merge('', { points: long }, '', { ...titles, tv_5: ['Long'] }), {});
+  assert.strictEqual(Object.keys(fit).length, core.HAND_MAX);
+  assert(fit[core.hashOf('Long', 1, 10000)] && !fit[core.hashOf('Long', 1, 4001)] && fit[core.hashOf('Long', 1, 4002)]);
+  assert(fit[core.hashOf('One Piece', 23, 9)] && !fit[core.hashOf('One Piece', 23, 8)]);
   assert(kept['1'] && kept[core.hashOf('One Piece', 6, 1500)] && !kept[core.hashOf('One Piece', 1, 1)]);
   assert.strictEqual(Object.keys(core.pointsOf({ runs: [['tv_1', 'X', [[1, 1, 2e9, 5, 100], [0, 1, 3, 5, 100], 'bad']], 7, ['movie_1', 'Y', [[1, 1, 1, 1, 100]]]] }, {})).length, core.HAND_MAX);
   assert.deepStrictEqual(core.titlesOf({ card: [{ id: 1, original_name: 'A' }, { id: 2, original_title: 'B' }] }, { tv_3: 'C' }), { tv_3: ['C'], tv_1: ['A'] });
+}
+
+// Two devices writing at once (LampaX's DriveRowsTest.testTwoWritingAtOnceLoseNothing)
+{
+  const film = { 1: [600, 3000, 20, 5, 'movie_1', 0, 0] }, other = { 2: [700, 3000, 23, 6, 'movie_2', 0, 0] }, old = { 3: [9, 90, 10, 1, 'movie_3', 0, 0] };
+  const at = (base, safe, points, remote, device) => core.merge(base, { points }, remote, {}, safe, device);
+  const was = at({}, {}, old, '', 'a');
+  assert.deepStrictEqual(at({}, {}, old, was, 'b'), was);
+  const byA = at(was, {}, film, was, 'a'), byB = at(was, {}, { ...old, ...other }, was, 'b');
+  const again = at(byA, was, film, byB, 'a');
+  assert.deepStrictEqual(Object.keys(again.points), ['1', '2']);
+  assert.deepStrictEqual(Object.keys(at(byB, was, { ...old, ...other }, again, 'b').points), ['1', '2']);
+  assert.strictEqual(core.canon(at(again, byB, again.points, again, 'a')), core.canon(again));
+  // the file deleted and made again by another device: what that one took out doesn't come back
+  const both = { ...film, ...other }, whole = at({}, {}, both, '', 'a');
+  assert.deepStrictEqual(Object.keys(at(whole, {}, both, at(whole, {}, film, '', 'a'), 'b').points), ['1']);
+  const more = at(byA, was, { ...film, ...old }, byA, 'a');
+  assert.strictEqual(Object.keys(at(more, byA, { ...film, ...old }, byB, 'a').points).length, 3);
 }
 
 console.log('gdrive: ok');
