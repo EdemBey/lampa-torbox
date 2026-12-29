@@ -131,8 +131,8 @@
     // CSS only over Lampa's and the plugins' own buttons: none is moved, renamed or hidden; a button editor's order stays
     // a long press on a poster: Lampa's touch long press stops at any touchmove, and WebView starts an image's own
     // long press (drag, callout) on the <img>: the touch goes to the card instead
-    'body.lxm .card img{pointer-events:none;-webkit-touch-callout:none;-webkit-user-drag:none;-webkit-user-select:none;user-select:none}',
-    'body.lxm .card{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}',
+    'body.lxm .card img,body.lxm .full-episode img,body.lxm .season-episode img{pointer-events:none;-webkit-touch-callout:none;-webkit-user-drag:none;-webkit-user-select:none;user-select:none}',
+    'body.lxm .card,body.lxm .full-episode,body.lxm .season-episode{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}',
     'body.lxm .full-start-new__buttons{flex-wrap:wrap!important;overflow:visible!important;-webkit-mask-image:none!important;mask-image:none!important;padding:0!important;margin:1.4em 0 0!important;row-gap:.9em;-webkit-column-gap:0!important;column-gap:0!important}',
     'body.lxm .full-start-new__buttons>.full-start__button{-webkit-box-flex:0;flex:0 0 25%!important;width:25%;min-width:0;height:auto!important;margin:0!important;padding:.2em 0!important;background:none!important;border:0!important;box-shadow:none!important;-webkit-flex-direction:column;flex-direction:column;-webkit-box-align:center;align-items:center;-webkit-box-pack:start;justify-content:flex-start;color:#fff}',
     'body.lxm .full-start-new__buttons>.full-start__button>svg{box-sizing:border-box;width:3.6em!important;height:3.6em!important;padding:1em;margin:0!important;border-radius:50%;background:rgba(255,255,255,.12);-webkit-flex-shrink:0;flex-shrink:0}',

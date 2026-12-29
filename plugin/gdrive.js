@@ -56,9 +56,11 @@
   // The pure half (tools/gdrive.test.mjs): DriveRows.merge of LampaX ported as is, and Lampa's storage
   // (file_view, favorite) to the file's shape and back. The file: {points: {hash: [time, duration, percent,
   // updated, card, season, episode]}, history|book|like|wath: [[t, [id, type, name, year, poster, score,
-  // backdrop]], ...] newest first, marks: {"tv_1": "viewed"|"scheduled"|"thrown"}, last: {...} (LampaX's alone)}.
+  // backdrop]], ...] newest first, marks: {"tv_1": "viewed"|"scheduled"|"thrown"}, viewed: [[t, card, season, episode],
+  // ...] where a series' «Просмотрено» starts: the last episode out then (news.js keeps it here as lx_viewed),
+  // last: {...} (LampaX's alone)}.
   var core = (function () {
-    var POINTS_MAX = 2000, HISTORY_MAX = 100, BOOK_MAX = 500;
+    var POINTS_MAX = 2000, HISTORY_MAX = 100, BOOK_MAX = 500, MARKS_MAX = 1000;
     var KINDS = ['book', 'like', 'wath'];
     var MARKS = ['viewed', 'scheduled', 'thrown'];
     var LAMPA_MARKS = ['look', 'viewed', 'scheduled', 'continued', 'thrown']; // Lampa keeps one of them a title
@@ -115,8 +117,13 @@
       return out;
     }
 
+    // A point nothing was played for, marked by hand: past the limit it goes before where a film was left (LocalMine.prune)
+    function byHand(v, time) {
+      return time === 3 && Array.isArray(v) && Number(v[1]) === 0 && Number(v[2]) === 100 ? 1 : 0;
+    }
+
     function newest(all, time, max) {
-      return Object.keys(all).sort(function (x, y) { return at(all[y], time) - at(all[x], time); }).slice(0, max);
+      return Object.keys(all).sort(function (x, y) { return byHand(all[x], time) - byHand(all[y], time) || at(all[y], time) - at(all[x], time); }).slice(0, max);
     }
 
     function map(all, max, time) {
@@ -147,7 +154,9 @@
         out[kind] = list(three(entries(b, kind), entries(l, kind), entries(r, kind), 0), BOOK_MAX);
       });
       out.marks = three(keyed(b, 'marks'), keyed(l, 'marks'), keyed(r, 'marks'), -1);
+      out.viewed = list(three(entries(b, 'viewed'), entries(l, 'viewed'), entries(r, 'viewed'), 0), MARKS_MAX);
       out.last = map(three(keyed(b, 'last'), keyed(l, 'last'), keyed(r, 'last'), 5), Infinity, 5);
+      for (var k in r) if (!(k in out)) out[k] = r[k]; // a newer LampaX's field: written back as it was
       return out;
     }
 
@@ -205,23 +214,23 @@
 
     // This device's side of the merge. viewed: Lampa's file_view, fav: its favorite (null: CUB keeps them, so
     // the file's are left as they were), hidden: marks the last sync could not show (no card), kept as the file had
-    // them so they are not taken for removed.
-    function fromLampa(viewed, fav, base, hidden, now) {
+    // them so they are not taken for removed; starts: lx_viewed, the file's «viewed» on this device.
+    function fromLampa(viewed, fav, base, hidden, now, starts) {
       var b = object(base), bp = keyed(b, 'points'), out = { points: {} }, h;
-      var pts = [];
+      var pts = {};
       for (h in viewed) {
         var v = viewed[h];
         if (!HASH.test(h) || !v || typeof v !== 'object') continue;
         var card = CARD.test(v.card) ? v.card : '', s = card ? parseInt(v.season, 10) || 0 : 0, e = s > 0 ? parseInt(v.episode, 10) || 0 : 0;
         if (!card && Array.isArray(bp[h]) && bp[h][4]) { card = bp[h][4]; s = bp[h][5]; e = bp[h][6]; } // what it came with stays
-        pts.push([h, [Math.round(Number(v.time) || 0), Math.round(Number(v.duration) || 0), Math.round(Number(v.percent) || 0), Number(v.updated) || 0, card, s, e]]);
+        pts[h] = [Math.round(Number(v.time) || 0), Math.round(Number(v.duration) || 0), Math.round(Number(v.percent) || 0), Number(v.updated) || 0, card, s, e];
       }
-      pts.sort(function (x, y) { return y[1][3] - x[1][3]; });
-      pts.slice(0, POINTS_MAX).forEach(function (p) { out.points[p[0]] = p[1]; });
+      out.points = map(pts, POINTS_MAX, 3);
       out.last = keyed(b, 'last'); // LampaX's own: never changed here
       if (!fav) {
         ['history'].concat(KINDS).forEach(function (kind) { out[kind] = Array.isArray(b[kind]) ? b[kind] : []; });
         out.marks = keyed(b, 'marks');
+        out.viewed = Array.isArray(b.viewed) ? b.viewed : [];
         return out;
       }
       var cards = cardsById(fav);
@@ -247,7 +256,21 @@
       });
       var bm = keyed(b, 'marks');
       (hidden || []).forEach(function (k) { if (bm[k] !== undefined && out.marks[k] === undefined) out.marks[k] = bm[k]; });
+      out.viewed = marked(starts, out.marks);
       return out;
+    }
+
+    // The starting points whose series still has the mark
+    function marked(starts, marks) {
+      var e = entries({ v: starts }, 'v');
+      return Object.keys(e).filter(function (k) { return marks[k] === 'viewed'; }).map(function (k) { return e[k]; });
+    }
+
+    // lx_viewed after a sync: the file's; one the file doesn't have (written by a version without them) stays this device's
+    function startsOf(merged, starts, fav) {
+      var all = entries({ v: fav ? marked(starts, keyed(merged, 'marks')) : starts }, 'v'), got = entries(merged, 'viewed');
+      for (var k in got) if (!all[k] || at(got[k], 0) >= at(all[k], 0)) all[k] = got[k]; // with CUB on this device's never gets into the file
+      return list(all, MARKS_MAX);
     }
 
     // The merged file into Lampa's storage: the points that differ, and (fav not null) the four lists and the marks
@@ -282,8 +305,9 @@
         (fav[kind] || []).forEach(function (id) { if (!tmdb(cards[id]) && ids.indexOf(id) < 0) ids.push(id); });
         fav[kind] = ids;
       });
-      for (var id in cards) if (tmdb(cards[id])) known[typeOf(cards[id]) + '_' + id] = known[typeOf(cards[id]) + '_' + id] || cards[id];
       var marks = keyed(merged, 'marks');
+      marked(merged.viewed, marks).forEach(function (e) { if (e[1][2] && !cards[e[1][0]]) cardOf(e[1]); }); // a series marked on another device, in no list; with no name yet, or with a film's id, it waits (hidden)
+      for (var id in cards) if (tmdb(cards[id])) known[typeOf(cards[id]) + '_' + id] = known[typeOf(cards[id]) + '_' + id] || cards[id];
       MARKS.forEach(function (m) { // a TMDB title's mark is the file's
         fav[m] = fav[m].filter(function (x) { return !tmdb(cards[x]) || marks[typeOf(cards[x]) + '_' + x] === m; });
       });
@@ -301,7 +325,7 @@
       return { changed: changed, hidden: hidden };
     }
 
-    return { merge: merge, canon: canon, fromLampa: fromLampa, toLampa: toLampa, array: array, lampaCard: lampaCard, POINTS_MAX: POINTS_MAX };
+    return { merge: merge, canon: canon, fromLampa: fromLampa, toLampa: toLampa, startsOf: startsOf, array: array, lampaCard: lampaCard, POINTS_MAX: POINTS_MAX };
   })();
   // @end gdrive-core
 
@@ -432,21 +456,31 @@
       file = f;
       var base = store('gdrive_base') || {};
       var fav = cubKeepsBookmarks() ? null : Lampa.Storage.get('favorite', '{}');
+      // CUB turned on or off, or its profile changed: this device's lists are others now, and against the old base what
+      // they lack would read as removed
+      var side = Lampa.Timeline.filename() + (fav ? '' : ' cub'), was = store('gdrive_side');
+      if (was && was !== side) base = {};
       var snapshot = JSON.stringify(fav);
-      var local = core.fromLampa(Lampa.Storage.get(Lampa.Timeline.filename(), {}), fav, base, store('gdrive_hidden') || [], Date.now());
+      var local = core.fromLampa(Lampa.Storage.get(Lampa.Timeline.filename(), {}), fav, base, store('gdrive_hidden') || [], Date.now(), store('lx_viewed'));
       var merged = core.merge(base, local, f.text);
       var remote = f.text ? (function () { try { return JSON.parse(f.text); } catch (e) { return null; } })() : null;
       var write = remote && core.canon(merged) === core.canon(remote) ? Promise.resolve(f.id) : writeFile(f.id, JSON.stringify(merged));
       return write.then(function (id) {
         store('gdrive_file', id);
-        store('gdrive_base', merged);
         // read again: the user may have played or bookmarked while Drive answered
         var viewed = Lampa.Storage.get(Lampa.Timeline.filename(), {});
         var now = fav && Lampa.Storage.get('favorite', '{}');
         var still = !fav || JSON.stringify(now) === snapshot;
-        if (!still) again = true; // bookmarks changed meanwhile: merged once more right after
+        // bookmarks changed meanwhile: merged once more right after, against the old base, for the file's lists are not taken in here
+        if (!still) again = true;
+        else {
+          store('gdrive_base', merged);
+          store('gdrive_side', side);
+        }
         var got = core.toLampa(merged, viewed, still ? now : null);
         if (still) store('gdrive_hidden', got.hidden);
+        var starts = core.startsOf(merged, store('lx_viewed'), still ? now : null);
+        if (core.canon(starts) !== core.canon(store('lx_viewed'))) store('lx_viewed', starts);
         if (got.changed.viewed) {
           Lampa.Storage.set(Lampa.Timeline.filename(), viewed);
           if (Lampa.Timeline.read) Lampa.Timeline.read();

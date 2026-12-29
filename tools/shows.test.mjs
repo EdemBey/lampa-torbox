@@ -16,6 +16,10 @@ assert.strictEqual(rewrite('discover/movie?with_release_type=1', 'movie', true),
 assert.strictEqual(rewrite('discover/tv', 'tv', true), 'discover/tv?without_genres=' + S + '%7C16');
 assert.strictEqual(rewrite('discover/movie', 'movie', false), 'discover/movie');
 assert.strictEqual(rewrite('discover/tv', 'shows', true), 'discover/tv?with_genres=' + S);
+// Home's «Популярные сериалы»: no shows, no animation; its other rows as they were; CUB's Home is another
+assert.strictEqual(rewrite('trending/tv/week', 'home', false), 'discover/tv?sort_by=popularity.desc&without_genres=16%7C' + S);
+for (const u of ['trending/movie/week', 'tv/top_rated', 'discover/tv?with_genres=' + S]) assert.strictEqual(rewrite(u, 'home', true), u);
+assert.deepStrictEqual(['tmdb', undefined, 'cub'].map((source) => kindOf({ component: 'main', source })), ['home', 'home', '']);
 // Other requests and screens: unchanged
 for (const u of ['movie/upcoming', 'tv/123', 'search/multi?query=x', 'person/5']) assert.strictEqual(rewrite(u, 'tv', true), u);
 assert.strictEqual(rewrite('trending/tv/week', '', true), 'trending/tv/week');

@@ -893,7 +893,8 @@
     (fav && fav.get ? fav.get({ type: 'history' }) || [] : []).forEach(function (c, i) {
       if (!(c.id in order)) order[c.id] = i;
     });
-    var rank = function (c) { return c.id in order ? order[c.id] : 1e9 + all.indexOf(c); };
+    var back = window.lx_news && window.lx_news.back ? window.lx_news.back().map(function (c) { return c.id; }) : []; // a new episode after «Просмотрено» (news.js)
+    var rank = function (c) { return back.indexOf(c.id) >= 0 ? back.indexOf(c.id) - back.length : c.id in order ? order[c.id] : 1e9 + all.indexOf(c); };
     var fresh = all.filter(function (c) { return c.subscribe; });
     var rest = all.filter(function (c) { return !c.subscribe; }).sort(function (a, b) { return rank(a) - rank(b); });
     return fresh.concat(rest).slice(0, 19);

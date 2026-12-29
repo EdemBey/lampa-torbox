@@ -2,7 +2,8 @@
 // TV genres 10767, 10764, 10763) get their own menu item «Шоу» and leave «Сериалы»; and Settings → Interface → «Не
 // показывать аниме и мультфильмы в Фильмах и Сериалах» drops TMDB's Animation (16) there. Lampa builds those rows itself
 // (sources.tmdb.category): every TMDB request goes through Lampa.TMDB.api, so the request is changed there, only for
-// the Movies, Series or Shows category.
+// the Movies, Series or Shows category. Home has two rows of them: «Популярные сериалы» (no shows, no animation) and
+// «Популярные шоу» (the owner's ask, 2026-12-29).
 // shortcut: a Movies/Series row's «Ещё» (category_full) lists it unchanged, as LampaX's More does; a CUB source's rows lose
 // their drawn cards on the page (its requests don't go through TMDB.api), so a row may hold fewer cards.
 (function () {
@@ -13,6 +14,7 @@
     'Мультсериалы: популярное': ['Animated series: popular', 'Мультсеріали: популярне', 'Мультсерыялы: папулярнае'],
     'Мультсериалы: новое': ['Animated series: new', 'Мультсеріали: нове', 'Мультсерыялы: новае'],
     'Мультсериалы: высокий рейтинг': ['Animated series: top rated', 'Мультсеріали: високий рейтинг', 'Мультсерыялы: высокі рэйтынг'],
+    'Популярные шоу': ['Popular TV shows', 'Популярні шоу', 'Папулярныя шоу'],
     'Шоу': ['TV shows', 'Шоу', 'Шоу'],
     'Не показывать аниме и мультфильмы в Фильмах и Сериалах': ['Hide anime and cartoons in Movies and Series', 'Не показувати аніме та мультфільми у Фільмах і Серіалах', 'Не паказваць анімэ і мультфільмы ў Фільмах і Серыялах'],
     'Кнопка «Ещё» в рядах показывает всё': ['A row\'s More still lists everything', 'Кнопка «Ще» в рядах показує все', 'Кнопка «Яшчэ» ў радах паказвае ўсё']
@@ -40,6 +42,10 @@
     if (m && (kind === 'shows' || kind === 'tv' || kind === 'movie' || kind === 'cartoons')) {
       path = 'discover/' + m[1];
       query = 'sort_by=popularity.desc' + (query ? '&' + query : '');
+    }
+    if (kind === 'home' && path === 'trending/tv/week') { // «Популярные сериалы»: cartoons, anime and shows have places of their own
+      path = 'discover/tv';
+      query = 'sort_by=popularity.desc&without_genres=16%7C' + SHOWS + (query ? '&' + query : '');
     }
     var tv = path === 'discover/tv', movie = path === 'discover/movie';
     if (!tv && !movie) return u;
@@ -71,6 +77,7 @@
     if (act.lx_kind) return act.lx_kind; // a list opened from Movies or Series («Ещё», recommendations)
     // a Shows row's «Ещё»: Lampa asks discover/trending/tv/week there, which TMDB answers with nothing
     if (act.component === 'category_full' && act.genres === SHOWS) return 'shows';
+    if (act.component === 'main') return act.source === 'cub' ? '' : 'home'; // CUB's Home has other rows
     if (act.component !== 'category') return '';
     if (act.lx_shows) return 'shows';
     if (act.lx_cartoons) return 'cartoons';
@@ -101,7 +108,7 @@
       // a list opened from Movies or Series is filtered as they are
       if (e.type === 'init' && e.object && LISTS.indexOf(e.object.component) >= 0 && !e.object.lx_kind) {
         var from = kindOf(screen || Lampa.Activity.active());
-        if (from === 'tv' || from === 'movie' || from === 'cartoons') e.object.lx_kind = from;
+        if (from === 'tv' || from === 'movie' || from === 'cartoons' || from === 'home') e.object.lx_kind = from;
       }
       if (e.type === 'init' || e.type === 'start') screen = e.object;
       try { if (e.type === 'start') watch(e.object); } catch (err) {}
@@ -271,6 +278,42 @@
         });
         return r;
       };
+    }
+
+    // Home: «Популярные шоу» under «Популярные сериалы»; a row of Lampa's own list, so its settings hide and move it
+    if (Lampa.ContentRows && Lampa.ContentRows.add && Lampa.Maker) {
+      var main = [];
+      var homeCall = Lampa.ContentRows.call;
+      Lampa.ContentRows.call = function (screen, params, calls) {
+        if (screen === 'main' && Array.isArray(calls)) main = calls;
+        return homeCall.apply(this, arguments);
+      };
+      var popular = {
+        name: 'lx_popular_shows',
+        title: T('Популярные шоу'),
+        screen: ['main'],
+        call: function (params) {
+          if (kindOf({ component: 'main', source: params.source }) !== 'home') return;
+          return function (call) {
+            Lampa.Api.sources.tmdb.get('discover/tv?sort_by=popularity.desc&with_genres=' + SHOWS, params, function (json) {
+              json.title = T('Популярные шоу');
+              json.icon_svg = Lampa.Template.string('icon_fire');
+              json.icon_bgcolor = '#fff';
+              json.icon_color = '#fd4518';
+              json.params = { module: Lampa.Maker.module('Line').toggle(Lampa.Maker.module('Line').MASK.base, 'Icon') };
+              call(json);
+            }, call, { life: 60 * 24 * 3 });
+          };
+        }
+      };
+      // where it goes is asked while Lampa puts the rows in
+      Object.defineProperty(popular, 'index', {
+        get: function () {
+          for (var i = 0; i < main.length; i++) if (main[i] && main[i].row_name === 'tmdb_popular_tv') return i + 1;
+          return 7;
+        }
+      });
+      Lampa.ContentRows.add(popular);
     }
 
     // the menu's «Мультфильмы» (category movie, genres 16): TMDB's section, as LampaX's Categories.cartoons, with series
