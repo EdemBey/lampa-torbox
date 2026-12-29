@@ -14,15 +14,20 @@ test('versions are compared as numbers', () => {
 });
 
 test('/update names a newer version, asks GitHub once an hour, and tells a guest nothing', async () => {
-  let asks = 0;
-  const get = async () => { asks++; return { headers: new Headers({ location: 'https://github.com/EdemBey/lampa-torbox/releases/tag/v99.0.0' }) }; };
+  let asks = 0, status = 302;
+  const get = async () => { asks++; return { status, headers: new Headers({ location: 'https://github.com/EdemBey/lampa-torbox/releases/tag/v99.0.0' }) }; };
   const ask = async (headers = {}, path = '/update') => {
     let body;
     const took = await handleUpdate({ headers }, { writeHead() {}, end(b) { body = JSON.parse(b); } }, new URL('http://x' + path), get);
     return took && body;
   };
-  assert.deepEqual(await ask(), { version: VERSION, latest: '99.0.0', url: 'https://github.com/EdemBey/lampa-torbox/releases/latest' });
+  assert.deepEqual(await ask(), { version: VERSION, latest: '99.0.0', url: 'https://github.com/EdemBey/lampa-torbox/releases/latest', failed: false });
   assert.equal((await ask({ 'cf-connecting-ip': '1.2.3.4' })).latest, '');
   assert.equal(await ask({}, '/updates'), false);
+  await ask({ 'cf-connecting-ip': '1.2.3.4' }, '/update?now=1');
   assert.equal(asks, 1);
+  status = 429;
+  const refused = await ask({}, '/update?now=1');
+  assert.equal(asks, 2, 'the menu asks at once');
+  assert.deepEqual([refused.failed, refused.latest], [true, '99.0.0'], 'a failed check keeps what is known');
 });

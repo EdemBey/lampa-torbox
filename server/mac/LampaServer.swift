@@ -154,25 +154,34 @@ final class Server: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.removeAllItems()
         func add(_ title: String, _ action: Selector, _ key: String = "") { menu.addItem(withTitle: title, action: action, keyEquivalent: key).target = self }
         add("Открыть Lampa:  \(url)", #selector(browse))
-        if !update.isEmpty { add("Скачать новую версию \(update)", #selector(download)) }
         add("Скопировать адрес", #selector(copyURL))
         add("Скопировать для Media Station X:  \(ip):\(port)", #selector(copyMSX))
         menu.addItem(.separator())
         add("Запускать при входе в систему", #selector(toggleLogin))
         menu.items.last!.state = SMAppService.mainApp.status == .enabled ? .on : .off
         add("Настройки (ключ TorBox, токены)", #selector(openSettings))
+        if update.isEmpty { add("Проверить обновления", #selector(askUpdate)) } else { add("Скачать новую версию \(update)", #selector(download)) }
         add("Журнал сервера", #selector(openLog))
         menu.addItem(.separator())
         add("Выход", #selector(quit), "q")
     }
 
-    // told in a window once a version, then only in the menu
-    func checkUpdate() {
-        URLSession.shared.dataTask(with: URL(string: "http://127.0.0.1:\(port)/update")!) { d, _, _ in
-            guard let d, let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let v = j["latest"] as? String, !v.isEmpty else { return }
+    // told in a window once a version, then only in the menu; asked: from the menu, it says what it found
+    @objc func askUpdate() { checkUpdate(asked: true) }
+    func checkUpdate(asked: Bool = false) {
+        URLSession.shared.dataTask(with: URL(string: "http://127.0.0.1:\(port)/update" + (asked ? "?now=1" : ""))!) { d, _, _ in
+            let j = d.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any] ?? [:]
+            let v = j["latest"] as? String ?? ""
             DispatchQueue.main.async {
+                if self.quitting { return }
+                if v.isEmpty {
+                    if !asked { return }
+                    if j["failed"] as? Bool == false { self.alert("Обновлений нет", "У вас последняя версия \(j["version"] ?? "").") }
+                    else { self.alert("Не удалось проверить обновления", "Попробуйте позже.") }
+                    return
+                }
                 self.update = v
-                if self.quitting || self.shown != nil || UserDefaults.standard.string(forKey: "told") == v { return }
+                if !asked && (self.shown != nil || UserDefaults.standard.string(forKey: "told") == v) { return }
                 UserDefaults.standard.set(v, forKey: "told")
                 let a = NSAlert()
                 a.messageText = "Вышла новая версия \(v)"

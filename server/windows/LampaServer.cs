@@ -31,7 +31,8 @@ static class LampaServer
     static DateTime restartWindow = DateTime.Now;
     static IntPtr job;
     static Control ui;
-    static ToolStripMenuItem update; // hidden until a newer version is out
+    static ToolStripMenuItem update; // checks for a newer version; once one is out, downloads it
+    static string newer = "";
     static Action clicked = Browse; // what a click on the balloon shown now does
 
     [STAThread]
@@ -109,15 +110,15 @@ static class LampaServer
         var open = new ToolStripMenuItem("Lampa") { Font = new Font(menu.Font, FontStyle.Bold) };
         open.Click += (s, e) => Browse();
         menu.Items.Add(open);
-        update = new ToolStripMenuItem { Visible = false };
-        update.Click += (s, e) => Download();
-        menu.Items.Add(update);
         menu.Items.Add("Скопировать адрес", null, (s, e) => Copy(Url()));
         var msx = new ToolStripMenuItem("Media Station X");
         msx.Click += (s, e) => Copy(Ip() + ":" + Port);
         menu.Items.Add(msx);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Настройки (токены Alloha и Turbo)", null, (s, e) => Process.Start("notepad.exe", "\"" + settings + "\""));
+        update = new ToolStripMenuItem("Проверить обновления");
+        update.Click += (s, e) => { if (newer != "") Download(); else CheckUpdate(true); };
+        menu.Items.Add(update);
         menu.Items.Add("Журнал сервера", null, (s, e) => Process.Start("notepad.exe", "\"" + log + "\""));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Выход", null, (s, e) => Application.Exit());
@@ -156,7 +157,7 @@ static class LampaServer
         if (!auto) ShowAddress();
         // the server knows of a newer version (server/update.mjs): asked a minute after the start, then every six hours
         var check = new System.Windows.Forms.Timer { Interval = 60 * 1000 };
-        check.Tick += (s, e) => { check.Interval = 6 * 60 * 60 * 1000; CheckUpdate(); };
+        check.Tick += (s, e) => { check.Interval = 6 * 60 * 60 * 1000; CheckUpdate(false); };
         check.Start();
         Application.Run();
         GC.KeepAlive(check);
@@ -239,22 +240,30 @@ static class LampaServer
         if (tray != null) tray.Visible = false;
     }
 
-    static void CheckUpdate()
+    // asked: from the menu, it says what it found
+    static void CheckUpdate(bool asked)
     {
         var web = new WebClient();
         web.DownloadStringCompleted += (s, e) => // on this thread: the timer's
         {
-            if (e.Error != null) { Log("update: " + e.Error.Message); return; }
-            var m = Regex.Match(e.Result, "\"latest\":\"([0-9.]+)\"");
-            if (!m.Success) return;
-            string text = "Скачать новую версию " + m.Groups[1].Value;
-            if (update.Text == text) return; // said once
-            update.Text = text;
-            update.Visible = true;
+            if (e.Error != null) Log("update: " + e.Error.Message);
+            string got = e.Error != null ? "" : e.Result;
+            string v = Regex.Match(got, "\"latest\":\"([0-9.]*)\"").Groups[1].Value;
+            if (v == "" || v == newer) // nothing new, or said already
+            {
+                if (!asked) return;
+                clicked = () => { };
+                if (got.Contains("\"failed\":false"))
+                    tray.ShowBalloonTip(5000, "Обновлений нет", "У вас последняя версия " + Regex.Match(got, "\"version\":\"([0-9.]*)\"").Groups[1].Value + ".", ToolTipIcon.Info);
+                else tray.ShowBalloonTip(5000, "Не удалось проверить обновления", "Попробуйте позже.", ToolTipIcon.Warning);
+                return;
+            }
+            newer = v;
+            update.Text = "Скачать новую версию " + v;
             clicked = Download;
-            tray.ShowBalloonTip(15000, "Вышла новая версия " + m.Groups[1].Value, "Нажмите, чтобы скачать. Настройки останутся.", ToolTipIcon.Info);
+            tray.ShowBalloonTip(15000, "Вышла новая версия " + v, "Нажмите, чтобы скачать. Настройки останутся.", ToolTipIcon.Info);
         };
-        web.DownloadStringAsync(new Uri("http://127.0.0.1:" + Port + "/update"));
+        web.DownloadStringAsync(new Uri("http://127.0.0.1:" + Port + "/update" + (asked ? "?now=1" : "")));
     }
 
     static void Download() { try { Process.Start("https://github.com/EdemBey/lampa-torbox/releases/latest"); } catch (Exception) { } }
