@@ -7,6 +7,7 @@
 using System;
 using System.Diagnostics;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -30,6 +31,9 @@ static class LampaServer
     static DateTime restartWindow = DateTime.Now;
     static IntPtr job;
     static Control ui;
+    static ToolStripMenuItem update; // checks for a newer version; once one is out, downloads it
+    static string newer = "";
+    static Action clicked = Browse; // what a click on the balloon shown now does
 
     [STAThread]
     static void Main(string[] args)
@@ -112,6 +116,9 @@ static class LampaServer
         menu.Items.Add(msx);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Настройки (токены Alloha и Turbo)", null, (s, e) => Process.Start("notepad.exe", "\"" + settings + "\""));
+        update = new ToolStripMenuItem("Проверить обновления");
+        update.Click += (s, e) => { if (newer != "") Download(); else CheckUpdate(true); };
+        menu.Items.Add(update);
         menu.Items.Add("Журнал сервера", null, (s, e) => Process.Start("notepad.exe", "\"" + log + "\""));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Выход", null, (s, e) => Application.Exit());
@@ -123,7 +130,7 @@ static class LampaServer
         };
         tray.ContextMenuStrip = menu;
         tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) ShowAddress(); };
-        tray.BalloonTipClicked += (s, e) => Browse();
+        tray.BalloonTipClicked += (s, e) => clicked();
 
         ui = new Control();
         ui.CreateControl();
@@ -148,7 +155,12 @@ static class LampaServer
         Log("Lampa: " + Url() + "   Media Station X: " + Ip() + ":" + Port);
         tray.Text = Trim("LampaX Server: " + Url());
         if (!auto) ShowAddress();
+        // the server knows of a newer version (server/update.mjs): asked a minute after the start, then every six hours
+        var check = new System.Windows.Forms.Timer { Interval = 60 * 1000 };
+        check.Tick += (s, e) => { check.Interval = 6 * 60 * 60 * 1000; CheckUpdate(false); };
+        check.Start();
         Application.Run();
+        GC.KeepAlive(check);
         GC.KeepAlive(mutex);
     }
 
@@ -228,8 +240,37 @@ static class LampaServer
         if (tray != null) tray.Visible = false;
     }
 
+    // asked: from the menu, it says what it found
+    static void CheckUpdate(bool asked)
+    {
+        var web = new WebClient();
+        web.DownloadStringCompleted += (s, e) => // on this thread: the timer's
+        {
+            if (e.Error != null) Log("update: " + e.Error.Message);
+            string got = e.Error != null ? "" : e.Result;
+            string v = Regex.Match(got, "\"latest\":\"([0-9.]*)\"").Groups[1].Value;
+            if (v == "" || v == newer) // nothing new, or said already
+            {
+                if (!asked) return;
+                clicked = () => { };
+                if (got.Contains("\"failed\":false"))
+                    tray.ShowBalloonTip(5000, "Обновлений нет", "У вас последняя версия " + Regex.Match(got, "\"version\":\"([0-9.]*)\"").Groups[1].Value + ".", ToolTipIcon.Info);
+                else tray.ShowBalloonTip(5000, "Не удалось проверить обновления", "Попробуйте позже.", ToolTipIcon.Warning);
+                return;
+            }
+            newer = v;
+            update.Text = "Скачать новую версию " + v;
+            clicked = Download;
+            tray.ShowBalloonTip(15000, "Вышла новая версия " + v, "Нажмите, чтобы скачать. Настройки останутся.", ToolTipIcon.Info);
+        };
+        web.DownloadStringAsync(new Uri("http://127.0.0.1:" + Port + "/update" + (asked ? "?now=1" : "")));
+    }
+
+    static void Download() { try { Process.Start("https://github.com/EdemBey/lampa-torbox/releases/latest"); } catch (Exception) { } }
+
     static void ShowAddress()
     {
+        clicked = Browse;
         tray.ShowBalloonTip(15000, "Lampa работает",
             Url() + "\nMedia Station X: " + Ip() + ":" + Port + "\nНажмите, чтобы открыть.", ToolTipIcon.Info);
     }
@@ -239,6 +280,7 @@ static class LampaServer
     static void Copy(string text)
     {
         try { Clipboard.SetText(text); } catch (Exception) { }
+        clicked = Browse;
         tray.ShowBalloonTip(3000, "Скопировано", text, ToolTipIcon.None);
     }
 

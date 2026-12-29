@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path';
 import http from 'node:http';
 import { Readable, pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { bareLabel, borthFor, numberSame, episodeKey, mapPlaylist, pickQuality, QUALITIES, YB, skipsOf, sourceFor, withDeadline } from './alloha-sign.mjs';
+import { bareLabel, borthFor, numberSame, episodeKey, mapPlaylist, pickQuality, Place, QUALITIES, YB, skipsOf, sourceFor, withDeadline } from './alloha-sign.mjs';
 import { handleTurbo, ownEmbed } from './turbo.mjs';
 import { handleRezka, isRezkaPath } from './rezka.mjs';
 import { handleTorbox } from './torbox.mjs';
@@ -20,6 +20,7 @@ import { handleSmart } from './smart.mjs';
 import { yaniTarget, readCapped } from './yani.mjs';
 import { handleOpenSubtitles } from './opensubtitles.mjs';
 import { handleSubtitleDb } from './subtitledb.mjs';
+import { handleUpdate } from './update.mjs';
 import { kpFinder, kpQuery, nameCards } from './kp.mjs';
 
 const PORT = Number(process.env.PORT || 8790);
@@ -32,6 +33,10 @@ const PORT = Number(process.env.PORT || 8790);
 const IMPERSONATE = 'chrome152';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36';
 const CURL = process.env.CURL_IMPERSONATE || '/usr/local/bin/curl-impersonate';
+// curl-impersonate reads a variable of that very name as the browser to be, and a path there ends it at once (code 27): the
+// Windows and Mac programs set it, so nothing went out from them. It gets the rest of the environment (HTTPS_PROXY).
+const CURL_ENV = { ...process.env };
+delete CURL_ENV.CURL_IMPERSONATE;
 
 // What Chrome adds to a request from the player iframe on top of curl-impersonate's defaults,
 // which describe a top-level navigation. An empty value drops a default header.
@@ -54,7 +59,7 @@ function cfetch(url, { method = 'GET', headers = {}, body, signal } = {}) {
   // The href curl sees is the one the allow-list checked: raw, `host\@evil` is a different host to curl than to WHATWG.
   args.push(new URL(url).href);
   return new Promise((ok, bad) => {
-    const child = spawn(CURL, args, { stdio: [body != null ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
+    const child = spawn(CURL, args, { env: CURL_ENV, stdio: [body != null ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
     let err = '', head = Buffer.alloc(0), done = false;
     const exit = new Promise((r) => child.on('close', r));
     const fail = (e) => { if (!done) { done = true; child.kill(); bad(e); } };
@@ -390,17 +395,19 @@ function connect(s) {
   });
 }
 
-async function sessionFor(src, want) {
+// from: the session this one goes on for: the viewer's place and the bytes, before the socket's first report names them.
+async function sessionFor(src, want, from) {
   const info = await iframeInfo(src);
   const source = sourceFor(info, src);
   const q = pickQuality(source.qualities, want);
   const key = keyOf(src);
   const track = trackOf(info, src);
   const hit = sessions.get(key);
-  // The heartbeat reports the quality currently being played, which changes on every switch.
-  if (hit && hit.s.edge) { hit.t = Date.now(); hit.s.q = q; return hit.s; }
+  // Its quality and voice stay those its socket was opened for: playlist() and follow() open another for others.
+  if (hit && hit.s.edge) { hit.t = Date.now(); return hit.s; }
   if (!pendingSessions.has(key)) {
-    const s = { key, src, info, q, track, edge: null, ws: null, playerInitAt: Date.now(), clientSessionId: crypto.randomBytes(16).toString('hex') };
+    const s = { key, src, info, q, track, edge: null, ws: null, playerInitAt: Date.now(), clientSessionId: crypto.randomBytes(16).toString('hex'),
+      place: from?.place || new Place(), pos: from?.pos, reportedPos: from?.reportedPos, bytes: from?.bytes };
     pendingSessions.set(key, connect(s)
       .then(() => { sessions.set(key, { t: Date.now(), s }); return s; })
       .finally(() => pendingSessions.delete(key)));
@@ -426,12 +433,13 @@ setInterval(() => {
   for (const [key, hit] of infos) if (now - hit.t > INFO_TTL) infos.delete(key);
   for (const [key, until] of failures) if (now >= until) failures.delete(key);
   for (const [key, until] of sessionBlocks) if (now >= until) sessionBlocks.delete(key);
+  for (const [key, hit] of parked) if (now - hit.at > SESSION_TTL) parked.delete(key);
   for (const [key, hit] of recoveries) if (!hit.promise && now - hit.at > 5 * 60 * 1000) recoveries.delete(key);
   for (const [key, hit] of refreshes) if (!hit.promise && now - hit.at > REFRESH_EVERY) refreshes.delete(key);
   // A segment path is dropped with its episode, never while it resolves or refreshes.
   for (const k of origins.keys()) {
     const ep = k.slice(0, k.indexOf('|'));
-    if (!infos.has(ep) && !pending.has(ep) && !refreshes.has(ep)) { origins.delete(k); moves.delete(k); }
+    if (!infos.has(ep) && !pending.has(ep) && !refreshes.has(ep) && !parked.has(ep)) { origins.delete(k); moves.delete(k); }
   }
   for (const [key, hit] of sessions) {
     // Like the player: playing only while the position moves, one paused when it stops, and
@@ -514,6 +522,10 @@ const origins = new Map();
 const moves = new Map();
 const refreshes = new Map();
 const REFRESH_EVERY = 2 * 60 * 1000;
+// Blocked with no new session to be had then: the viewer's place waits here for one (revive).
+const parked = new Map();
+// How long one segment waits out a block. Refused at once, a player uses up its tries in twenty seconds and gives up.
+const HOLD = 45 * 1000;
 
 // entrypoint.sh signals a replaced WARP tunnel. Sessions and signatures from the old exit only lead
 // into long recovery chains (seen: play.m3u8 hanging past the player's 10 s until a restart), so
@@ -525,6 +537,7 @@ process.on('SIGUSR2', () => {
   for (const [k, h] of recoveries) if (!h.promise) recoveries.delete(k);
   for (const [k, h] of refreshes) if (!h.promise) refreshes.delete(k);
   failures.clear();
+  parked.clear();
   sessionBlocks.clear();
   console.log('tunnel replaced: prepared episodes and sessions dropped');
 });
@@ -549,14 +562,14 @@ function refreshEpisode(src, want) {
   if (hit?.promise) return hit.promise;
   if (hit && Date.now() - hit.at < REFRESH_EVERY) return Promise.resolve(false);
   const p = (async () => {
-    const old = sessions.get(key)?.s;
-    if (old) dropSession(old);
+    const live = sessions.get(key)?.s, old = live || parked.get(key)?.s;
+    if (live) dropSession(live);
     infos.delete(key);
     const info = await iframeInfo(src);
     const source = sourceFor(info, src);
     const q = pickQuality(source.qualities, want);
-    const s = await sessionFor(src, q);
-    if (old) { s.pos = old.pos; s.reportedPos = old.reportedPos; s.bytes = old.bytes; }
+    const s = await sessionFor(src, q, old);
+    parked.delete(key);
     const masterUrl = source.qualities[q];
     const r = await cfetch(masterUrl, { headers: headersFor(s), signal: AbortSignal.timeout(TIMEOUT) });
     const master = await r.text();
@@ -573,8 +586,47 @@ function refreshEpisode(src, want) {
   return p;
 }
 
+// A segment of a parked episode: it waits until the block's quiet minute is over, and one more session is asked for.
+async function revive(src, want) {
+  const key = keyOf(src);
+  const end = Date.now() + HOLD;
+  while (parked.has(key) && !sessions.has(key)) {
+    if (Date.now() >= (sessionBlocks.get(key) || 0)) {
+      if (!refreshes.get(key)?.promise) refreshes.delete(key); // the quiet minute was the wait
+      if (await refreshEpisode(src, want)) return;
+      if (parked.has(key)) sessionBlocks.set(key, Date.now() + SESSION_BLOCK);
+      throw new Error('cdn session blocked');
+    }
+    if (Date.now() >= end) throw new Error('cdn session blocked');
+    await new Promise((r) => setTimeout(r, 500));
+  }
+}
+
+// A refused segment of another voice or quality than its session is opened for: the player plays that one, so the session goes
+// over to it. Two playlists asked at once (a voice picked in the player) left the session with the one asked last while the
+// player played the first, and every segment was refused (stream_token_invalid; lampax-plugins alloha/Player.java follow).
+// False: the session is this segment's own, so something else is wrong.
+export async function follow(src, want, s) {
+  const key = keyOf(src);
+  // another segment refused beside this one has replaced it, or is doing it: only ask again
+  if (sessions.get(key)?.s !== s) return sessions.has(key) || pendingSessions.has(key);
+  const q = pickQuality(sourceFor(s.info, src).qualities, want);
+  if (s.q === q && s.track === trackOf(s.info, src)) return false;
+  console.log('session goes over to the voice being played');
+  dropSession(s);
+  try {
+    await sessionFor(src, q, s);
+  } catch {
+    await recoverOnce(key, { ...s, src, q }); // its id died with the socket: the ladder, with this voice
+  }
+  return true;
+}
+
 async function cdnFetch(src, want, url, extra = {}, timeout = TIMEOUT) {
   cdnHosts.add(new URL(url).hostname);
+  // A closed range is a picture for seeking (DDD), maybe of the voice just left: refused, it opens no new session, or the
+  // video would lose its own. The video's segments are asked whole, or from a byte on.
+  const picture = /^bytes=\d+-\d+$/.test(extra.Range || '');
   for (let attempt = 0; attempt < 3; attempt++) {
     url = relocate(src, want, url);
     let s;
@@ -608,6 +660,7 @@ async function cdnFetch(src, want, url, extra = {}, timeout = TIMEOUT) {
       }
       return r;
     }
+    if (picture) return r;
     await r.arrayBuffer();
     // `x-vd: token_decrypt` means the url token was rejected, `session_blocked` and
     // `client_blocked` mean the CDN has stopped serving this client, and retrying digs deeper.
@@ -618,12 +671,13 @@ async function cdnFetch(src, want, url, extra = {}, timeout = TIMEOUT) {
       console.log('cdn session blocked, backing off');
       dropSession(s);
       infos.delete(keyOf(src));
+      parked.set(keyOf(src), { at: Date.now(), s });
       sessionBlocks.set(keyOf(src), Date.now() + SESSION_BLOCK);
       throw new Error('cdn blocked the session');
     }
     if (!attempt) console.log('cdn', r.status, vd || '-', url.slice(8, 40));
     try {
-      await recoverOnce(keyOf(src), s);
+      if (!await follow(src, want, s)) await recoverOnce(keyOf(src), s);
     } catch (e) {
       // A recovery that could not finish is still a failure of this attempt, never a bypass.
       if (attempt === 2) throw e;
@@ -636,14 +690,14 @@ async function cdnFetch(src, want, url, extra = {}, timeout = TIMEOUT) {
 // Only hosts a real player session pointed us to are proxied, so /s is not an open proxy.
 const cdnHosts = new Set();
 
-function proxied(base, src, q, url, t) {
+function proxied(base, src, q, url, t, n) {
   const x = new URL(url);
   cdnHosts.add(x.hostname);
-  return `${base}/s?url=${encodeURIComponent(src)}&q=${encodeURIComponent(q)}&u=${encodeURIComponent(x.href)}${t == null ? '' : '&t=' + t.toFixed(1)}`;
+  return `${base}/s?url=${encodeURIComponent(src)}&q=${encodeURIComponent(q)}&u=${encodeURIComponent(x.href)}${t == null ? '' : '&t=' + t.toFixed(1) + '&n=' + n}`;
 }
 
 const rewritePlaylist = (text, playlistUrl, base, src, q) =>
-  mapPlaylist(text, playlistUrl, (url, t) => proxied(base, src, q, url, t));
+  mapPlaylist(text, playlistUrl, (url, t, n) => proxied(base, src, q, url, t, n));
 
 async function playlist(base, src, want) {
   const info = await iframeInfo(src);
@@ -655,8 +709,7 @@ async function playlist(base, src, want) {
   const old = sessions.get(keyOf(src))?.s;
   if (old && (old.q !== q || old.track !== trackOf(info, src))) {
     dropSession(old);
-    const s = await sessionFor(src, q);
-    s.pos = old.pos; s.reportedPos = old.reportedPos; s.bytes = old.bytes;
+    await sessionFor(src, q, old);
   }
   const masterRes = await cdnFetch(src, q, masterUrl);
   const master = await masterRes.text();
@@ -667,6 +720,7 @@ async function playlist(base, src, want) {
   const r = await cdnFetch(src, q, variantUrl);
   const text = await r.text();
   if (!text.includes('#EXTM3U')) throw new Error('variant: ' + r.status);
+  parked.delete(keyOf(src)); // opened anew
   // A fresh playlist carries fresh paths, so any earlier move no longer applies.
   origins.set(keyOf(src) + '|' + audioOf(src) + '|' + q, dirOf(variantUrl));
   moves.delete(keyOf(src) + '|' + audioOf(src) + '|' + q);
@@ -736,6 +790,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) http.createServer(async 
   if (handleSmart(req, res, url)) return;
   if (await handleSubtitleDb(req, res, url)) return;
   if (await handleOpenSubtitles(req, res, url)) return;
+  if (await handleUpdate(req, res, url)) return;
   const q = url.searchParams;
   // Behind cloudflared the public scheme is https, and a Location with http:// would be blocked as
   // mixed content. Both halves come from the client, so neither is trusted as is.
@@ -803,13 +858,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) http.createServer(async 
       try { target = new URL(q.get('u') || ''); } catch { return send(res, 400, 'bad segment url'); }
       if (target.protocol !== 'https:' || target.port || !cdnHosts.has(target.hostname)) return send(res, 403, 'unknown cdn host');
       // A segment runs to a few MB, and the WARP hop is slower than the CDN itself.
+      await revive(src, q.get('q'));
       const up = await cdnFetch(src, q.get('q'), target.href, req.headers.range ? { Range: req.headers.range } : {}, 45000);
       // The player abandons fragments on every seek; there is nobody left to send this to.
       if (res.destroyed) { await up.body?.cancel(); return; }
-      // The newest segment the player still wanted is the position the heartbeat reports.
+      // The newest segment of those that follow one another is the position the heartbeat reports.
       const t = q.get('t');
       const live = sessions.get(keyOf(src));
-      if (live && up.ok && t && Number.isFinite(Number(t))) live.s.pos = Number(t);
+      if (live && up.ok && t && q.get('n') && Number.isFinite(Number(t)) && live.s.place.served(Number(q.get('n')))) live.s.pos = Number(t);
       if (live && up.ok) live.s.bytes = (live.s.bytes || 0) + (Number(up.headers.get('content-length')) || 0);
       const type = up.headers.get('content-type') || '';
       const isPlaylist = /mpegurl/i.test(type) || /\.m3u8(\?|$)/.test(target.pathname);

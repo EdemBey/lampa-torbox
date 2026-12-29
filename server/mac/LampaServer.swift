@@ -22,6 +22,8 @@ final class Server: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var item: NSStatusItem!
     var term: DispatchSourceSignal!
     var shown: NSAlert?
+    var update = "" // the newer version, when one is out
+    var checks: Timer!
     var failure: (String, String)? // shown instead of the address when a start was given up
 
     func applicationDidFinishLaunching(_ n: Notification) {
@@ -69,6 +71,10 @@ final class Server: NSObject, NSApplicationDelegate, NSMenuDelegate {
         awake.executableURL = URL(fileURLWithPath: "/usr/bin/caffeinate")
         awake.arguments = ["-s", "-w", "\(getpid())"]
         try? awake.run()
+
+        // the server knows of a newer version (server/update.mjs): asked a minute after the start, then every six hours
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { self.checkUpdate() }
+        checks = Timer.scheduledTimer(withTimeInterval: 6 * 60 * 60, repeats: true) { _ in self.checkUpdate() }
 
         let event = NSAppleEventManager.shared().currentAppleEvent
         let atLogin = event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
@@ -154,10 +160,40 @@ final class Server: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add("Запускать при входе в систему", #selector(toggleLogin))
         menu.items.last!.state = SMAppService.mainApp.status == .enabled ? .on : .off
         add("Настройки (ключ TorBox, токены)", #selector(openSettings))
+        if update.isEmpty { add("Проверить обновления", #selector(askUpdate)) } else { add("Скачать новую версию \(update)", #selector(download)) }
         add("Журнал сервера", #selector(openLog))
         menu.addItem(.separator())
         add("Выход", #selector(quit), "q")
     }
+
+    // told in a window once a version, then only in the menu; asked: from the menu, it says what it found
+    @objc func askUpdate() { checkUpdate(asked: true) }
+    func checkUpdate(asked: Bool = false) {
+        URLSession.shared.dataTask(with: URL(string: "http://127.0.0.1:\(port)/update" + (asked ? "?now=1" : ""))!) { d, _, _ in
+            let j = d.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any] ?? [:]
+            let v = j["latest"] as? String ?? ""
+            DispatchQueue.main.async {
+                if self.quitting { return }
+                if v.isEmpty {
+                    if !asked { return }
+                    if j["failed"] as? Bool == false { self.alert("Обновлений нет", "У вас последняя версия \(j["version"] ?? "").") }
+                    else { self.alert("Не удалось проверить обновления", "Попробуйте позже.") }
+                    return
+                }
+                self.update = v
+                if !asked && (self.shown != nil || UserDefaults.standard.string(forKey: "told") == v) { return }
+                UserDefaults.standard.set(v, forKey: "told")
+                let a = NSAlert()
+                a.messageText = "Вышла новая версия \(v)"
+                a.informativeText = "Скачайте файл и перетащите LampaX Server в «Программы» с заменой, сначала выйдя из него. Настройки и торренты останутся."
+                let get = a.addButton(withTitle: "Скачать")
+                a.addButton(withTitle: "Позже")
+                self.show(a)
+                get.action = #selector(self.download)
+            }
+        }.resume()
+    }
+    @objc func download() { closeWindow(); NSWorkspace.shared.open(URL(string: "https://github.com/EdemBey/lampa-torbox/releases/latest")!) }
 
     @objc func browse() { NSWorkspace.shared.open(URL(string: url)!) }
     @objc func copyURL() { copy(url) }
