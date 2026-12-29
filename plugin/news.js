@@ -248,6 +248,25 @@
     });
   }
 
+  // Lampa locks its marks («Смотрю», «Просмотрено», «Запланировано»…) without CUB Premium. Without CUB's sync they are this device's own
+  // lists, and LampaX has them for everyone: there the lock goes from its card menu and «Избранное». Synced, CUB keeps them by its rules.
+  function unlock() {
+    if (!Lampa.Select.listener || !Lampa.Account.Permit) return; // an older Lampa
+    var F = Lampa.Favorite, check = F.check, last = null;
+    F.check = function (card) { last = card; return check.apply(this, arguments); };
+    Lampa.Select.listener.follow('preshow', function (e) {
+      var locked = (e.active.items || []).filter(function (a) { return a.collect && a.noenter && /^(look|viewed|scheduled|continued|thrown)$/.test(a.where || a.type); });
+      if (!locked.length || Lampa.Account.Permit.sync || Lampa.Account.hasPremium()) return;
+      var status = last ? check.call(F, last) : {}, draw = e.active.onDraw; // the menu was built for the card asked about last
+      locked.forEach(function (a) {
+        a.noenter = a.ghost = false;
+        a.picked = !!status[a.where || a.type];
+        delete a.onDraw; // the lock
+      });
+      if (draw) e.active.onDraw = function (item, a) { if (locked.indexOf(a) < 0) draw.apply(this, arguments); };
+    });
+  }
+
   // An episode watched through or taken back: many come at once when a season is marked, so a series is judged once after them
   var judged = {};
   function onEpisode(road) {
@@ -567,6 +586,7 @@
       };
     }
     $('head').append('<style>' + CSS + '</style>');
+    unlock();
     Lampa.Listener.follow('state:changed', function (e) {
       if (e.reason !== 'update') return;
       if (e.target === 'favorite') onMark(e);
