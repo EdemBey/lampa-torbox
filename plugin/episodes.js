@@ -84,6 +84,7 @@
         // what these episodes' keys are made of: gdrive.js keeps them as runs by it
         if (!card.source || card.source === 'tmdb' || card.source === 'cub') Lampa.Storage.set('lx_titles', Object.assign({}, Lampa.Storage.get('lx_titles', '{}'), title(card)));
         mark(a.views, a.on);
+        if (a.on) Lampa.Favorite.add('history', card, 100); // as when played: «Продолжить просмотр» is made of the history (LampaX's FilmPage.markWatched)
       },
       onBack: function () { Lampa.Controller.toggle(enabled); }
     });
