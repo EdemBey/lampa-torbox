@@ -112,14 +112,21 @@
       return (titles[p[4]] || []).filter(function (t) { return hashOf(t, p[5], p[6]) === h; })[0];
     }
 
-    // Past HAND_MAX in runs or POINTS_MAX beside them: the marks by hand go first, then the oldest
+    // Past HAND_MAX in runs or POINTS_MAX beside them: the marks by hand go first, then the oldest. A series' last episode watched stays
+    // whatever its age: where to go on from
     function cut(all, titles) {
       var keys = Object.keys(all), out = {};
       if (keys.length <= POINTS_MAX) return all;
       [true, false].forEach(function (run) {
-        keys.filter(function (h) { return (titleOf(h, all[h], titles) !== undefined) === run; }).sort(function (x, y) {
+        var of = keys.filter(function (h) { return (titleOf(h, all[h], titles) !== undefined) === run; }), last = {};
+        of.forEach(function (h) {
+          var p = all[h], l = last[p[4]];
+          if (p[5] > 0 && p[2] >= 90 && (!l || p[5] > l[0] || p[5] === l[0] && p[6] > l[1])) last[p[4]] = [p[5], p[6]];
+        });
+        var isLast = function (p) { var l = last[p[4]]; return l && p[2] >= 90 && p[5] === l[0] && p[6] === l[1] ? 1 : 0; };
+        of.sort(function (x, y) {
           var a = all[x], b = all[y];
-          return byHand(a) - byHand(b) || at(b, 3) - at(a, 3) || at(b, 5) - at(a, 5) || at(b, 6) - at(a, 6) || (x < y ? 1 : -1); // the same ones on every device
+          return isLast(b) - isLast(a) || byHand(a) - byHand(b) || at(b, 3) - at(a, 3) || at(b, 5) - at(a, 5) || at(b, 6) - at(a, 6) || (x < y ? 1 : -1); // the same ones on every device
         }).slice(0, run ? HAND_MAX : POINTS_MAX).forEach(function (h) { out[h] = all[h]; });
       });
       return out;
@@ -233,10 +240,19 @@
     }
 
     // base: the file as merged at the last sync ({} never), local: this device now, remote: the file now
-    // titles: {"tv_37854": ["One Piece"]}, the original titles this device knows
-    function merge(base, local, remote, titles) {
-      var r = fileObject(remote), b = object(r ? base : {}), l = object(local), out = {};
+    // titles: {"tv_37854": ["One Piece"]}, the original titles this device knows.
+    // Drive has no lock on a file: of two devices writing at once the last one's file stays. «seen» counts each device's writes
+    // ({device: how many}); a file made without seeing what base holds is not merged against base (what it lacks would read as removed) but
+    // against safe, the file as read before this device's last write, or else as a first sync.
+    function merge(base, local, remote, titles, safe, device) {
+      var r = fileObject(remote), b = object(r ? base : {}), l = object(local), out = {}, seen = keyed(object(base), 'seen'); // a file made anew counts on
       r = object(r);
+      var theirSeen = keyed(r, 'seen');
+      for (var d in theirSeen) seen[d] = Math.max(Number(seen[d]) || 0, Number(theirSeen[d]) || 0);
+      if (r.seen && !knows(r, b)) { // one without was written by a version that doesn't count: base, as ever
+        b = object(safe);
+        if (!knows(r, b)) b = {};
+      }
       titles = titles || {};
       var was = pointsOf(b, titles), theirs = pointsOf(r, titles);
       // A version that knows no runs writes the file without them: what it lacks is not taken off there. runsAt says when they were
@@ -254,8 +270,16 @@
       out.marks = three(keyed(b, 'marks'), keyed(l, 'marks'), keyed(r, 'marks'), -1);
       out.viewed = list(three(entries(b, 'viewed'), entries(l, 'viewed'), entries(r, 'viewed'), 0), MARKS_MAX);
       out.last = map(three(keyed(b, 'last'), keyed(l, 'last'), keyed(r, 'last'), 5), Infinity, 5);
+      out.seen = seen;
       for (var k in r) if (!(k in out)) out[k] = r[k]; // a newer LampaX's field: written back as it was
+      if (canon(out) !== canon(r)) seen[device] = (seen[device] || 0) + 1; // to be written
       return out;
+    }
+
+    // Whether the file was made with all that x holds
+    function knows(file, x) {
+      var f = keyed(file, 'seen'), s = keyed(x, 'seen');
+      return Object.keys(s).every(function (d) { return (Number(f[d]) || 0) >= Number(s[d]); });
     }
 
     // Equal as data, whatever order the keys came in (LampaX's org.json keeps no order)
@@ -501,6 +525,7 @@
     store('gdrive_auth', {});
     store('gdrive_file', '');
     store('gdrive_base', '');
+    store('gdrive_safe', '');
     store('gdrive_hidden', []);
   }
 
@@ -563,14 +588,19 @@
       // CUB turned on or off, or its profile changed: this device's lists are others now, and against the old base what
       // they lack would read as removed
       var side = Lampa.Timeline.filename() + (fav ? '' : ' cub'), was = store('gdrive_side');
-      if (was && was !== side) base = {};
+      var safe = store('gdrive_safe') || {};
+      if (was && was !== side) base = safe = {};
+      var device = store('gdrive_device');
+      if (!device) store('gdrive_device', device = Math.random().toString(16).slice(2, 12));
       var snapshot = JSON.stringify(fav);
       var local = core.fromLampa(Lampa.Storage.get(Lampa.Timeline.filename(), {}), fav, base, store('gdrive_hidden') || [], Date.now(), store('lx_viewed'));
-      var merged = core.merge(base, local, f.text, core.titlesOf(Lampa.Storage.get('favorite', '{}'), Lampa.Storage.get('lx_titles', '{}')));
+      var merged = core.merge(base, local, f.text, core.titlesOf(Lampa.Storage.get('favorite', '{}'), Lampa.Storage.get('lx_titles', '{}')), safe, device);
       var remote = f.text ? (function () { try { return JSON.parse(f.text); } catch (e) { return null; } })() : null;
-      var write = remote && core.canon(merged) === core.canon(remote) ? Promise.resolve(f.id) : writeFile(f.id, JSON.stringify(merged));
+      var same = remote && core.canon(merged) === core.canon(remote);
+      var write = same ? Promise.resolve(f.id) : writeFile(f.id, JSON.stringify(merged));
       return write.then(function (id) {
         store('gdrive_file', id);
+        if (!same) store('gdrive_safe', remote || {});
         // read again: the user may have played or bookmarked while Drive answered
         var viewed = Lampa.Storage.get(Lampa.Timeline.filename(), {});
         var now = fav && Lampa.Storage.get('favorite', '{}');
