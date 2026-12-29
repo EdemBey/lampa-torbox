@@ -16,6 +16,15 @@ permissions:
   contents: read
 
 jobs:
+  # the server tells its owner of a newer version by the one it carries (server/update.mjs)
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: grep -qF "export const VERSION = '${GITHUB_REF_NAME#v}';" server/update.mjs || { echo "::error::server/update.mjs has another VERSION than $GITHUB_REF_NAME"; exit 1; }
   tests:
     uses: ./.github/workflows/tests.yml
   windows:
@@ -24,7 +33,7 @@ jobs:
     uses: ./.github/workflows/mac.yml
 
   release:
-    needs: [tests, windows, mac]
+    needs: [version, tests, windows, mac]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

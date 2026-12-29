@@ -7,6 +7,7 @@
 using System;
 using System.Diagnostics;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -30,6 +31,8 @@ static class LampaServer
     static DateTime restartWindow = DateTime.Now;
     static IntPtr job;
     static Control ui;
+    static ToolStripMenuItem update; // hidden until a newer version is out
+    static Action clicked = Browse; // what a click on the balloon shown now does
 
     [STAThread]
     static void Main(string[] args)
@@ -106,6 +109,9 @@ static class LampaServer
         var open = new ToolStripMenuItem("Lampa") { Font = new Font(menu.Font, FontStyle.Bold) };
         open.Click += (s, e) => Browse();
         menu.Items.Add(open);
+        update = new ToolStripMenuItem { Visible = false };
+        update.Click += (s, e) => Download();
+        menu.Items.Add(update);
         menu.Items.Add("Скопировать адрес", null, (s, e) => Copy(Url()));
         var msx = new ToolStripMenuItem("Media Station X");
         msx.Click += (s, e) => Copy(Ip() + ":" + Port);
@@ -123,7 +129,7 @@ static class LampaServer
         };
         tray.ContextMenuStrip = menu;
         tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) ShowAddress(); };
-        tray.BalloonTipClicked += (s, e) => Browse();
+        tray.BalloonTipClicked += (s, e) => clicked();
 
         ui = new Control();
         ui.CreateControl();
@@ -148,7 +154,12 @@ static class LampaServer
         Log("Lampa: " + Url() + "   Media Station X: " + Ip() + ":" + Port);
         tray.Text = Trim("LampaX Server: " + Url());
         if (!auto) ShowAddress();
+        // the server knows of a newer version (server/update.mjs): asked a minute after the start, then every six hours
+        var check = new System.Windows.Forms.Timer { Interval = 60 * 1000 };
+        check.Tick += (s, e) => { check.Interval = 6 * 60 * 60 * 1000; CheckUpdate(); };
+        check.Start();
         Application.Run();
+        GC.KeepAlive(check);
         GC.KeepAlive(mutex);
     }
 
@@ -228,8 +239,29 @@ static class LampaServer
         if (tray != null) tray.Visible = false;
     }
 
+    static void CheckUpdate()
+    {
+        var web = new WebClient();
+        web.DownloadStringCompleted += (s, e) => // on this thread: the timer's
+        {
+            if (e.Error != null) { Log("update: " + e.Error.Message); return; }
+            var m = Regex.Match(e.Result, "\"latest\":\"([0-9.]+)\"");
+            if (!m.Success) return;
+            string text = "Скачать новую версию " + m.Groups[1].Value;
+            if (update.Text == text) return; // said once
+            update.Text = text;
+            update.Visible = true;
+            clicked = Download;
+            tray.ShowBalloonTip(15000, "Вышла новая версия " + m.Groups[1].Value, "Нажмите, чтобы скачать. Настройки останутся.", ToolTipIcon.Info);
+        };
+        web.DownloadStringAsync(new Uri("http://127.0.0.1:" + Port + "/update"));
+    }
+
+    static void Download() { try { Process.Start("https://github.com/EdemBey/lampa-torbox/releases/latest"); } catch (Exception) { } }
+
     static void ShowAddress()
     {
+        clicked = Browse;
         tray.ShowBalloonTip(15000, "Lampa работает",
             Url() + "\nMedia Station X: " + Ip() + ":" + Port + "\nНажмите, чтобы открыть.", ToolTipIcon.Info);
     }
@@ -239,6 +271,7 @@ static class LampaServer
     static void Copy(string text)
     {
         try { Clipboard.SetText(text); } catch (Exception) { }
+        clicked = Browse;
         tray.ShowBalloonTip(3000, "Скопировано", text, ToolTipIcon.None);
     }
 

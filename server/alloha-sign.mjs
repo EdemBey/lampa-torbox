@@ -62,8 +62,8 @@ export function pickQuality(qualities, want) {
   return below.length ? below[below.length - 1] : have[0];
 }
 
-// Rewrites every uri in an HLS playlist through `proxy(url, t)`. Segments get `t`, the second
-// they start at, so the heartbeat can report a real position; uris without a preceding
+// Rewrites every uri in an HLS playlist through `proxy(url, t, n)`. Segments get `t`, the second
+// they start at, and `n`, their number, so the heartbeat can report a real position; uris without a preceding
 // #EXTINF (init map, keys, variants of a master) get none. VOD only: a sliding live window
 // would restart at 0 on every refresh.
 // What the player tells its websocket (app.js A0()): track_id is the audioId of the track playing, as AA(quality,
@@ -73,16 +73,34 @@ export function reportOf(type, pos, q, track, ts) {
 }
 
 export function mapPlaylist(text, playlistUrl, proxy) {
-  let start = 0, dur = null;
+  let start = 0, dur = null, n = 0; // n: the segment's number
   return text.split('\n').map((line) => {
     const l = line.trim();
     if (!l) return line;
     if (l.startsWith('#EXTINF:')) dur = parseFloat(l.slice(8)) || 0;
     if (l.startsWith('#')) return line.replace(/URI="([^"]+)"/g, (m, u) => `URI="${proxy(new URL(u, playlistUrl).href)}"`);
-    const out = proxy(new URL(l, playlistUrl).href, dur == null ? undefined : start);
-    if (dur != null) { start += dur; dur = null; }
+    const out = proxy(new URL(l, playlistUrl).href, dur == null ? undefined : start, n);
+    if (dur != null) { start += dur; dur = null; n++; }
     return out;
   }).join('\n');
+}
+
+// Where the viewer is, by the segments his player asks for: they follow one another. What asks for a segment here and there
+// (DDD's pictures for seeking) is not him: reported as his place, it had him jump all over the episode, and the CDN blocked
+// the session (lampax-plugins alloha/Place.java, 2026-12-27).
+export class Place {
+  last = -1;
+  apart = []; // the last ones that did not follow: a seek, once the next one follows it
+  // A segment was served: its number in the playlist. Whether it is the viewer's.
+  served(n) {
+    if (n === this.last) return false; // asked again
+    if (this.last >= 0 && n !== this.last + 1 && !this.apart.includes(n - 1)) {
+      this.apart = [...this.apart, n].slice(-3);
+      return false;
+    }
+    this.last = n;
+    return true;
+  }
 }
 
 // One key per episode: every cache in the server is keyed by it, so two different films must
