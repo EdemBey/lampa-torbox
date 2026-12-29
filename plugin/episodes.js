@@ -81,10 +81,18 @@
       items: items,
       onSelect: function (a) {
         Lampa.Controller.toggle(enabled);
+        // what these episodes' keys are made of: gdrive.js keeps them as runs by it
+        if (!card.source || card.source === 'tmdb' || card.source === 'cub') Lampa.Storage.set('lx_titles', Object.assign({}, Lampa.Storage.get('lx_titles', '{}'), title(card)));
         mark(a.views, a.on);
       },
       onBack: function () { Lampa.Controller.toggle(enabled); }
     });
+  }
+
+  function title(card) {
+    var out = {};
+    out['tv_' + card.id] = card.original_name;
+    return out;
   }
 
   function start() {
