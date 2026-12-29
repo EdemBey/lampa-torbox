@@ -242,12 +242,12 @@
       return { title: Lampa.Lang.translate('title_' + type), type: type, checkbox: true, checked: !!status[type], onCheck: toggle };
     });
     if (window.lampa_settings && window.lampa_settings.account_use) {
-      var premium = Lampa.Account.hasPremium() || Lampa.Account.Permit && !Lampa.Account.Permit.sync; // without CUB's sync they are the device's own (news.js, unlock)
+      var premium = Lampa.Account.hasPremium() || !!window.lx_marks_plugin && !!Lampa.Account.Permit; // without it they are the device's own (marks.js)
       items.push({ title: Lampa.Lang.translate('settings_cub_status'), separator: true });
       ['look', 'viewed', 'scheduled', 'continued', 'thrown'].forEach(function (m) {
         items.push({
           title: Lampa.Lang.translate('title_' + m), type: m, picked: !!status[m], ghost: !premium,
-          // signed in without CUB Premium Lampa offers it, as on its own menu
+          // without marks.js Lampa offers CUB Premium, as on its own menu
           onSelect: premium ? function (a) { toggle(a); Lampa.Controller.toggle('content'); } : function () { Lampa.Account.showCubPremium(); }
         });
       });
