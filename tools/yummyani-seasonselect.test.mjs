@@ -85,7 +85,7 @@ assert.deepStrictEqual(zeroVerdict({ status: 'ok', rows: [place(1, 12)] }, 2, fa
 assert.deepStrictEqual(zeroVerdict({ status: 'ok', rows: [place(2, 0)], cut: true }, 2, true), { hit: true, proven: false });
 
 // partCard: an OVA as a film of its own for «Где смотреть» (LampaX YaniFilm.ova)
-const { partCard } = new Function(slice(read('yummyani.js'), 'ova-part') + 'return { partCard };')();
+const { partCard, sharedKp } = new Function(slice(read('yummyani.js'), 'ova-part') + 'return { partCard, sharedKp };')();
 const rec = { anime_id: 777, title: 'Эрис', other_titles: ['Eris', 'x'], year: 2022, description: 'd', poster: { big: '//p/b.jpg' }, remote_ids: { shikimori_id: 49, kp_id: 1312 } };
 const base = { id: 94664, yani_show_urls: ['s1', 'ova', 's2'], yani_shikimori: ['1'] };
 const pc = partCard(rec, base, 'ova');
@@ -106,4 +106,15 @@ assert.deepStrictEqual(partCard(rec, {}, 'ova').yani_show_urls, ['ova']); // not
 assert.strictEqual(partCard({ title: 'x', remote_ids: {} }, base, 'ova'), null); // nothing to ask a source with
 assert.strictEqual(partCard(null, base, 'ova'), null);
 assert.strictEqual(partCard({ anime_id: 1, title: 't', remote_ids: { kp_id: 5 } }, base, 'ova').yani_only_shikimori, undefined); // Alloha only
+// an OVA filed under its show's Kinopoisk id (Mashle's special) is not asked by it, or the show's first episode plays
+const special = { anime_id: 9, anime_url: 'pismo', title: 't', remote_ids: { kp_id: 5332447 } };
+const shared = (a, show, list) => { let out; sharedKp(a, show, (path, ok, fail) => { assert.strictEqual(path, '/anime?limit=1&kp_ids=5332447'); list ? ok(list) : fail(); }, (v) => { out = v; }); return out; };
+assert.strictEqual(shared(special, 0, [{ anime_url: 'magiya-i-muskuly' }]), true);
+assert.strictEqual(shared(special, 0, [{ anime_url: 'pismo' }]), false);
+assert.strictEqual(shared(special, 5332447, null), true); // the show's own card says it
+assert.strictEqual(shared(special, 0, []), false);
+assert.strictEqual(shared(special, 0, null), false);
+sharedKp({ remote_ids: {} }, 0, assert.fail, (v) => assert.strictEqual(v, false));
+const alone = partCard(special, base, 'pismo', true);
+assert.ok(alone && !alone.kinopoisk_id && !alone.kp_id); // still a page: Alloha by its title
 console.log('ok');
