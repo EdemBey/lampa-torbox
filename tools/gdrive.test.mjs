@@ -123,4 +123,68 @@ const store = (points, history, marks) => ({ points, history, book: [], marks })
   assert.deepStrictEqual(core.toLampa(file, lv, lf).changed, { viewed: false, fav: false });
 }
 
+// «viewed» (LampaX LocalMine.viewed, testViewedPointThroughDrive): where a series' «Просмотрено» starts goes with the mark
+{
+  const got = { id: 1399, name: 'Игра престолов', original_name: 'Game of Thrones', first_air_date: '2011-04-17', poster_path: '', vote_average: 0 };
+  const fav = (viewed, cards) => ({ card: cards, history: [], book: [], like: [], wath: [], look: [], viewed, scheduled: [], continued: [], thrown: [] });
+  const start = [5000, core.array(got), 2, 2];
+  const tv = { points: {}, history: [], book: [], like: [], wath: [], marks: { tv_1399: 'viewed' }, viewed: [start], last: {}, later: { a: 1 } };
+
+  // a browser that never had it takes the mark, the start and the card the file has for it; and gives the file back whole
+  const here = fav([], []);
+  let local = core.fromLampa({}, here, {}, [], 9000, '');
+  let merged = core.merge({}, local, JSON.stringify(tv));
+  assert.strictEqual(core.canon(merged), core.canon(tv));
+  assert.deepStrictEqual(core.toLampa(merged, {}, here).hidden, []);
+  assert.deepStrictEqual(here.viewed, [1399]);
+  let starts = core.startsOf(merged, '', here);
+  assert.deepStrictEqual(starts, [start]);
+  // nothing changed since: nothing to write
+  assert.strictEqual(core.canon(core.merge(merged, core.fromLampa({}, here, merged, [], 9999, starts), merged)), core.canon(merged));
+  // the base of a version that did not know the field: the file's is not taken for removed
+  const old = Object.assign({}, merged); delete old.viewed;
+  assert.deepStrictEqual(core.merge(old, core.fromLampa({}, here, old, [], 9999, ''), tv).viewed, [start]);
+  // CUB keeps the bookmarks: the file's stay
+  assert.deepStrictEqual(core.merge(merged, core.fromLampa({}, null, merged, [], 9999, starts), tv).viewed, [start]);
+
+  // the newer start wins, whichever side has it
+  const later = [7000, core.array(got), 3, 1];
+  local = core.fromLampa({}, here, merged, [], 9999, [later]);
+  assert.deepStrictEqual(core.merge(merged, local, tv).viewed, [later]);
+  assert.deepStrictEqual(core.merge(merged, core.fromLampa({}, here, merged, [], 9999, starts), Object.assign({}, tv, { viewed: [later] })).viewed, [later]);
+
+  // unmarked here: the start goes with the mark, from the file too
+  local = core.fromLampa({}, fav([], [got]), merged, [], 9999, starts);
+  assert.deepStrictEqual([local.viewed, core.merge(merged, local, tv).viewed, core.merge(merged, local, tv).marks], [[], [], {}]);
+  // unmarked there
+  assert.deepStrictEqual(core.startsOf({ marks: {}, viewed: [] }, starts, here), []);
+  // marked on the TV before its card was known (no name): kept in the file, not shown as a film
+  {
+    const bare = Object.assign({}, tv, { viewed: [[5000, [1399, 'tv', '', '', '', 0, ''], 2, 2]] }), lf = fav([], []);
+    const t = core.toLampa(bare, {}, lf), back = core.fromLampa({}, lf, bare, t.hidden, 9999, core.startsOf(bare, '', lf));
+    assert.deepStrictEqual([lf.card, t.hidden, back.marks, back.viewed], [[], ['tv_1399'], bare.marks, bare.viewed]);
+  }
+  // a film of this device with the series' id stays: Lampa keeps one card an id
+  {
+    const film = { id: 1399, title: 'Фильм', original_title: 'Film', release_date: '2000-01-01', poster_path: '', vote_average: 0 };
+    const lf = Object.assign(fav([], [film]), { history: [1399] }), first = core.fromLampa({}, lf, {}, [], 9000, '');
+    const both = core.merge({}, first, tv), hidden = core.toLampa(both, {}, lf).hidden;
+    const next = core.fromLampa({}, lf, both, hidden, 9999, core.startsOf(both, '', lf));
+    assert.deepStrictEqual([next.history.map((e) => e[1][1]), next.marks, next.viewed], [['movie'], tv.marks, [start]]);
+  }
+  // with CUB on this device's start never gets into the file: an older one there does not replace it
+  assert.deepStrictEqual(core.startsOf(tv, [later], null), [later]);
+  // written by a version without them: this device's stay
+  assert.deepStrictEqual(core.startsOf({ marks: { tv_1399: 'viewed' } }, starts, here), [start]);
+}
+
+// Past the limit the ticks made by hand go before where something was left (LocalMine.prune, DriveRows.map)
+{
+  const points = { 1: [600, 3000, 20, 5, 'movie_1', 0, 0] };
+  for (let i = 0; i < core.POINTS_MAX; i++) points[1000 + i] = [0, 0, 100, 9000, 'tv_1', 1, i + 1];
+  const got = core.merge('', { points }, '').points;
+  assert.strictEqual(Object.keys(got).length, core.POINTS_MAX);
+  assert.deepStrictEqual(got['1'], points['1']);
+}
+
 console.log('gdrive: ok');
