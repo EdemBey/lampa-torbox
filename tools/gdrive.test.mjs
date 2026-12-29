@@ -128,7 +128,7 @@ const store = (points, history, marks) => ({ points, history, book: [], marks })
   const got = { id: 1399, name: 'Игра престолов', original_name: 'Game of Thrones', first_air_date: '2011-04-17', poster_path: '', vote_average: 0 };
   const fav = (viewed, cards) => ({ card: cards, history: [], book: [], like: [], wath: [], look: [], viewed, scheduled: [], continued: [], thrown: [] });
   const start = [5000, core.array(got), 2, 2];
-  const tv = { points: {}, history: [], book: [], like: [], wath: [], marks: { tv_1399: 'viewed' }, viewed: [start], last: {}, later: { a: 1 } };
+  const tv = { points: {}, runs: [], runsAt: 0, history: [], book: [], like: [], wath: [], marks: { tv_1399: 'viewed' }, viewed: [start], last: {}, later: { a: 1 } };
 
   // a browser that never had it takes the mark, the start and the card the file has for it; and gives the file back whole
   const here = fav([], []);
@@ -185,6 +185,56 @@ const store = (points, history, marks) => ({ points, history, book: [], marks })
   const got = core.merge('', { points }, '').points;
   assert.strictEqual(Object.keys(got).length, core.POINTS_MAX);
   assert.deepStrictEqual(got['1'], points['1']);
+}
+
+// Marks by hand as runs, LampaX's MarkRunsTest case for case
+{
+  const NOW = 1800000000000, titles = { tv_37854: ['One Piece'] };
+  const mark = (points, s, from, to, t, percent = 100) => { for (let e = from; e <= to; e++) points[core.hashOf('One Piece', s, e)] = [0, 0, percent, t, 'tv_37854', s, e]; return points; };
+  assert.strictEqual(core.hashOf('Foo', 1, 5), '46902274'); // LampaX's TimelineTest: Lampa's own keys
+  assert.strictEqual(core.hashOf('Foo', 11, 5), '1996049771');
+  const points = mark(mark({}, 1, 1, 61, NOW), 23, 1, 9, NOW);
+  const runs = [['tv_37854', 'One Piece', [[1, 1, 61, NOW, 100], [23, 1, 9, NOW, 100]]]];
+  const base = core.merge('', { points }, '', titles);
+  assert.deepStrictEqual([base.runs, base.points], [runs, {}]);
+  assert.deepStrictEqual(core.merge('', { points }, '').runs, [], 'the title is not known: points, as before');
+  assert.deepStrictEqual(core.pointsOf(base, {}), points);
+  // stamped by Lampa in the episodes' order within a minute: one run
+  const lampa = {};
+  for (let e = 1; e <= 25; e++) Object.assign(lampa, mark({}, 23, e, e, NOW + 23000 + e));
+  assert.deepStrictEqual(core.merge('', { points: lampa }, '', titles).runs[0][2], [[23, 1, 25, NOW + 23001, 100, 1]]);
+
+  // one taken back here, the next ones marked on the TV
+  const here = mark(mark({ ...points }, 1, 5, 5, NOW + 1, 0), 1, 5, 5, NOW + 1, 0);
+  const file = core.merge(base, { points: mark({ ...points }, 23, 10, 12, NOW + 2) }, base);
+  const all = core.merge(base, { points: here }, JSON.stringify(file)), got = core.pointsOf(all, {});
+  assert.deepStrictEqual(all.runs[0][2], [[1, 1, 4, NOW, 100], [1, 5, 5, NOW + 1, 0], [1, 6, 61, NOW, 100], [23, 1, 9, NOW, 100], [23, 10, 12, NOW + 2, 100]]);
+  assert.strictEqual(Object.keys(got).length, 73);
+  assert.strictEqual(core.canon(core.merge(all, { points: got }, all)), core.canon({ ...all }), 'nothing to write again');
+  // into Lampa's storage and back
+  const view = {};
+  assert(core.toLampa(all, view, null).changed.viewed);
+  assert.deepStrictEqual(view[core.hashOf('One Piece', 23, 12)], { time: 0, duration: 0, percent: 100, profile: 0, updated: NOW + 2, card: 'tv_37854', season: 23, episode: 12 });
+  assert.strictEqual(core.canon(core.merge(all, core.fromLampa(view, null, all, [], NOW), all)), core.canon(all));
+  assert(!core.toLampa(all, view, null).changed.viewed);
+  // a version without them wrote the file: they stay
+  const old = JSON.parse(JSON.stringify(all));
+  delete old.runs;
+  old.points['42'] = [600, 3000, 20, 7, 'movie_1', 0, 0];
+  assert.strictEqual(Object.keys(core.pointsOf(core.merge(all, { points: got }, old), {})).length, 74);
+  // that file taken by a device that never saw episode 12: this one, seeing the runs were put back, still has it
+  const wiped = JSON.parse(JSON.stringify(base));
+  delete wiped.runs;
+  const again = core.merge(base, { points }, wiped);
+  assert.strictEqual(core.canon(core.pointsOf(core.merge(all, { points: got }, again), {})), core.canon(got));
+  // beside the limit of points, and a broken file fills no memory
+  const many = { 1: [600, 3000, 20, 5, 'movie_1', 0, 0] };
+  for (let s = 1; s <= 6; s++) mark(many, s, 1, 1500, NOW + s);
+  const kept = core.pointsOf(core.merge('', { points: many }, '', titles), {});
+  assert.strictEqual(Object.keys(kept).length, core.HAND_MAX + 1);
+  assert(kept['1'] && kept[core.hashOf('One Piece', 6, 1500)] && !kept[core.hashOf('One Piece', 1, 1)]);
+  assert.strictEqual(Object.keys(core.pointsOf({ runs: [['tv_1', 'X', [[1, 1, 2e9, 5, 100], [0, 1, 3, 5, 100], 'bad']], 7, ['movie_1', 'Y', [[1, 1, 1, 1, 100]]]] }, {})).length, core.HAND_MAX);
+  assert.deepStrictEqual(core.titlesOf({ card: [{ id: 1, original_name: 'A' }, { id: 2, original_title: 'B' }] }, { tv_3: 'C' }), { tv_3: ['C'], tv_1: ['A'] });
 }
 
 console.log('gdrive: ok');

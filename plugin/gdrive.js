@@ -58,7 +58,8 @@
   // updated, card, season, episode]}, history|book|like|wath: [[t, [id, type, name, year, poster, score,
   // backdrop]], ...] newest first, marks: {"tv_1": "viewed"|"scheduled"|"thrown"}, viewed: [[t, card, season, episode],
   // ...] where a series' «Просмотрено» starts: the last episode out then (news.js keeps it here as lx_viewed),
-  // last: {...} (LampaX's alone)}.
+  // last: {...} (LampaX's alone), runs: [["tv_37854", "One Piece", [[season, first, last, updated, percent[, step]], ...]], ...], runsAt}: the
+  // episodes marked by hand (nothing played, 100 %, or 0 for a mark taken back), a point each in Lampa's storage.
   var core = (function () {
     var POINTS_MAX = 2000, HISTORY_MAX = 100, BOOK_MAX = 500, MARKS_MAX = 1000;
     var KINDS = ['book', 'like', 'wath'];
@@ -71,6 +72,93 @@
         try { o = o.trim().charAt(0) === '{' ? JSON.parse(o) : {}; } catch (e) { o = {}; }
       }
       return o && typeof o === 'object' && !Array.isArray(o) ? o : {};
+    }
+
+    // ---- the runs (LampaX's MarkRuns) ----
+
+    var HAND_MAX = 6000; // with POINTS_MAX below the 10000 points Lampa keeps: what it dropped would read as taken off
+
+    function hashOf(title, season, episode) { // Lampa's key of an episode: Lampa.Utils.hash
+      var s = season + (season > 10 ? ':' : '') + episode + title, h = 0;
+      for (var i = 0; i < s.length; i++) h = (h << 5) - h + s.charCodeAt(i) | 0;
+      return String(Math.abs(h));
+    }
+
+    function titled(titles, card, title) {
+      var of = titles[card] = titles[card] || [];
+      if (title && of.indexOf(title) < 0) of.push(title);
+    }
+
+    // The file's points, the runs' too, a point an episode; titles gets the original titles found
+    function pointsOf(o, titles) {
+      var out = keyed(o, 'points'), left = HAND_MAX;
+      (Array.isArray(o.runs) ? o.runs : []).forEach(function (of) {
+        if (!Array.isArray(of) || !Array.isArray(of[2]) || !/^tv_\d+$/.test(of[0]) || !of[1] || typeof of[1] !== 'string') return;
+        titled(titles, of[0], of[1]);
+        of[2].forEach(function (r) {
+          if (!Array.isArray(r) || !(r[0] > 0) || !(r[1] > 0)) return;
+          for (var e = r[1]; e <= r[2] && left > 0; e++, left--) {
+            var h = hashOf(of[1], r[0], e), t = r[3] + (r[5] || 0) * (e - r[1]);
+            if (!Array.isArray(out[h]) || at(out[h], 3) < t) out[h] = [0, 0, r[4], t, of[0], r[0], e];
+          }
+        });
+      });
+      return out;
+    }
+
+    // The title a point's key is made of, among those known for its card; undefined: not marked by hand, or none known
+    function titleOf(h, p, titles) {
+      if (!Array.isArray(p) || p[0] !== 0 || p[1] !== 0 || p[2] !== 0 && p[2] !== 100 || !(p[5] > 0) || !(p[6] > 0)) return undefined;
+      return (titles[p[4]] || []).filter(function (t) { return hashOf(t, p[5], p[6]) === h; })[0];
+    }
+
+    // Past HAND_MAX in runs or POINTS_MAX beside them: the marks by hand go first, then the oldest
+    function cut(all, titles) {
+      var keys = Object.keys(all), out = {};
+      if (keys.length <= POINTS_MAX) return all;
+      [true, false].forEach(function (run) {
+        keys.filter(function (h) { return (titleOf(h, all[h], titles) !== undefined) === run; }).sort(function (x, y) {
+          var a = all[x], b = all[y];
+          return byHand(a) - byHand(b) || at(b, 3) - at(a, 3) || at(b, 5) - at(a, 5) || at(b, 6) - at(a, 6) || (x < y ? 1 : -1); // the same ones on every device
+        }).slice(0, run ? HAND_MAX : POINTS_MAX).forEach(function (h) { out[h] = all[h]; });
+      });
+      return out;
+    }
+
+    // out.points and out.runs (there also when empty: a file without it was written by a version that knows none)
+    function pack(out, all, titles) {
+      var hand = {};
+      out.points = {};
+      Object.keys(all).forEach(function (h) {
+        var p = all[h], t = titleOf(h, p, titles);
+        if (t === undefined) { out.points[h] = p; return; }
+        var seasons = (hand[p[4]] = hand[p[4]] || {})[t] = hand[p[4]][t] || {};
+        (seasons[p[5]] = seasons[p[5]] || []).push([p[6], p[6], p[3], p[2]]);
+      });
+      out.runs = [];
+      Object.keys(hand).sort().forEach(function (card) {
+        Object.keys(hand[card]).sort().forEach(function (t) {
+          var runs = [];
+          Object.keys(hand[card][t]).forEach(function (s) {
+            joined(hand[card][t][s].sort(function (a, b) { return a[0] - b[0]; })).forEach(function (r) { runs.push([Number(s)].concat(r)); });
+          });
+          out.runs.push([card, t, runs]);
+        });
+      });
+    }
+
+    // Episodes in a row of one time, or each a millisecond after the one before (step 1: Lampa stamps its marks so). No time is
+    // changed: a later play or a mark taken back elsewhere must stay the newer one.
+    function joined(episodes) {
+      var runs = [];
+      episodes.forEach(function (p) {
+        var l = runs[runs.length - 1], step = !l ? -1 : l[0] === l[1] ? p[2] - l[2] : l[4] || 0;
+        if (l && p[0] === l[1] + 1 && p[3] === l[3] && (step === 0 || step === 1) && p[2] === l[2] + step * (p[0] - l[0])) {
+          l[1] = p[0];
+          if (step) l[4] = step;
+        } else runs.push(p);
+      });
+      return runs;
     }
 
     function same(a, b) {
@@ -117,13 +205,13 @@
       return out;
     }
 
-    // A point nothing was played for, marked by hand: past the limit it goes before where a film was left (LocalMine.prune)
-    function byHand(v, time) {
-      return time === 3 && Array.isArray(v) && Number(v[1]) === 0 && Number(v[2]) === 100 ? 1 : 0;
+    // A point nothing was played for, marked by hand
+    function byHand(v) {
+      return Array.isArray(v) && Number(v[1]) === 0 && Number(v[2]) === 100 ? 1 : 0;
     }
 
     function newest(all, time, max) {
-      return Object.keys(all).sort(function (x, y) { return byHand(all[x], time) - byHand(all[y], time) || at(all[y], time) - at(all[x], time); }).slice(0, max);
+      return Object.keys(all).sort(function (x, y) { return at(all[y], time) - at(all[x], time); }).slice(0, max);
     }
 
     function map(all, max, time) {
@@ -145,10 +233,20 @@
     }
 
     // base: the file as merged at the last sync ({} never), local: this device now, remote: the file now
-    function merge(base, local, remote) {
+    // titles: {"tv_37854": ["One Piece"]}, the original titles this device knows
+    function merge(base, local, remote, titles) {
       var r = fileObject(remote), b = object(r ? base : {}), l = object(local), out = {};
       r = object(r);
-      out.points = map(three(keyed(b, 'points'), keyed(l, 'points'), keyed(r, 'points'), 3), POINTS_MAX, 3);
+      titles = titles || {};
+      var was = pointsOf(b, titles), theirs = pointsOf(r, titles);
+      // A version that knows no runs writes the file without them: what it lacks is not taken off there. runsAt says when they were
+      // put back: another time than this device's last sync, and some may be only here still, or here newer
+      out.runsAt = r.runs ? Number(r.runsAt) || 0 : Math.max(Date.now(), (Number(b.runsAt) || 0) + 1);
+      if (!r.runs || out.runsAt !== (Number(b.runsAt) || 0)) {
+        var kept = pointsOf({ runs: b.runs }, titles);
+        for (var h in kept) if (!(h in theirs) || at(theirs[h], 3) < at(kept[h], 3)) theirs[h] = kept[h];
+      }
+      pack(out, cut(three(was, pointsOf(l, titles), theirs, 3), titles), titles);
       out.history = list(three(entries(b, 'history'), entries(l, 'history'), entries(r, 'history'), 0), HISTORY_MAX);
       KINDS.forEach(function (kind) {
         out[kind] = list(three(entries(b, kind), entries(l, kind), entries(r, kind), 0), BOOK_MAX);
@@ -216,16 +314,14 @@
     // the file's are left as they were), hidden: marks the last sync could not show (no card), kept as the file had
     // them so they are not taken for removed; starts: lx_viewed, the file's «viewed» on this device.
     function fromLampa(viewed, fav, base, hidden, now, starts) {
-      var b = object(base), bp = keyed(b, 'points'), out = { points: {} }, h;
-      var pts = {};
+      var b = object(base), bp = pointsOf(b, {}), out = { points: {} }, h;
       for (h in viewed) {
         var v = viewed[h];
         if (!HASH.test(h) || !v || typeof v !== 'object') continue;
         var card = CARD.test(v.card) ? v.card : '', s = card ? parseInt(v.season, 10) || 0 : 0, e = s > 0 ? parseInt(v.episode, 10) || 0 : 0;
         if (!card && Array.isArray(bp[h]) && bp[h][4]) { card = bp[h][4]; s = bp[h][5]; e = bp[h][6]; } // what it came with stays
-        pts[h] = [Math.round(Number(v.time) || 0), Math.round(Number(v.duration) || 0), Math.round(Number(v.percent) || 0), Number(v.updated) || 0, card, s, e];
+        out.points[h] = [Math.round(Number(v.time) || 0), Math.round(Number(v.duration) || 0), Math.round(Number(v.percent) || 0), Number(v.updated) || 0, card, s, e];
       }
-      out.points = map(pts, POINTS_MAX, 3);
       out.last = keyed(b, 'last'); // LampaX's own: never changed here
       if (!fav) {
         ['history'].concat(KINDS).forEach(function (kind) { out[kind] = Array.isArray(b[kind]) ? b[kind] : []; });
@@ -278,7 +374,7 @@
     // could not be shown (no card known for them).
     function toLampa(merged, viewed, fav) {
       var changed = { viewed: false, fav: false }, hidden = [];
-      var mp = keyed(merged, 'points');
+      var mp = pointsOf(merged, {});
       for (var h in mp) {
         var p = mp[h], v = viewed[h];
         if (!Array.isArray(p) || v && typeof v === 'object' && (v.updated || 0) > p[3]) continue; // played on meanwhile: the next sync's
@@ -325,7 +421,15 @@
       return { changed: changed, hidden: hidden };
     }
 
-    return { merge: merge, canon: canon, fromLampa: fromLampa, toLampa: toLampa, startsOf: startsOf, array: array, lampaCard: lampaCard, POINTS_MAX: POINTS_MAX };
+    // The original titles of the series in Lampa's lists, and of the ones marked here (episodes.js: lx_titles)
+    function titlesOf(fav, marked) {
+      var out = {};
+      for (var k in marked) titled(out, k, String(marked[k]));
+      ((fav && fav.card) || []).forEach(function (c) { if (tmdb(c) && c.original_name) titled(out, 'tv_' + c.id, c.original_name); });
+      return out;
+    }
+
+    return { titlesOf: titlesOf, hashOf: hashOf, pointsOf: pointsOf, HAND_MAX: HAND_MAX, merge: merge, canon: canon, fromLampa: fromLampa, toLampa: toLampa, startsOf: startsOf, array: array, lampaCard: lampaCard, POINTS_MAX: POINTS_MAX };
   })();
   // @end gdrive-core
 
@@ -462,7 +566,7 @@
       if (was && was !== side) base = {};
       var snapshot = JSON.stringify(fav);
       var local = core.fromLampa(Lampa.Storage.get(Lampa.Timeline.filename(), {}), fav, base, store('gdrive_hidden') || [], Date.now(), store('lx_viewed'));
-      var merged = core.merge(base, local, f.text);
+      var merged = core.merge(base, local, f.text, core.titlesOf(Lampa.Storage.get('favorite', '{}'), Lampa.Storage.get('lx_titles', '{}')));
       var remote = f.text ? (function () { try { return JSON.parse(f.text); } catch (e) { return null; } })() : null;
       var write = remote && core.canon(merged) === core.canon(remote) ? Promise.resolve(f.id) : writeFile(f.id, JSON.stringify(merged));
       return write.then(function (id) {
