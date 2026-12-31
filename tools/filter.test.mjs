@@ -64,4 +64,22 @@ for (const [x, c, lang, spoken] of [[film('en', 1), 'RU', 'ru', 'ru'], [film('ru
 const now = Date.parse('2026-12-31');
 assert(m.airs({ last_episode_to_air: { air_date: '2026-12-25' } }, now) && m.airs({ last_episode_to_air: { air_date: '2026-11-01' }, next_episode_to_air: { air_date: '2027-01-07' } }, now) && !m.airs({ last_episode_to_air: { air_date: '2026-12-01' }, next_episode_to_air: null }, now) && !m.airs({}, now));
 
+// «Ещё» of a row of TMDB's: the foreign titles few have seen are left out there too, an emptied page is passed over
+{
+  const pages = { 1: [film('hi', 5)], 2: [film('hi', 5), film('en', 1, 'Dune')] }, nothing = () => {};
+  const tmdb = { list: (p, ok) => ok({ results: pages[p.page].map((x, id) => ({ id: id + 1, ...x })), total_pages: 2 }) };
+  const Lampa = {
+    Storage: { get: (k, d) => ({ language: 'ru', tmdb_lang: 'ru' })[k] ?? d }, Lang: { translate: (k) => k }, SettingsApi: { addParam: nothing },
+    Listener: { follow: nothing }, Select: { show: nothing }, ContentRows: { call: nothing }, TMDB: { api: (u) => u },
+    Activity: { active: () => null }, Api: { sources: { tmdb } },
+  };
+  new Function('window', 'Lampa', 'setTimeout', read('filter.js'))({ appready: true }, Lampa, nothing);
+  const more = (act) => {
+    let got;
+    tmdb.list({ component: 'category_full', source: 'tmdb', url: 'trending/all/week', page: 1, ...act }, (json) => { got = json.results.map((x) => x.original_language); });
+    return got;
+  };
+  assert.deepStrictEqual([more({ lx_kind: 'home' }), more({})], [['en'], ['hi']]); // one opened from elsewhere stays whole
+}
+
 console.log('filter: ok');

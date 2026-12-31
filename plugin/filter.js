@@ -440,6 +440,21 @@
       if (c && typeof u === 'string' && rowsOf(shown || Lampa.Activity.active())) u = regional(u, c);
       return api.apply(this, [u].concat([].slice.call(arguments, 1)));
     };
+    // «Ещё» of those rows: without them too, as LampaX's list is one for a row and its «Ещё» (Workerless)
+    var tmdbs = Lampa.Api.sources.tmdb, whole = tmdbs.list;
+    tmdbs.list = function (params, oncomplete, onerror) {
+      var c = chosen();
+      if (!c || !rowsOf(params)) return whole.apply(this, arguments);
+      whole.call(this, params, function (json) {
+        json.results = (json.results || []).filter(function (m) { return !strange(m, c, SEEN); });
+        if (!json.results.length && params.page < json.total_pages) { // a page the rules emptied is passed over
+          params.page++;
+          return tmdbs.list(params, oncomplete, onerror);
+        }
+        oncomplete(json);
+        setTimeout(function () { fill(params, json.total_pages); }, 1500);
+      }, onerror);
+    };
     // TMDB's own rows (genres, years, in cinemas): without the foreign titles few have seen
     Lampa.Listener.follow('line', function (e) {
       var d = e.data, c = chosen();
