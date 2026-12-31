@@ -55,7 +55,7 @@ jobs:
           cache-to: type=gha,mode=max
       - run: |
           cd server
-          docker compose up -d
+          LAMPA_PLUGINS=own docker compose up -d # these plugins are tested, not the site's
           up() { curl -s http://127.0.0.1:8790/ | grep 'defaults\.js' && curl -s http://127.0.0.1:8790/ts/echo | grep MatriX; }
           for i in $(seq 60); do up && exit 0; sleep 1; done
           docker compose ps -a; docker compose logs --tail 50; exit 1

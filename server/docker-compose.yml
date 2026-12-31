@@ -32,6 +32,8 @@ services:
       # OpenSubtitles REST API consumer key. Kept on the helper; clients never see it.
       OPENSUBTITLES_API_KEY: ${OPENSUBTITLES_API_KEY:-}
       OPENSUBTITLES_USER_AGENT: ${OPENSUBTITLES_USER_AGENT:-LampaX OpenSubtitles/1.0}
+      # own: the plugins this image was built with, not the site's newest (server/plugins.mjs).
+      LAMPA_PLUGINS: ${LAMPA_PLUGINS:-}
       # Torrents with no TorBox key: Lampa reaches TorrServer through this helper at /ts.
       TORRSERVER: http://torrserver:8090
     volumes:
