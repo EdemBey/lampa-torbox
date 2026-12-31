@@ -257,6 +257,8 @@
                 '&without_original_language=ja&api_key=' + Lampa.TMDB.key() + '&language=' + lang), function (json) {
                 json = json || {};
                 json.title = row[0];
+                json.source = 'tmdb'; // as Lampa's own rows have it: «Ещё» asks by these
+                json.url = 'discover/tv?' + row[1] + '&with_genres=16';
                 json.results = (json.results || []).filter(function (d) { return d.original_language !== 'ja'; });
                 call(json);
               }, function () { call(); });
