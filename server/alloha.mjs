@@ -21,6 +21,7 @@ import { yaniTarget, readCapped } from './yani.mjs';
 import { handleOpenSubtitles } from './opensubtitles.mjs';
 import { handleSubtitleDb } from './subtitledb.mjs';
 import { handleUpdate } from './update.mjs';
+import { handlePlugins } from './plugins.mjs';
 import { kpFinder, kpQuery, nameCards } from './kp.mjs';
 
 const PORT = Number(process.env.PORT || 8790);
@@ -782,6 +783,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) http.createServer(async 
     });
     return res.end();
   }
+  if (await handlePlugins(req, res, url)) return;
   // The bundled web Lampa (Docker image only); its files are not logged, a page load asks for dozens.
   if (serveStatic(req, res, url.pathname)) return;
   // TorrServer's streams (Docker image only): a video asks for many ranges, so these are not logged either.
