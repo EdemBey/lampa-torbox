@@ -1369,6 +1369,8 @@
                 return call.apply(this, arguments);
               }].concat(rest));
             };
+            calls[i].row_name = fn.row_name; // the row's own, which Lampa and filter.js know it by
+            calls[i].row_title = fn.row_title;
           });
           // Stock row returns nothing without non-Japanese shows; put ours in its slot (index 1).
           var fav = Lampa.Favorite;

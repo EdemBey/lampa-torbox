@@ -1,7 +1,7 @@
 import assert from 'node:assert';
 import { read, slice } from './_slice.mjs';
 
-const m = new Function(slice(read('filter.js'), 'filter-core') + '\nreturn { query, keeps, offers, jwBody, jwIds, noAnime, ALL, JW_COUNTRIES };')();
+const m = new Function(slice(read('filter.js'), 'filter-core') + '\nreturn { query, keeps, offers, jwBody, jwIds, noAnime, ALL, JW_COUNTRIES, rowKind, regional, kpList, unknown, airs };')();
 const f = (cat, more) => Object.assign({ cat, rating: null, genres: [], langs: [], years: null, span: false, not: [], sort: '', country: '' }, more);
 const q = (cat, more) => m.query(f(cat, more), '2026-12-29');
 const SHOWS = '10763%7C10764%7C10767';
@@ -47,5 +47,21 @@ const node = (tmdbId) => ({ node: { content: { externalIds: { tmdbId } } } });
 assert.deepStrictEqual(m.jwIds({ data: { popularTitles: { edges: [node('247718'), node(null), node('5920'), { node: null }, node('5920')] } } }), { ids: ['247718', '5920'], last: false });
 assert.deepStrictEqual(m.jwIds({ data: { popularTitles: { edges: [] } } }), { ids: [], last: true });
 assert.strictEqual(m.jwIds({ errors: [{}] }), null, 'an error is no empty list');
+
+// CountryRowsTest: the rows by a country
+const home = (row) => m.rowKind({ component: 'main' }, row, true), page = (act, row, plain = true) => m.rowKind({ component: 'category', ...act }, row, plain);
+assert.deepStrictEqual(['tmdb_popular_movie', 'tmdb_popular_tv', 'lx_popular_shows', 'tmdb_top_tv', undefined].map(home), ['films', 'tv', 'shows', '', '']);
+assert.deepStrictEqual([page({ url: 'movie' }, 1), page({ url: 'movie' }, 1, false), page({ url: 'movie' }, 5), page({ url: 'tv' }, 5), page({ url: 'tv' }, 1, false), page({ url: 'tv' }, 2)], ['movie', 'films', '', 'tv/week', 'series', '']);
+assert.deepStrictEqual([page({ url: 'tv', genres: 'x', lx_shows: true }, 1), page({ url: 'tv', genres: 'x', lx_shows: true }, 5), page({ url: 'movie', genres: 16, lx_cartoons: true }, 1), page({ url: 'movie', genres: 28 }, 1), page({ url: 'anime' }, 1)], ['shows', '', 'multmovie', '', '']);
+assert.deepStrictEqual(['movie', 'tv/week', 'shows', 'multmovie'].map(m.kpList), ['films', 'weekSeries', 'shows', '']);
+assert.deepStrictEqual(m.jwBody(f('tv', { country: 'US' }), 2, 30).variables, { c: 'US', n: 30, o: 30, f: { objectTypes: ['SHOW'], excludeGenres: ['ani', 'rly'] } });
+assert.deepStrictEqual(m.jwBody(f('shows', { country: 'US' }), 1, 30).variables.f, { objectTypes: ['SHOW'], genres: ['rly'] });
+assert.deepStrictEqual(['movie/now_playing', 'discover/movie?with_release_type=1&page=1', 'discover/tv?with_genres=35', 'trending/tv/week', 'movie/123', 'discover/tv?with_original_language=ja'].map((u) => m.regional(u, 'SK')),
+  ['movie/now_playing?region=SK', 'discover/movie?with_release_type=1&page=1&region=SK', 'discover/tv?with_genres=35&watch_region=SK&with_watch_monetization_types=flatrate%7Cfree%7Cads%7Crent%7Cbuy', 'trending/tv/week', 'movie/123', 'discover/tv?with_original_language=ja']);
+const film = (original_language, vote_count, title = 'Сцена', more) => ({ original_language, vote_count, title, original_title: 'The Scene', ...more });
+assert(m.unknown(film('hi', 20), 'US', 'ru', 'en', 100) && m.unknown(film('hi', 900, 'The Scene'), 'US', 'ru', 'en', 100) && !m.unknown(film('hi', 900), 'US', 'ru', 'en', 100));
+for (const [x, c, lang, spoken] of [[film('en', 1), 'RU', 'ru', 'ru'], [film('ru', 1), 'US', 'ru', 'en'], [film('ru', 1), 'BY', 'be', 'be'], [film('hi', 1), 'IN', 'ru', 'hi'], [film('ta', 1, 'Сцена', { origin_country: ['IN'] }), 'IN', 'ru', 'hi']]) assert(!m.unknown(x, c, lang, spoken, 100));
+const now = Date.parse('2026-12-31');
+assert(m.airs({ last_episode_to_air: { air_date: '2026-12-25' } }, now) && m.airs({ last_episode_to_air: { air_date: '2026-11-01' }, next_episode_to_air: { air_date: '2027-01-07' } }, now) && !m.airs({ last_episode_to_air: { air_date: '2026-12-01' }, next_episode_to_air: null }, now) && !m.airs({}, now));
 
 console.log('filter: ok');

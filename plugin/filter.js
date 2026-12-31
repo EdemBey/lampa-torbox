@@ -2,6 +2,8 @@
 // is Japanese animation and not all that is Japanese, cartoons without anime; «Исключить страны»; sorting, also by what is
 // popular in one country (JustWatch). Lampa's own menu with these added; the result is a source of ours for its own list screen.
 // With the CUB source (Settings) the filter stays CUB's own: it has another set of rows and another server.
+// And Settings → Interface → «Популярное в стране» (LampaX's CountryRows, the owner's ask, 2026-12-31): the popular rows of Home
+// and of the sections by what one country watches, not the world; for Russia Kinopoisk's lists. TMDB's source only.
 (function () {
   'use strict';
 
@@ -11,6 +13,8 @@
     'Исключить страны': ['Excluded countries', 'Виключити країни', 'Выключыць краіны'],
     'Популярное в стране': ['Popular in a country', 'Популярне в країні', 'Папулярнае ў краіне'],
     'Популярное в стране: {country}': ['Popular in: {country}', 'Популярне в країні: {country}', 'Папулярнае ў краіне: {country}'],
+    'Во всём мире': ['Worldwide', 'У всьому світі', 'Ва ўсім свеце'],
+    'Главная, Фильмы, Сериалы, Шоу и Мультфильмы показывают популярное в этой стране (источник TMDB)': ['Home, Movies, Series, TV shows and Cartoons show what is popular in this country (the TMDB source)', 'Головна, Фільми, Серіали, Шоу і Мультфільми показують популярне в цій країні (джерело TMDB)', 'Галоўная, Фільмы, Серыялы, Шоу і Мультфільмы паказваюць папулярнае ў гэтай краіне (крыніца TMDB)'],
     'По рейтингу': ['Highest rated', 'За рейтингом', 'Паводле рэйтынгу'],
     'Самые новые': ['Newest', 'Найновіші', 'Самыя новыя'],
     'По числу оценок': ['Most votes', 'За кількістю оцінок', 'Паводле колькасці адзнак'],
@@ -33,7 +37,8 @@
     tv: { tv: true, without: [16, 10763, 10764, 10767] }, // news, reality, talk
     multtv: { tv: true, with: [16], word: 210024, drop: 'ja' },
     shows: { tv: true, with: [10763, 10764, 10767], any: true },
-    anime: { tv: true, with: [16], lang: 'ja' }
+    anime: { tv: true, with: [16], lang: 'ja' },
+    films: {}, series: { tv: true, without: [10763, 10764, 10767] } // the rows' own: cartoons and anime among them
   };
   var SOFT = [155477, 190370, 239225, 10053, 325693, 445]; // softcore titles the adult flag misses (LampaX's TmdbGuard)
   var MIN_VOTES = 200; // else ten votes of 10 come first
@@ -124,13 +129,19 @@
     'EC EE EG ES FI FJ FR GB GF GH GI GQ GR GT GY HK HN HR HU ID IE IL IN IQ IS IT JM JO JP KE KR KW LB LC LI LT LU ' +
     'LV LY MA MC MD ME MG MK ML MT MU MW MX MY MZ NE NG NI NL NO NZ OM PA PE PF PG PH PK PL PS PT PY QA RO RS RU SA ' +
     'SC SE SG SI SK SM SN SV TC TD TH TN TR TT TW TZ UA UG US UY VA VE XK YE ZA ZM ZW').split(' ');
-  function jwBody(f, page) {
-    var filter = { objectTypes: [KINDS[f.cat].tv ? 'SHOW' : 'MOVIE'] };
+  var JW_GENRES = { 16: 'ani', 10764: 'rly' }; // the ones that mean the same there
+  function jwBody(f, page, size) {
+    var filter = { objectTypes: [KINDS[f.cat].tv ? 'SHOW' : 'MOVIE'] }, n = size || JW_PAGE;
+    if (size) { // a row shows one page: what JustWatch can leave out itself takes no place there
+      var same = function (list) { return (list || []).map(function (g) { return JW_GENRES[g]; }).filter(Boolean); };
+      if (same(KINDS[f.cat].with).length) filter.genres = same(KINDS[f.cat].with);
+      if (same(KINDS[f.cat].without).length) filter.excludeGenres = same(KINDS[f.cat].without);
+    }
     if (f.years) filter.releaseYear = { min: f.years[0], max: f.years[1] };
     return {
       query: 'query P($c:Country!,$n:Int!,$o:Int,$f:TitleFilter){popularTitles(country:$c,first:$n,offset:$o,sortBy:POPULAR,filter:$f)' +
         '{edges{node{content(country:$c,language:"en"){externalIds{tmdbId}}}}}}',
-      variables: { c: f.country, n: JW_PAGE, o: (page - 1) * JW_PAGE, f: filter }
+      variables: { c: f.country, n: n, o: (page - 1) * n, f: filter }
     };
   }
   // {ids: TMDB's, in its order, last: no more pages}; null: no answer
@@ -142,6 +153,51 @@
       if (/^\d{1,9}$/.test(id) && !has(out, id)) out.push(id);
     });
     return { ids: out, last: !edges.length };
+  }
+
+  // ---- the rows by a country (LampaX's CountryRows, KpPopular) ----
+
+  var MIRROR = { RU: 'https://edembey.github.io/kp-mirror/lists/ru.json' }; // Kinopoisk's lists as TMDB's ids, made anew each day
+  var VOTES = 5, SEEN = 100;
+
+  // The kind of titles in a row of a screen, '' where the row is not one of popularity. plain: no animation in Movies and Series
+  function rowKind(act, row, plain) {
+    if (act.component === 'main') return { tmdb_popular_movie: 'films', tmdb_popular_tv: 'tv', lx_popular_shows: 'shows' }[row] || '';
+    if (row !== 1 && !(row === 5 && act.url === 'tv')) return ''; // Lampa's category: «Популярное», «На этой неделе»
+    if (act.lx_shows) return row === 1 ? 'shows' : '';
+    if (act.lx_cartoons) return 'multmovie';
+    if (act.genres || act.keywords) return '';
+    var kind = act.url === 'movie' ? plain ? 'movie' : 'films' : act.url === 'tv' ? plain ? 'tv' : 'series' : '';
+    return kind && row === 5 ? kind + '/week' : kind;
+  }
+
+  // The mirror's list for a kind; '': it has none
+  function kpList(kind) {
+    return { films: 'films', movie: 'films', tv: 'series', series: 'series', shows: 'shows', 'tv/week': 'weekSeries', 'series/week': 'weekSeries' }[kind] || '';
+  }
+
+  // A foreign title, neither in English nor in the interface's language, that nobody translated or fewer than seen voted for:
+  // Indian films are high in the lists of every country Indians live in. spoken: the country's language
+  function unknown(m, country, lang, spoken, seen) {
+    var made = m.original_language;
+    if (!made || made === 'en' || made === lang || made === spoken || lang === 'be' && made === 'ru') return false; // Belarusians watch Russian ones too
+    if (has(m.origin_country, country)) return false;
+    return (m.vote_count || 0) < seen || (m.title || m.name) === (m.original_title || m.original_name);
+  }
+
+  // A row of TMDB's own for the country: what is in its cinemas, what can be watched there. u: Lampa's path and query
+  function regional(u, country) {
+    if (/[?&](with_original_language|region|watch_region)=/.test(u)) return u;
+    var more = /^movie\/(now_playing|popular|top_rated|upcoming)(\?|$)/.test(u) || /^discover\/.*[?&]with_release_type=/.test(u) ? 'region=' + country :
+      /^discover\/(movie|tv)(\?|$)/.test(u) ? 'watch_region=' + country + '&with_watch_monetization_types=flatrate%7Cfree%7Cads%7Crent%7Cbuy' : '';
+    return more ? u + (u.indexOf('?') < 0 ? '?' : '&') + more : u;
+  }
+
+  // «На этой неделе»: an episode out in the past week or in the next one
+  function airs(m, now) {
+    return [m.last_episode_to_air, m.next_episode_to_air].some(function (e) {
+      return Math.abs(Date.parse(e && e.air_date) - now) <= 7 * 864e5;
+    });
   }
   // @end filter-core
 
@@ -172,8 +228,8 @@
 
   // JustWatch lets a page ask it only from localhost and a home network's address: inside an Android app (LampaX Mobile's page is
   // lampa.mx) the app asks, as the TV app does; opened by a domain name in a browser it is not to be had
-  function justWatch(f, page, done) {
-    var body = JSON.stringify(jwBody(f, page)), headers = { 'Content-Type': 'application/json' };
+  function justWatch(f, page, size, done) {
+    var body = JSON.stringify(jwBody(f, page, size)), headers = { 'Content-Type': 'application/json' };
     if (window.AndroidJS && Lampa.Android && Lampa.Android.httpReq) {
       return Lampa.Android.httpReq({ url: JW, method: 'POST', headers: headers, post_data: body, timeout: 20000, dataType: 'json' }, {
         complite: function (json) { done(jwIds(json)); },
@@ -199,7 +255,7 @@
 
   // One page: done(titles, pages in all), null when there was no answer
   function load(f, page, done) {
-    if (f.sort === 'in') return justWatch(f, page, function (jw) {
+    if (f.sort === 'in') return justWatch(f, page, 0, function (jw) {
       if (!jw) {
         Lampa.Noty.show(T('JustWatch не ответил. Назад, и откройте «{section}» снова.').replace('{section}', Lampa.Lang.translate('title_filter')));
         return done(null);
@@ -244,6 +300,160 @@
       return again(300);
     }
     if (params.page < pages) comp.emit('loadNext');
+  }
+
+  // ---- the rows of Home and the sections by a country ----
+
+  var IN = 'lx_popular_country', ROWS = 'lx_popular';
+  var silent = 0; // until when neither JustWatch nor the mirror is asked: one didn't answer, and every row would wait for it
+  var mirror = null, mirrored = 0; // the mirror's answer, kept for an hour
+
+  function chosen() { // '': worldwide
+    var c = Lampa.Storage.get(IN, 'RU');
+    return has(JW_COUNTRIES, c) ? c : '';
+  }
+  function child() {
+    var p = Lampa.Account && Lampa.Account.Permit;
+    return !!(p && p.child_small);
+  }
+  function strange(m, c, seen) {
+    var spoken = '';
+    try { spoken = new Intl.Locale('und-' + c).maximize().language; } catch (e) {} // an old WebView
+    return unknown(m, c, Lampa.Storage.get('tmdb_lang', Lampa.Storage.get('language', 'ru')), spoken, seen);
+  }
+
+  function kinopoisk(url, done) {
+    if (mirror && Date.now() - mirrored < 36e5) return done(mirror);
+    var net = new Lampa.Reguest();
+    net.timeout(8000);
+    net.silent(url, function (json) {
+      mirror = json;
+      mirrored = Date.now();
+      done(json);
+    }, function () { done(null); });
+  }
+
+  // One page of a kind in the country: done(titles, pages in all), null when there was no answer
+  function popular(kind, c, page, done) {
+    if (Date.now() < silent) return done(null);
+    var none = function () { silent = Date.now() + 60000; done(null); };
+    var f = { cat: kind.split('/')[0], genres: [], not: [], country: c }, week = kind !== f.cat, own = MIRROR[c];
+    var give = function (ids, pages, votes, seen) {
+      details(f, ids, '?append_to_response=keywords', function (all) {
+        if (!all) return none();
+        done(all.filter(function (m) {
+          return keeps(f, m) && (m.vote_count || 0) >= votes && !strange(m, c, seen) && (own || !week || airs(m, Date.now()));
+        }).map(function (m) {
+          m.genre_ids = (m.genres || []).map(function (g) { return g.id; }); // as the lists have it
+          m.source = 'tmdb';
+          return m;
+        }), pages);
+      });
+    };
+    if (own) {
+      if (!kpList(kind)) return done(null);
+      return kinopoisk(own, function (json) {
+        var ids = json && json[kpList(kind)];
+        if (!Array.isArray(ids)) return none();
+        give(ids.slice((page - 1) * 20, page * 20), Math.ceil(ids.length / 20), 0, 0);
+      });
+    }
+    justWatch(f, page, week ? 60 : 30, function (jw) {
+      if (!jw) return none();
+      give(jw.ids, jw.last ? page : JW_PAGES, VOTES, SEEN);
+    });
+  }
+
+  // Lampa's row with the country's titles in it: its own name, icon and look; its own titles when there was no answer
+  function inCountry(row, kind, c) {
+    var wrapped = function (call) {
+      var own, ours, left = 2;
+      var one = function () {
+        if (--left) return;
+        if (own && ours && ours.all.length) {
+          own.results = ours.all;
+          own.total_pages = ours.pages;
+          own.source = ROWS; // «Ещё» goes on with the same list
+          own.url = kind;
+        }
+        call(own);
+      };
+      row.call(this, function (json) { own = json; one(); });
+      popular(kind, c, 1, function (all, pages) { ours = all && { all: all, pages: pages }; one(); });
+    };
+    wrapped.row_name = row.row_name; // the user's order of the rows goes by these
+    wrapped.row_title = row.row_title;
+    return wrapped;
+  }
+
+  // «Ещё»: a page the rules emptied is passed over
+  function more(params, oncomplete, onerror) {
+    popular(params.url, chosen(), params.page || 1, function (all, pages) {
+      if (!all) return onerror();
+      if (!all.length && params.page < pages) {
+        params.page++;
+        return more(params, oncomplete, onerror);
+      }
+      oncomplete({ results: all, page: params.page, total_pages: pages });
+      setTimeout(function () { fill(params, pages); }, 1500);
+    });
+  }
+
+  function rowsByCountry() {
+    var values = { all: T('Во всём мире') };
+    countries(JW_COUNTRIES).forEach(function (c) { values[c.code] = c.title; });
+    Lampa.SettingsApi.addParam({
+      component: 'interface',
+      param: { name: IN, type: 'select', default: 'RU', values: values },
+      field: { name: T('Популярное в стране'), description: T('Главная, Фильмы, Сериалы, Шоу и Мультфильмы показывают популярное в этой стране (источник TMDB)') },
+      onChange: function () { location.reload(); }
+    });
+    if (!Lampa.ContentRows || !Lampa.ContentRows.call) return;
+    Lampa.Api.sources[ROWS] = { list: more };
+    var own = Lampa.ContentRows.call;
+    Lampa.ContentRows.call = function (screen, params, calls) {
+      var c = chosen(), main = screen === 'main';
+      var ours = c && params && params.source === 'tmdb' && Array.isArray(calls) && (main || screen === 'category') && !child();
+      var swap = function () {
+        var plain = String(Lampa.Storage.get('lx_no_animation', true)) === 'true'; // shows.js
+        calls.forEach(function (row, i) {
+          if (typeof row !== 'function') return;
+          var kind = rowKind(main ? { component: 'main' } : params, main ? row.row_name : i, plain);
+          if (kind) calls[i] = inCountry(row, kind, c);
+        });
+      };
+      if (ours && !main) swap(); // by their places: before the shared rows come between them
+      var r = own.apply(this, arguments);
+      if (ours && main) swap(); // by their names: «Популярные шоу» is there now
+      return r;
+    };
+    // the screen asking: 'init' comes before its first rows are asked, 'start' when Back shows it again (as in shows.js)
+    var shown = null;
+    Lampa.Listener.follow('activity', function (e) { if (e.type === 'init' || e.type === 'start') shown = e.object; });
+    var rowsOf = function (act) { // Home, a section, and the «Ещё» of a row of theirs (shows.js marks those)
+      return !!act && act.source === 'tmdb' && (act.component === 'main' || act.component === 'category' ||
+        act.component === 'category_full' && !!act.lx_kind) && !child();
+    };
+    var api = Lampa.TMDB.api;
+    Lampa.TMDB.api = function (u) {
+      var c = chosen();
+      if (c && typeof u === 'string' && rowsOf(shown || Lampa.Activity.active())) u = regional(u, c);
+      return api.apply(this, [u].concat([].slice.call(arguments, 1)));
+    };
+    // TMDB's own rows (genres, years, in cinemas): without the foreign titles few have seen
+    Lampa.Listener.follow('line', function (e) {
+      var d = e.data, c = chosen();
+      if (!c || e.type !== 'create' && e.type !== 'append' || !Array.isArray(e.items) || !d || d.source !== 'tmdb' || !d.url) return;
+      if (!rowsOf(shown || Lampa.Activity.active())) return;
+      var out = function (m) { return !!m && !!m.id && strange(m, c, SEEN); };
+      if (Array.isArray(d.results)) d.results = d.results.filter(function (m) { return !out(m); });
+      e.items.slice().forEach(function (item) {
+        if (!item || !out(item.data)) return;
+        var el = item.render && item.render(true);
+        if (el) $(el).remove();
+        e.items.splice(e.items.indexOf(item), 1);
+      });
+    });
   }
 
   // ---- the menu ----
@@ -338,6 +548,7 @@
 
   function start() {
     Lampa.Api.sources[SOURCE] = { list: list };
+    rowsByCountry();
     var own = Lampa.Select.show;
     Lampa.Select.show = function (params) {
       var i = params && params.items, account = Lampa.Account;
