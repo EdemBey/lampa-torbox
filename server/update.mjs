@@ -4,7 +4,7 @@
 import { viaTunnel } from './static.mjs';
 
 // Changed with every version; release.yml refuses a tag that names another.
-export const VERSION = '1.5.0';
+export const VERSION = '1.6.0';
 const REPO = 'https://github.com/EdemBey/lampa-torbox';
 const EVERY = 60 * 60 * 1000;
 
