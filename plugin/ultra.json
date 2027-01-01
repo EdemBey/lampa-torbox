@@ -1,5 +1,6 @@
 {
   "plugins": [
+    { "src": "tmdb_mirrors.js", "about": "Постеры и описания TMDB с адреса, который работает: при запуске пробует сам TMDB и зеркала, берёт первое рабочее до перезапуска, как в LampaX; наш, локально" },
     { "src": "online_mod.js", "about": "Онлайн-балансеры (HDrezka, Filmix, Kodik, Alloha, Turbo…); наша сборка online_mod (исходно nb557), локально" },
     { "src": "torbox-lampa-plugin.js", "about": "Торренты через TorBox (Torrentio, MaxVol/Jacred); наш, локально" },
     { "src": "yummyani.js", "about": "Меню «Аниме»: каталог YummyAnime с постерами TMDB; наш, локально" },
