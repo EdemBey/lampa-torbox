@@ -1375,9 +1375,12 @@
           // Stock row returns nothing without non-Japanese shows; put ours in its slot (index 1).
           var fav = Lampa.Favorite;
           var row = !(params && (params.genres || params.keywords)) && fav && fav.continues && !fav.continues('tv').length && Lampa.Storage.get('content_rows_continue_watch', 'true') && continueAnime();
-          if (row) calls.splice(1, 0, function (call) {
-            call(row);
-          });
+          if (row) {
+            var line = function (call) { call(row); };
+            line.row_name = 'continue_watch'; // the stock row's, for rows.js
+            line.row_title = title;
+            calls.splice(1, 0, line);
+          }
         }
         return r;
       };

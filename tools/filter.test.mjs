@@ -51,8 +51,8 @@ assert.strictEqual(m.jwIds({ errors: [{}] }), null, 'an error is no empty list')
 // CountryRowsTest: the rows by a country
 const home = (row) => m.rowKind({ component: 'main' }, row, true), page = (act, row, plain = true) => m.rowKind({ component: 'category', ...act }, row, plain);
 assert.deepStrictEqual(['tmdb_popular_movie', 'tmdb_popular_tv', 'lx_popular_shows', 'tmdb_top_tv', undefined].map(home), ['films', 'tv', 'shows', '', '']);
-assert.deepStrictEqual([page({ url: 'movie' }, 1), page({ url: 'movie' }, 1, false), page({ url: 'movie' }, 5), page({ url: 'tv' }, 5), page({ url: 'tv' }, 1, false), page({ url: 'tv' }, 2)], ['movie', 'films', '', 'tv/week', 'series', '']);
-assert.deepStrictEqual([page({ url: 'tv', genres: 'x', lx_shows: true }, 1), page({ url: 'tv', genres: 'x', lx_shows: true }, 5), page({ url: 'movie', genres: 16, lx_cartoons: true }, 1), page({ url: 'movie', genres: 28 }, 1), page({ url: 'anime' }, 1)], ['shows', '', 'multmovie', '', '']);
+assert.deepStrictEqual([page({ url: 'movie' }, 'popular'), page({ url: 'movie' }, 'popular', false), page({ url: 'movie' }, 'upcoming'), page({ url: 'tv' }, 'this_week'), page({ url: 'tv' }, 'popular', false), page({ url: 'tv' }, 'christmas')], ['movie', 'films', '', 'tv/week', 'series', '']);
+assert.deepStrictEqual([page({ url: 'tv', genres: 'x', lx_shows: true }, 'popular'), page({ url: 'tv', genres: 'x', lx_shows: true }, 'this_week'), page({ url: 'movie', genres: 16, lx_cartoons: true }, 'popular'), page({ url: 'movie', genres: 28 }, 'popular'), page({ url: 'anime' }, 'popular')], ['shows', '', 'multmovie', '', '']);
 assert.deepStrictEqual(['movie', 'tv/week', 'shows', 'multmovie'].map(m.kpList), ['films', 'weekSeries', 'shows', '']);
 assert.deepStrictEqual(m.jwBody(f('tv', { country: 'US' }), 2, 30).variables, { c: 'US', n: 30, o: 30, f: { objectTypes: ['SHOW'], excludeGenres: ['ani', 'rly'] } });
 assert.deepStrictEqual(m.jwBody(f('shows', { country: 'US' }), 1, 30).variables.f, { objectTypes: ['SHOW'], genres: ['rly'] });

@@ -163,12 +163,12 @@
   // The kind of titles in a row of a screen, '' where the row is not one of popularity. plain: no animation in Movies and Series
   function rowKind(act, row, plain) {
     if (act.component === 'main') return { tmdb_popular_movie: 'films', tmdb_popular_tv: 'tv', lx_popular_shows: 'shows' }[row] || '';
-    if (row !== 1 && !(row === 5 && act.url === 'tv')) return ''; // Lampa's category: «Популярное», «На этой неделе»
-    if (act.lx_shows) return row === 1 ? 'shows' : '';
+    if (row !== 'popular' && row !== 'this_week') return ''; // rows.js names a section's rows
+    if (act.lx_shows) return row === 'popular' ? 'shows' : '';
     if (act.lx_cartoons) return 'multmovie';
     if (act.genres || act.keywords) return '';
     var kind = act.url === 'movie' ? plain ? 'movie' : 'films' : act.url === 'tv' ? plain ? 'tv' : 'series' : '';
-    return kind && row === 5 ? kind + '/week' : kind;
+    return kind && row === 'this_week' ? kind + '/week' : kind;
   }
 
   // The mirror's list for a kind; '': it has none
@@ -308,8 +308,11 @@
   var silent = 0; // until when neither JustWatch nor the mirror is asked: one didn't answer, and every row would wait for it
   var mirror = null, mirrored = 0; // the mirror's answer, kept for an hour
 
+  function usual() { // Russia's for those who read Russian: others took its films for a fault
+    return ['ru', 'be'].indexOf(Lampa.Storage.get('language', 'ru')) >= 0 ? 'RU' : 'all';
+  }
   function chosen() { // '': worldwide
-    var c = Lampa.Storage.get(IN, 'RU');
+    var c = Lampa.Storage.get(IN, usual());
     return has(JW_COUNTRIES, c) ? c : '';
   }
   function child() {
@@ -404,7 +407,7 @@
     countries(JW_COUNTRIES).forEach(function (c) { values[c.code] = c.title; });
     Lampa.SettingsApi.addParam({
       component: 'interface',
-      param: { name: IN, type: 'select', default: 'RU', values: values },
+      param: { name: IN, type: 'select', default: usual(), values: values },
       field: { name: T('Популярное в стране'), description: T('Главная, Фильмы, Сериалы, Шоу и Мультфильмы показывают популярное в этой стране (источник TMDB)') },
       onChange: function () { location.reload(); }
     });
@@ -418,11 +421,11 @@
         var plain = String(Lampa.Storage.get('lx_no_animation', true)) === 'true'; // shows.js
         calls.forEach(function (row, i) {
           if (typeof row !== 'function') return;
-          var kind = rowKind(main ? { component: 'main' } : params, main ? row.row_name : i, plain);
+          var kind = rowKind(main ? { component: 'main' } : params, row.row_name, plain);
           if (kind) calls[i] = inCountry(row, kind, c);
         });
       };
-      if (ours && !main) swap(); // by their places: before the shared rows come between them
+      if (ours && !main) swap(); // before shows.js wraps them
       var r = own.apply(this, arguments);
       if (ours && main) swap(); // by their names: «Популярные шоу» is there now
       return r;
