@@ -3,7 +3,7 @@ import https from 'node:https';
 import { pipeline } from 'node:stream/promises';
 import { readBody } from './body.mjs';
 // HDrezka proxy for online_mod. Rezka sends no CORS headers and its Anubis bot check
-// passes only app user agents (okhttp/4.12.0 gets the real page), so a browser cannot
+// passes only app user agents (okhttp/5.3.2 gets the real page), so a browser cannot
 // reach it directly: the helper relays with that UA, mirroring the CORS-proxy URL protocol
 // the plugin already speaks, so plugin changes stay tiny.
 const TIMEOUT = 20000;
@@ -118,7 +118,7 @@ export async function handleRezka(req, res) {
       if (k.toLowerCase() === 'cookie' && upHeaders[k] === '') delete upHeaders[k];
     }
     const hasUA = Object.keys(upHeaders).some((k) => k.toLowerCase() === 'user-agent');
-    if (!hasUA) upHeaders['User-Agent'] = 'okhttp/4.12.0';
+    if (!hasUA) upHeaders['User-Agent'] = 'okhttp/5.3.2';
 
     const method = req.method === 'POST' ? 'POST' : 'GET';
     let body;

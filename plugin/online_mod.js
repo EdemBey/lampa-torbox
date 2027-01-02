@@ -2731,7 +2731,7 @@
         custom = (Lampa.Storage.get('online_mod_rezka2_user_agent', '') || '') + '';
       } catch (e) {}
 
-      return custom || 'okhttp/4.12.0';
+      return custom || 'okhttp/5.3.2';
     }
 
     function vcdnToken() {
