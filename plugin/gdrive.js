@@ -194,19 +194,22 @@
       return out;
     }
 
-    // time: where an entry keeps its time, -1 none (this side's wins)
-    function three(base, local, remote, time) {
+    // time: where an entry keeps its time, -1 none (this side's wins), -2 none on a first sync (the file's wins).
+    // kept: one missing on a side is as it was at the last sync, not removed
+    function three(base, local, remote, time, kept) {
       var keys = {}, out = {}, k;
       for (k in base) keys[k] = 1;
       for (k in local) keys[k] = 1;
       for (k in remote) keys[k] = 1;
       for (k in keys) {
         var b = base[k], l = local[k], r = remote[k], got;
+        if (kept && l === undefined) l = b;
+        if (kept && r === undefined) r = b;
         var lc = !same(l, b), rc = !same(r, b);
         if (!lc) got = r;
         else if (!rc) got = l;
         else if (l === undefined || r === undefined) got = l === undefined ? r : l; // removed on one side, changed on the other: kept
-        else got = time < 0 || at(l, time) >= at(r, time) ? l : r;
+        else got = time === -2 ? r : time < 0 || at(l, time) >= at(r, time) ? l : r;
         if (got !== undefined) out[k] = got;
       }
       return out;
@@ -217,8 +220,10 @@
       return Array.isArray(v) && Number(v[1]) === 0 && Number(v[2]) === 100 ? 1 : 0;
     }
 
+    // Of one time by their keys: the same ones in the same order on every device (LampaX's DriveRows.newest), which each putting them
+    // its own way wrote the file anew at every sync
     function newest(all, time, max) {
-      return Object.keys(all).sort(function (x, y) { return at(all[y], time) - at(all[x], time); }).slice(0, max);
+      return Object.keys(all).sort(function (x, y) { return at(all[y], time) - at(all[x], time) || (x < y ? -1 : x > y ? 1 : 0); }).slice(0, max);
     }
 
     function map(all, max, time) {
@@ -244,17 +249,24 @@
     // Drive has no lock on a file: of two devices writing at once the last one's file stays. «seen» counts each device's writes
     // ({device: how many}); a file made without seeing what base holds is not merged against base (what it lacks would read as removed) but
     // against safe, the file as read before this device's last write, or else as a first sync.
-    function merge(base, local, remote, titles, safe, device) {
+    // A point is never taken for removed (the owner's ask, 2027-01-02: the sync must never lose what was watched): nobody takes one out (a
+    // mark taken back is a point at 0), so one missing on a side was lost there, by a store emptied (Lampa's «Очистить кэш» drops the
+    // whole timeline) or a file cut by another device. On a first sync (no base: not one written over, which has its own marks since)
+    // a mark of both is the file's: this device's is as likely the old one.
+    function merge(base, local, remote, titles, safe, device, now) {
       var r = fileObject(remote), b = object(r ? base : {}), l = object(local), out = {}, seen = keyed(object(base), 'seen'); // a file made anew counts on
       r = object(r);
-      var theirSeen = keyed(r, 'seen');
+      var first = !Object.keys(b).length, theirSeen = keyed(r, 'seen');
       for (var d in theirSeen) seen[d] = Math.max(Number(seen[d]) || 0, Number(theirSeen[d]) || 0);
       if (r.seen && !knows(r, b)) { // one without was written by a version that doesn't count: base, as ever
         b = object(safe);
         if (!knows(r, b)) b = {};
       }
       titles = titles || {};
-      var was = pointsOf(b, titles), theirs = pointsOf(r, titles);
+      var was = pointsOf(b, titles), theirs = pointsOf(r, titles), mine = pointsOf(l, titles), own = pointsOf(object(base), titles);
+      // What this device had at its last sync and has no more it lost, also when that sync is no base for this file (written over): its
+      // count goes into the file all the same, telling the others the file holds what it wrote
+      for (var p in own) if (!(p in mine)) mine[p] = own[p];
       // A version that knows no runs writes the file without them: what it lacks is not taken off there. runsAt says when they were
       // put back: another time than this device's last sync, and some may be only here still, or here newer
       out.runsAt = r.runs ? Number(r.runsAt) || 0 : Math.max(Date.now(), (Number(b.runsAt) || 0) + 1);
@@ -262,17 +274,21 @@
         var kept = pointsOf({ runs: b.runs }, titles);
         for (var h in kept) if (!(h in theirs) || at(theirs[h], 3) < at(kept[h], 3)) theirs[h] = kept[h];
       }
-      pack(out, cut(three(was, pointsOf(l, titles), theirs, 3), titles), titles);
+      pack(out, cut(three(was, mine, theirs, 3, true), titles), titles);
       out.history = list(three(entries(b, 'history'), entries(l, 'history'), entries(r, 'history'), 0), HISTORY_MAX);
       KINDS.forEach(function (kind) {
         out[kind] = list(three(entries(b, kind), entries(l, kind), entries(r, kind), 0), BOOK_MAX);
       });
-      out.marks = three(keyed(b, 'marks'), keyed(l, 'marks'), keyed(r, 'marks'), -1);
+      out.marks = three(keyed(b, 'marks'), keyed(l, 'marks'), keyed(r, 'marks'), first ? -2 : -1);
       out.viewed = list(three(entries(b, 'viewed'), entries(l, 'viewed'), entries(r, 'viewed'), 0), MARKS_MAX);
       out.last = map(three(keyed(b, 'last'), keyed(l, 'last'), keyed(r, 'last'), 5), Infinity, 5);
       out.seen = seen;
       for (var k in r) if (!(k in out)) out[k] = r[k]; // a newer LampaX's field: written back as it was
-      if (canon(out) !== canon(r)) seen[device] = (seen[device] || 0) + 1; // to be written
+      // To be written. The count is the write's time (now), when that is more: a device that starts anew (another profile, signed in
+      // again) counts on from what the file says of it, and a file written over meanwhile says an older count. Two of its writes had
+      // one number then, and a file made by a device that had seen the first passed for one that holds the second: what this device
+      // had added since read as taken out
+      if (canon(out) !== canon(r)) seen[device] = Math.max((seen[device] || 0) + 1, Number(now) || 0);
       return out;
     }
 
@@ -322,42 +338,54 @@
       return out;
     }
 
-    // Lampa keeps no time a bookmark; its lists are newest first. A title where it was since the last sync keeps
-    // its time from then; one added or moved up is stamped from now, so the order stays the list's.
-    function stamp(keys, baseT, now) {
-      var out = [], prev = -Infinity;
-      for (var i = keys.length - 1; i >= 0; i--) {
-        var b = baseT[keys[i]], t = b !== undefined && b > prev ? b : Math.max(prev + 1, now - i);
-        out[i] = t;
-        prev = t;
+    // Lampa keeps no time a bookmark; its lists are newest first (a play puts its title first). The times of keys, a list: the last sync's
+    // (known) for a title standing where that sync left it, or its play's (seen: a point newer here than the last sync's, the
+    // history's alone), if later. Any other one is dated by what says when it came: its play, or the file's time for it (theirs: one
+    // the last sync had not, or had older. It is another device's, here since a sync cut short before it was noted, or opened here as
+    // well), which says nothing of the ones under it. A point here may be another device's too (taken in by a sync that was not
+    // noted), so one title's play never says that another was opened again. What nothing dates and stands above all the last sync
+    // left, or was not in that sync at all, came or was opened again since: from now, and under every one above it (one opened
+    // and then an older title played over it came before that play).
+    // One that nothing dates on a first sync (fresh false) is dated where it cannot be later than it was watched: the start of the
+    // year it came out (born; the history's alone, a bookmark may be older than its film), else the start of time, in the list's
+    // order. Stamped from now, put beside a dated neighbour or «a month ago», a whole old list read as watched lately and pushed
+    // what the other devices played out of the file's HISTORY_MAX (the owner's history, 2027-01-02).
+    function times(keys, known, seen, theirs, born, fresh, now) {
+      var out = [], stands = [], order = -Infinity, top = keys.length, i, b, s, f;
+      for (i = keys.length - 1; i >= 0; i--) {
+        b = known[keys[i]];
+        if (b !== undefined && b >= order) { stands[i] = true; top = i; order = b; }
+      }
+      for (i = 0; i < keys.length; i++) {
+        b = known[keys[i]];
+        s = seen[keys[i]];
+        f = theirs[keys[i]];
+        if (stands[i]) out[i] = s > b ? s : b;
+        else if (f !== undefined && !(s > f)) { out[i] = f; continue; }
+        else if (s !== undefined && !(s <= b)) out[i] = s;
+        else out[i] = fresh && (i < top || b === undefined) ? now : b !== undefined ? b : (born[keys[i]] || 0) + keys.length - i;
+        now = Math.min(now, out[i]) - 1; // one under it came before it
       }
       return out;
     }
 
-    // A first sync: when these titles came is not known. Stamped from now, they would all read as newer than what the other devices played
-    // today and push it out of the file's HISTORY_MAX. known: the file's times and the points'; one without stands right after the title
-    // before it in the list, the first ones right before the next known; with none known, past the file's oldest and a month back.
-    function aged(keys, known, theirs, now) {
-      var next = keys.filter(function (k) { return known[k]; })[0], t = known[next] + keys.indexOf(next) + 1;
-      if (!next) t = Object.keys(theirs).reduce(function (min, k) { return Math.min(min, at(theirs[k], 0)); }, now - 30 * 864e5);
-      return keys.map(function (k) { return t = known[k] || t - 1; });
-    }
-
-    // When each title was last played: {"tv_1": ms}; a film's point may have no card: Lampa's key of it is its original title's
+    // When each title was last played, of the points given: {"tv_1": ms}. A point with no length was marked by hand, not played; a film's
+    // may have no card: Lampa's key of it is its original title's
     function playedAt(points, cards) {
       var out = {}, films = {};
       for (var id in cards) if (tmdb(cards[id]) && typeOf(cards[id]) === 'movie') films[hashOf(cards[id].original_title || cards[id].title || '', '', '')] = 'movie_' + id;
       for (var h in points) {
         var k = points[h][4] || films[h];
-        if (k) out[k] = Math.max(out[k] || 0, at(points[h], 3));
+        if (k && points[h][1] > 0) out[k] = Math.max(out[k] || 0, at(points[h], 3));
       }
       return out;
     }
 
     // This device's side of the merge. viewed: Lampa's file_view, fav: its favorite (null: CUB keeps them, so
     // the file's are left as they were), hidden: marks the last sync could not show (no card), kept as the file had
-    // them so they are not taken for removed; starts: lx_viewed, the file's «viewed» on this device; remote: the file now.
-    function fromLampa(viewed, fav, base, hidden, now, starts, remote) {
+    // them so they are not taken for removed, and «history:tv_1»: a title of a list that Lampa could not show (toLampa); starts: lx_viewed,
+    // the file's «viewed» on this device; remote: the file now.
+    function fromLampa(viewed, fav, base, hidden, now, starts, remote, next) {
       var b = object(base), bp = pointsOf(b, {}), out = { points: {} }, h;
       for (h in viewed) {
         var v = viewed[h];
@@ -373,26 +401,34 @@
         out.viewed = Array.isArray(b.viewed) ? b.viewed : [];
         return out;
       }
-      var cards = cardsById(fav), played = playedAt(out.points, cards);
+      // next: the file as a sync merged it that was not noted (cut short, or Lampa's lists changed meanwhile). Its points may be in
+      // Lampa's timeline already and its titles in the lists: they are not plays made or titles opened here since
+      var cards = cardsById(fav), since = {}, file = object(remote), n = object(next), np = pointsOf(n, {});
+      for (h in out.points) if (out.points[h][3] > at(bp[h], 3) && out.points[h][3] > at(np[h], 3)) since[h] = out.points[h]; // played here since the last sync: a first one, ever
+      var played = playedAt(since, cards);
       ['history'].concat(KINDS).forEach(function (kind) {
-        var baseT = {}, be = entries(b, kind), keys = [], arrays = [];
-        for (var k in be) baseT[k] = at(be[k], 0);
+        var be = entries(b, kind), known = {}, seen = {}, theirs = {}, born = {}, keys = [], arrays = [], k;
+        for (k in be) known[k] = at(be[k], 0);
+        [entries(file, kind), entries(n, kind)].forEach(function (their) {
+          for (k in their) if (!(at(their[k], 0) <= known[k]) && !(at(their[k], 0) <= theirs[k])) theirs[k] = at(their[k], 0);
+        });
         (fav[kind] || []).forEach(function (id) {
           var c = cards[id];
           if (!tmdb(c)) return;
-          var a = array(c), key = a[1] + '_' + a[0];
+          var a = array(c), key = a[1] + '_' + a[0], year = a[3] ? Date.UTC(a[3], 0, 1) : 0;
           if (keys.indexOf(key) >= 0) return;
           keys.push(key);
           arrays.push(a);
+          if (kind !== 'history') return;
+          if (played[key]) seen[key] = played[key];
+          if (year > 0 && year < now) born[key] = year;
         });
-        var t;
-        if (Array.isArray(b[kind])) t = stamp(keys, baseT, now);
-        else {
-          var theirs = entries(object(remote), kind), known = {};
-          keys.forEach(function (k) { known[k] = Math.max(at(theirs[k], 0), kind === 'history' && played[k] || 0); });
-          t = aged(keys, known, theirs, now);
-        }
+        var t = times(keys, known, seen, theirs, born, Array.isArray(b[kind]), now);
         out[kind] = arrays.map(function (a, i) { return [t[i], a]; });
+        (hidden || []).forEach(function (h) { // not shown here, so not removed here: as the file had it
+          var x = h.slice(kind.length + 1);
+          if (h.indexOf(kind + ':') === 0 && be[x] && keys.indexOf(x) < 0) out[kind].push(be[x]);
+        });
       });
       out.marks = {};
       MARKS.forEach(function (m) {
@@ -482,10 +518,24 @@
         known[a[1] + '_' + a[0]] = c;
         return c;
       }
+      ['history'].concat(KINDS).forEach(function (kind) { (merged[kind] || []).forEach(function (e) { cardOf(e[1]); }); });
       ['history'].concat(KINDS).forEach(function (kind) {
-        var ids = (merged[kind] || []).map(function (e) { return cardOf(e[1]).id; });
-        // titles of other sources (YummyAnime…) are not in the file: they stay, after the file's
-        (fav[kind] || []).forEach(function (id) { if (!tmdb(cards[id]) && ids.indexOf(id) < 0) ids.push(id); });
+        var ids = [], old = fav[kind] || [];
+        (merged[kind] || []).forEach(function (e) {
+          // a film and a series of one id: Lampa keeps one card an id and shows the one it has. The other is told to fromLampa (hidden): taken
+          // for removed here, it left the file and the TV's list
+          if (typeOf(cards[e[1][0]]) === e[1][1]) ids.push(cards[e[1][0]].id);
+          else hidden.push(kind + ':' + e[1][1] + '_' + e[1][0]);
+        });
+        // titles of other sources (YummyAnime…) are not in the file: each stays before the title that followed it, or after the one
+        // before it, or first when neither is left. Put after the file's, Lampa's own limit of 100 took them out first, whenever they
+        // were watched
+        old.forEach(function (id, i) {
+          if (tmdb(cards[id]) || ids.indexOf(id) >= 0) return;
+          for (var to = -1, j = i + 1; j < old.length && to < 0; j++) to = ids.indexOf(old[j]);
+          for (j = i - 1; j >= 0 && to < 0; j--) to = ids.indexOf(old[j]) + 1 || -1;
+          ids.splice(Math.max(to, 0), 0, id);
+        });
         fav[kind] = ids;
       });
       var marks = keyed(merged, 'marks');
@@ -496,7 +546,7 @@
       });
       for (var k in marks) {
         var c = known[k], m = marks[k];
-        if (!c || MARKS.indexOf(m) < 0) { hidden.push(k); continue; }
+        if (!c || cards[c.id] !== c || MARKS.indexOf(m) < 0) { hidden.push(k); continue; } // no card, or a film's mark and Lampa shows the series of that id
         LAMPA_MARKS.forEach(function (n) { if (n !== m) fav[n] = fav[n].filter(function (x) { return x != c.id; }); });
         if (fav[m].indexOf(c.id) < 0) fav[m].unshift(c.id);
       }
@@ -589,6 +639,7 @@
     store('gdrive_file', '');
     store('gdrive_base', '');
     store('gdrive_safe', '');
+    store('gdrive_next', '');
     store('gdrive_hidden', []);
   }
 
@@ -644,7 +695,9 @@
     again = false;
     var file;
     var known = store('gdrive_file');
-    (known ? Promise.resolve(known) : findFile()).then(readFile).then(function (f) {
+    // Looked for by its name at every sync, the newest one: two devices that signed in at once, or met the file deleted, each made one,
+    // kept its id and never met again. The id kept is for a list that does not show the file yet
+    findFile().then(function (id) { return readFile(id || known); }).then(function (f) {
       file = f;
       var base = store('gdrive_base') || {};
       var fav = cubKeepsBookmarks() ? null : Lampa.Storage.get('favorite', '{}');
@@ -652,26 +705,29 @@
       // they lack would read as removed
       var mine = !fav && window.lx_marks ? window.lx_marks() : null, own = mine && mine.kept;
       var side = Lampa.Timeline.filename() + (fav ? '' : own ? ' cub own' : ' cub'), was = store('gdrive_side');
-      var safe = store('gdrive_safe') || {};
+      var safe = store('gdrive_safe') || {}, next = store('gdrive_next') || {};
       if (own && was !== side) {
-        base = safe = {};
+        base = safe = next = {};
         if (f.text) {
           var before = store('gdrive_' + mine.name) || {};
           base = core.marksGone(own, before);
           own = core.marksSince(own, before);
         }
-      } else if (was && was !== side) base = safe = {};
+      } else if (was && was !== side) base = safe = next = {};
       var device = store('gdrive_device');
       if (!device) store('gdrive_device', device = Math.random().toString(16).slice(2, 12));
       var snapshot = JSON.stringify(fav);
-      var local = core.fromLampa(Lampa.Storage.get(Lampa.Timeline.filename(), {}), fav, base, store('gdrive_hidden') || [], Date.now(), store('lx_viewed'), f.text);
+      var local = core.fromLampa(Lampa.Storage.get(Lampa.Timeline.filename(), {}), fav, base, store('gdrive_hidden') || [], Date.now(), store('lx_viewed'), f.text, next);
       if (own) {
         local.marks = core.marksOut(own);
         local.viewed = core.marked(core.startsOf({ viewed: base.viewed }, store('lx_viewed'), null), local.marks);
       }
-      var merged = core.merge(base, local, f.text, core.titlesOf(Lampa.Storage.get('favorite', '{}'), Lampa.Storage.get('lx_titles', '{}')), safe, device);
+      var merged = core.merge(base, local, f.text, core.titlesOf(Lampa.Storage.get('favorite', '{}'), Lampa.Storage.get('lx_titles', '{}')), safe, device, Date.now());
       var remote = f.text ? (function () { try { return JSON.parse(f.text); } catch (e) { return null; } })() : null;
       var same = remote && core.canon(merged) === core.canon(remote);
+      // kept until this sync is noted: cut short before that, the next one knows by it what this one sent and took in, and dates none
+      // of it from now
+      store('gdrive_next', merged);
       var write = same ? Promise.resolve(f.id) : writeFile(f.id, JSON.stringify(merged));
       return write.then(function (id) {
         store('gdrive_file', id);
@@ -682,10 +738,6 @@
         var still = !fav || JSON.stringify(now) === snapshot;
         // bookmarks changed meanwhile: merged once more right after, against the old base, for the file's lists are not taken in here
         if (!still) again = true;
-        else {
-          store('gdrive_base', merged);
-          store('gdrive_side', side);
-        }
         var got = core.toLampa(merged, viewed, still ? now : null);
         if (still) store('gdrive_hidden', got.hidden);
         var starts = core.startsOf(merged, store('lx_viewed'), still ? now : null);
@@ -707,6 +759,13 @@
         if (got.changed.fav) {
           Lampa.Storage.set('favorite', now);
           if (Lampa.Favorite.read) Lampa.Favorite.read();
+        }
+        // after Lampa's own storage (LampaX's Drive.sync): with a base that knows more than this device keeps, what it lacks would read
+        // as removed here and be taken off everywhere
+        if (still) {
+          store('gdrive_base', merged);
+          store('gdrive_side', side);
+          store('gdrive_next', '');
         }
       });
     }).then(function () {
