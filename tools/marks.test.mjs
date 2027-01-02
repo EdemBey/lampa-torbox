@@ -2,7 +2,7 @@ import assert from 'node:assert';
 import { read, slice } from './_slice.mjs';
 
 // marks.js: this device's marks over CUB's
-const m = new Function(slice(read('marks.js'), 'marks-core') + '; return { keyOf, toggled, over, listed };')();
+const m = new Function(slice(read('marks.js'), 'marks-core') + '; return { keyOf, toggled, over, listed, once, tidy };')();
 const MARKS = ['look', 'viewed', 'scheduled', 'continued', 'thrown'];
 const show = { id: 1, original_name: 'Show' }, film = { id: 1, title: 'Film' };
 assert.deepStrictEqual([m.keyOf(show), m.keyOf(film)], ['tv_1', 'movie_1'], 'the same id, two titles');
@@ -16,6 +16,20 @@ assert.strictEqual(m.toggled(kept, show, 'viewed', { viewed: true }).tv_1[0], ''
 const cub = [{ id: 1, original_name: 'Show' }, { id: 2, original_name: 'Other' }];
 assert.deepStrictEqual(m.listed(kept, 'viewed', cub).map((c) => c.id), [1, 2]);
 assert.deepStrictEqual(m.listed(kept, 'look', cub).map((c) => c.id), [2], 'marked otherwise here');
+
+// a title once: CUB had «Game of Thrones» three times in the history
+const got = { id: 1399, original_name: 'Game of Thrones', source: 'tmdb' };
+assert.deepStrictEqual(m.once([got, show, { ...got, source: 'cub' }, film, { ...got, source: undefined }, { ...show, source: 'yani' }]), [got, show, film, { ...show, source: 'yani' }]);
+const fav = { card: [got, { ...got }, show], history: [1399, '1399', 1, 1399], viewed: [] };
+m.tidy(fav);
+assert.deepStrictEqual(fav, { card: [got, show], history: [1399, 1], viewed: [] });
+// the plugin itself over CUB's bookmarks
+const Lampa = {
+  Favorite: { full: () => fav, check: () => ({}), toggle() {} }, Listener: { follow() {} }, Select: {},
+  Account: { Permit: { sync: true, profile: { id: 1 } }, hasPremium: () => true, Bookmarks: { get: () => [got, { ...got }, { ...got }] } },
+};
+new Function('window', 'Lampa', read('marks.js'))({ Lampa }, Lampa);
+assert.deepStrictEqual(Lampa.Account.Bookmarks.get({ type: 'history' }), [got]);
 
 // gdrive.js carries them
 const core = new Function(slice(read('gdrive.js'), 'gdrive-core') + '\nreturn core;')();
