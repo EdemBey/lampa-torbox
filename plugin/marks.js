@@ -3,6 +3,7 @@
 // - synced with CUB but without Premium they are not CUB's: kept on this device (lx_marks_<profile>), shown over CUB's bookmarks, and carried to the
 //   other devices by gdrive.js. Nothing of them is sent to CUB;
 // - with Premium nothing changes.
+// And a title stands once in Lampa's lists, as in LampaX: several «add» in a row, sent before CUB's answer, leave it there several times.
 (function () {
   'use strict';
 
@@ -33,6 +34,19 @@
     var mine = Object.keys(kept).reverse().filter(function (k) { return kept[k][0] === type && kept[k][1]; }).map(function (k) { return kept[k][1]; });
     return mine.concat(cub.filter(function (c) { return !kept[keyOf(c)]; }));
   }
+  function once(cards) { // the first of each title; another source's ids are its own
+    var seen = {};
+    return cards.filter(function (c) {
+      if (!c) return false;
+      var k = (c.source && c.source !== 'cub' ? c.source : 'tmdb') + '_' + keyOf(c);
+      return seen[k] ? false : seen[k] = true;
+    });
+  }
+  function tidy(fav) { // Lampa's own lists in place: it makes a card of every id and of every card with that id
+    for (var k in fav) if (Array.isArray(fav[k])) {
+      fav[k] = k === 'card' ? once(fav[k]) : fav[k].filter(function (id, i, all) { return all.map(String).indexOf(String(id)) === i; });
+    }
+  }
   // @end marks-core
 
   function own() {
@@ -50,6 +64,10 @@
   window.lx_marks = function () { return own() ? { name: name(), kept: kept() } : null; };
 
   function start() {
+    if (Lampa.Favorite.full) {
+      tidy(Lampa.Favorite.full());
+      Lampa.Listener.follow('state:changed', function (e) { if (e.target === 'favorite') tidy(Lampa.Favorite.full()); });
+    }
     if (!Lampa.Account || !Lampa.Account.Permit || !Lampa.Account.Bookmarks) return; // an older Lampa
     var F = Lampa.Favorite, check = F.check, toggle = F.toggle, B = Lampa.Account.Bookmarks, get = B.get, last = null;
 
@@ -59,8 +77,8 @@
       return k ? over(status, k[0], MARKS) : status;
     };
     B.get = function (p) { // Lampa's lists, «Продолжить просмотр» among them, are made of these
-      var got = get.apply(this, arguments);
-      return p && MARKS.indexOf(p.type) >= 0 && own() ? listed(kept(), p.type, got || []) : got;
+      var got = once(get.apply(this, arguments) || []);
+      return p && MARKS.indexOf(p.type) >= 0 && own() ? listed(kept(), p.type, got) : got;
     };
     F.toggle = function (where, card) {
       if (MARKS.indexOf(where) < 0 || !own()) return toggle.apply(this, arguments);
