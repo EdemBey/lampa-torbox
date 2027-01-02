@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Lampa HDrezka bridge
 // @namespace    https://edembey.github.io/lampa-torbox/
-// @version      1.0
+// @version      1.1
 // @description  Lets online_mod reach HDrezka from a browser Lampa (no CORS, bot check) without a server
 // @match        *://lampa.mx/*
 // @match        *://*.lampa.mx/*
@@ -100,7 +100,7 @@
               if (String(k).toLowerCase() === 'user-agent') hasUA = true;
             }
           }
-          if (!hasUA) reqHeaders['User-Agent'] = 'okhttp/4.12.0';
+          if (!hasUA) reqHeaders['User-Agent'] = 'okhttp/5.3.2';
           // The browser's own cookie jar for rezka.ag keeps the session (anonymous: false);
           // extension requests may not see Set-Cookie, so the jar is the reliable store.
           var isPost = options.type === 'POST';
