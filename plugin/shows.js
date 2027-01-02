@@ -252,7 +252,7 @@
             [T('Мультсериалы: новое'), 'sort_by=popularity.desc&first_air_date.gte=' + (year - 1) + '-01-01'],
             [T('Мультсериалы: высокий рейтинг'), 'sort_by=vote_average.desc&vote_count.gte=300']
           ].forEach(function (row, i) {
-            calls.splice(Math.min(calls.length, 1 + i * 2), 0, function (call) {
+            var line = function (call) {
               new Lampa.Reguest().silent(Lampa.TMDB.api('discover/tv?' + row[1] + '&with_genres=16&without_keywords=' + ANIME_KW +
                 '&without_original_language=ja&api_key=' + Lampa.TMDB.key() + '&language=' + lang), function (json) {
                 json = json || {};
@@ -262,7 +262,10 @@
                 json.results = (json.results || []).filter(function (d) { return d.original_language !== 'ja'; });
                 call(json);
               }, function () { call(); });
-            });
+            };
+            line.row_name = 'lx_animated_' + i;
+            line.row_title = row[0];
+            calls.splice(Math.min(calls.length, 1 + i * 2), 0, line);
           });
         }
         calls.forEach(function (fn, i) {
@@ -277,11 +280,14 @@
               return call.apply(this, arguments);
             }].concat(rest));
           };
+          calls[i].row_name = fn.row_name; // rows.js orders them by these
+          calls[i].row_title = fn.row_title;
         });
         return r;
       };
     }
 
+    Lampa.Lang.add({ title_popular_tv: { en: 'Popular series' } }); // Lampa's English says «Popular TV shows», as our row below
     // Home: «Популярные шоу» under «Популярные сериалы»; a row of Lampa's own list, so its settings hide and move it
     if (Lampa.ContentRows && Lampa.ContentRows.add && Lampa.Maker) {
       var main = [];
