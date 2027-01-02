@@ -1,5 +1,5 @@
 // Copy of https://amikdn.github.io/rus.js (amikdn), fetched 24.12.2026.
-// Changed: the tiles' pictures come from our copies in plugin/img/rus.
+// Changed: the tiles' pictures come from our copies in plugin/img/rus; Home's Russian rows are Lampa's rows (rows.js) instead of a Home of their own.
 (function () {
   'use strict';
 
@@ -18,9 +18,7 @@
     'Сетка — страница с обложками. Список — окно со списком.': ['Grid: a page of covers. List: a window with a list.', 'Сітка — сторінка з обкладинками. Список — вікно зі списком.', 'Сетка — старонка з вокладкамі. Спіс — акно са спісам.'],
     'Русское': ['Russian', 'Російське', 'Рускае'],
     'Подборки русских фильмов': ['Collections of Russian films', 'Добірки російських фільмів', 'Падборкі рускіх фільмаў'],
-    'Подборки русских сериалов': ['Collections of Russian series', 'Добірки російських серіалів', 'Падборкі рускіх серыялаў'],
-    'Русские новинки на главной': ['New Russian titles on the main screen', 'Російські новинки на головній', 'Рускія навінкі на галоўнай'],
-    'Показывать подборки русских новинок на главной странице. После изменения параметра приложение нужно перезапустить (работает только с TMDB)': ['Rows of new Russian titles on the main screen. Restart the app after changing this (works with TMDB only)', 'Показувати добірки російських новинок на головній сторінці. Після зміни параметра застосунок треба перезапустити (працює лише з TMDB)', 'Паказваць падборкі рускіх навінак на галоўнай старонцы. Пасля змены параметра праграму трэба перазапусціць (працуе толькі з TMDB)']
+    'Подборки русских сериалов': ['Collections of Russian series', 'Добірки російських серіалів', 'Падборкі рускіх серыялаў']
   };
   function T(ru) {
     var lang = Lampa.Storage.get('language', 'ru'), said = SAY[ru];
@@ -217,290 +215,49 @@
 
     $('.menu .menu__list').eq(0).append(menuItem);
 
-    function RusMainSource(source) {
-      this.network = new Lampa.Reguest();
-      var self = this;
-      if (source && source.get) {
-        this.get = source.get;
-      }
-
-      this.main = function() {
-        var yearRanges = [
-          { start: 2023, end: 2025 },
-          { start: 2020, end: 2022 },
-          { start: 2017, end: 2019 },
-          { start: 2014, end: 2016 },
-          { start: 2011, end: 2013 }
-        ];
-        var randomRange1 = yearRanges[Math.floor(Math.random() * yearRanges.length)];
-        var dateStart1 = randomRange1.start + '-01-01';
-        var dateEnd1 = randomRange1.end + '-12-31';
-        var randomRange2 = yearRanges[Math.floor(Math.random() * yearRanges.length)];
-        var dateStart2 = randomRange2.start + '-01-01';
-        var dateEnd2 = randomRange2.end + '-12-31';
-        var sortOptions = ['vote_count.desc', 'vote_average.desc', 'popularity.desc', 'revenue.desc'];
-        var randomSort1 = sortOptions[Math.floor(Math.random() * sortOptions.length)];
-        var sortOptions2 = ['vote_count.desc', 'popularity.desc', 'revenue.desc'];
-        var randomSort2 = sortOptions2[Math.floor(Math.random() * sortOptions2.length)];
-        var todayStr = new Date().toISOString().substr(0, 10);
-        var params = arguments.length > 0 && arguments[0] !== undefined ? arguments[0] : {};
-        var callback = arguments.length > 1 ? arguments[1] : undefined;
-        var errorCallback = arguments.length > 2 ? arguments[2] : undefined;
-        var q = this;
-        
-        var sections = [
-          function(cb) {
-            q.get('movie/now_playing', params, function(data) {
-              data.title = Lampa.Lang.translate('title_now_watch');
-              data.collection = true;
-              data.line_type = 'collection';
+    // Home's Russian rows: the original built a Home of its own in place of Lampa's, whose rows nobody could hide or move. Now they are
+    // rows like the others: rows.js adds them, on for those who had «Русские новинки на главной» on, and lists them in its editor.
+    function tmdbRow(name, title, url) {
+      return {
+        name: 'rus_' + name,
+        title: title,
+        screen: ['main'],
+        call: function(params) {
+          return function(cb) {
+            Lampa.Api.sources.tmdb.get(typeof url === 'function' ? url() : url, params, function(data) {
+              data.title = title;
               cb(data);
             }, cb);
-          },
-          function(cb) {
-            cb({
-              source: 'tmdb',
-              results: Lampa.TimeTable.lately().slice(0, 20),
-              title: Lampa.Lang.translate('title_upcoming_episodes'),
-              nomore: true,
-              cardClass: function(card, data) {
-                return new Lampa.Card(card, data);
-              }
-            });
-          },
-          function(cb) {
-            q.get('trending/all/day', params, function(data) {
-              data.title = Lampa.Lang.translate('title_trend_day');
-              cb(data);
-            }, cb);
-          },
-          function(cb) {
-            q.get('trending/all/week', params, function(data) {
-              data.title = Lampa.Lang.translate('title_trend_week');
-              cb(data);
-            }, cb);
-          },
-          function(cb) {
-            q.get('discover/movie?vote_average.gte=5&vote_average.lte=9.5&with_original_language=ru&sort_by=primary_release_date.desc&primary_release_date.lte=' + todayStr, params, function(data) {
-              data.title = Lampa.Lang.translate(T('Русские фильмы'));
-              data.small = true;
-              data.wide = true;
-              data.results.forEach(function(item) {
-                item.promo = item.overview;
-                item.promo_title = item.title || item.name;
-              });
-              cb(data);
-            }, cb);
-          },
-          function(cb) {
-            q.get('discover/tv?with_original_language=ru&sort_by=first_air_date.desc&air_date.lte=' + todayStr, params, function(data) {
-              data.title = Lampa.Lang.translate(T('Русские сериалы'));
-              cb(data);
-            }, cb);
-          },
-          function(cb) {
-            q.get('movie/upcoming', params, function(data) {
-              data.title = Lampa.Lang.translate('title_upcoming');
-              cb(data);
-            }, cb);
-          },
-          function(cb) {
-            q.get('discover/movie?vote_average.gte=5&vote_average.lte=9.5&with_genres=16&with_original_language=ru&sort_by=primary_release_date.desc&primary_release_date.lte=' + todayStr, params, function(data) {
-              data.title = Lampa.Lang.translate(T('Русские мультфильмы'));
-              data.collection = true;
-              data.line_type = 'collection';
-              cb(data);
-            }, cb);
-          },
-          function(cb) {
-            q.get('movie/popular', params, function(data) {
-              data.title = Lampa.Lang.translate('title_popular_movie');
-              cb(data);
-            }, cb);
-          },
-          function(cb) {
-            q.get('trending/tv/week', params, function(data) {
-              data.title = Lampa.Lang.translate('title_popular_tv');
-              cb(data);
-            }, cb);
-          },
-          function(cb) {
-            q.get('discover/movie?primary_release_date.gte=' + dateStart2 + '&primary_release_date.lte=' + dateEnd2 + '&vote_average.gte=5&vote_average.lte=9.5&with_original_language=ru&sort_by=' + randomSort2, params, function(data) {
-              data.title = Lampa.Lang.translate(T('Подборки русских фильмов'));
-              data.line_type = 'top';
-              cb(data);
-            }, cb);
-          },
-          function(cb) {
-            q.get('discover/tv?first_air_date.gte=' + dateStart1 + '&first_air_date.lte=' + dateEnd1 + '&with_networks=2493|2859|4085|3923|3871|3827|5806|806|1191&sort_by=' + randomSort1, params, function(data) {
-              data.title = Lampa.Lang.translate(T('Подборки русских сериалов'));
-              data.line_type = 'top';
-              cb(data);
-            }, cb);
-          },
-          function(cb) {
-            q.get('discover/tv?with_networks=2493&sort_by=first_air_date.desc&air_date.lte=' + todayStr, params, function(data) {
-              data.title = Lampa.Lang.translate('Start');
-              data.small = true;
-              data.wide = true;
-              data.results.forEach(function(item) {
-                item.promo = item.overview;
-                item.promo_title = item.title || item.name;
-              });
-              cb(data);
-            }, cb);
-          },
-          function(cb) {
-            q.get('discover/tv?with_networks=2859&sort_by=first_air_date.desc&air_date.lte=' + todayStr, params, function(data) {
-              data.title = Lampa.Lang.translate('Premier');
-              cb(data);
-            }, cb);
-          },
-          function(cb) {
-            q.get('discover/tv?with_networks=4085&sort_by=first_air_date.desc&air_date.lte=' + todayStr, params, function(data) {
-              data.title = Lampa.Lang.translate('KION');
-              cb(data);
-            }, cb);
-          },
-          function(cb) {
-            q.get('discover/tv?with_networks=3923&sort_by=first_air_date.desc&air_date.lte=' + todayStr, params, function(data) {
-              data.title = Lampa.Lang.translate('IVI');
-              data.collection = true;
-              data.line_type = 'collection';
-              cb(data);
-            }, cb);
-          },
-          function(cb) {
-            q.get('discover/tv?with_networks=3871&sort_by=first_air_date.desc&air_date.lte=' + todayStr, params, function(data) {
-              data.title = Lampa.Lang.translate('OKKO');
-              cb(data);
-            }, cb);
-          },
-          function(cb) {
-            q.get('discover/tv?with_networks=3827&sort_by=first_air_date.desc&air_date.lte=' + todayStr, params, function(data) {
-              data.title = Lampa.Lang.translate(T('КиноПоиск'));
-              cb(data);
-            }, cb);
-          },
-          function(cb) {
-            q.get('discover/tv?with_networks=5806&sort_by=first_air_date.desc&air_date.lte=' + todayStr, params, function(data) {
-              data.title = Lampa.Lang.translate('Wink');
-              data.small = true;
-              data.wide = true;
-              data.results.forEach(function(item) {
-                item.promo = item.overview;
-                item.promo_title = item.title || item.name;
-              });
-              cb(data);
-            }, cb);
-          },
-          function(cb) {
-            q.get('discover/tv?with_networks=806&sort_by=first_air_date.desc&air_date.lte=' + todayStr, params, function(data) {
-              data.title = Lampa.Lang.translate(T('СТС'));
-              cb(data);
-            }, cb);
-          },
-          function(cb) {
-            q.get('discover/tv?with_networks=1191&sort_by=first_air_date.desc&air_date.lte=' + todayStr, params, function(data) {
-              data.title = Lampa.Lang.translate(T('ТНТ'));
-              cb(data);
-            }, cb);
-          },
-          function(cb) {
-            q.get('movie/top_rated', params, function(data) {
-              data.title = Lampa.Lang.translate('title_top_movie');
-              data.line_type = 'top';
-              cb(data);
-            }, cb);
-          },
-          function(cb) {
-            q.get('tv/top_rated', params, function(data) {
-              data.title = Lampa.Lang.translate('title_top_tv');
-              data.line_type = 'top';
-              cb(data);
-            }, cb);
-          }
-        ];
-        
-        var sectionsCount = sections.length + 1;
-        if (Lampa.Api && Lampa.Api.partPersons) {
-          Lampa.Arrays.insert(sections, 0, Lampa.Api.partPersons(sections, 6, 'movie', sectionsCount));
+          };
         }
-        
-        if (params.genres && params.genres.movie) {
-          params.genres.movie.forEach(function(genre) {
-            var genreSection = function(cb) {
-              q.get('discover/movie?with_genres=' + genre.id, params, function(data) {
-                data.title = Lampa.Lang.translate(genre.title.replace(/[^a-z_]/g, ''));
-                cb(data);
-              }, cb);
-            };
-            sections.push(genreSection);
-          });
-        }
-        
-        var nextPage = function(callback, errorCallback) {
-          if (Lampa.Api && Lampa.Api.partNext) {
-            Lampa.Api.partNext(sections, 6, callback, errorCallback);
-          }
-        };
-        
-        nextPage(callback, errorCallback);
-        return nextPage;
       };
     }
+    function pick(list) { return list[Math.floor(Math.random() * list.length)]; }
+    function years() { return pick([[2023, 2025], [2020, 2022], [2017, 2019], [2014, 2016], [2011, 2013]]); }
 
-    function activateRusMain() {
-      if (Lampa.Storage.get('source') === 'tmdb') {
-        var source = Lampa.Storage.get('source');
-        var checkInterval = setInterval(function() {
-          var active = Lampa.Activity.active();
-          var settingsBody = $('#app > div.settings > div.settings__content.layer--height > div.settings__body > div');
-          if (active && active.component === 'main' && !(settingsBody.length > 0)) {
-            clearInterval(checkInterval);
-            Lampa.Activity.replace({
-              source: source,
-              title: Lampa.Lang.translate('title_main') + ' - ' + Lampa.Storage.field('source').toUpperCase()
-            });
-          }
-        }, 200);
-      }
-    }
-
-    if (Lampa.Storage.get('rus_movie_main_migrated') !== true) {
-      if (Lampa.Storage.get('rus_movie_main') === true) {
-        Lampa.Storage.set('rus_movie_main', false);
-      }
-      Lampa.Storage.set('rus_movie_main_migrated', true);
-    }
-
-    if (Lampa.Storage.get('rus_movie_main') === true) {
-      var newSource = new RusMainSource(Lampa.Api.sources.tmdb);
-      for (var key in newSource) {
-        if (newSource.hasOwnProperty(key)) {
-          Lampa.Api.sources.tmdb[key] = newSource[key];
-        }
-      }
-      activateRusMain();
-    }
-
-    Lampa.SettingsApi.addParam({
-      component: 'interface',
-      param: {
-        name: 'rus_movie_main',
-        type: 'trigger',
-        default: false
-      },
-      field: {
-        name: T('Русские новинки на главной'),
-        description: T('Показывать подборки русских новинок на главной странице. После изменения параметра приложение нужно перезапустить (работает только с TMDB)')
-      },
-      onRender: function(item) {
-        setTimeout(function() {
-          $('div[data-name="rus_movie_main"]').insertAfter('div[data-name="interface_size"]');
-        }, 0);
-      }
-    });
+    var films = 'discover/movie?vote_average.gte=5&vote_average.lte=9.5&with_original_language=ru';
+    var newest = '&sort_by=primary_release_date.desc&primary_release_date.lte=' + today;
+    var network = function(title, id) {
+      return tmdbRow('network_' + id, title, 'discover/tv?with_networks=' + id + '&sort_by=first_air_date.desc&air_date.lte=' + today);
+    };
+    window.lx_rus_rows = {
+      on: String(Lampa.Storage.get('rus_movie_main')) === 'true' && String(Lampa.Storage.get('rus_movie_main_migrated')) === 'true',
+      rows: [
+        tmdbRow('films', T('Русские фильмы'), films + newest),
+        tmdbRow('series', T('Русские сериалы'), 'discover/tv?with_original_language=ru&sort_by=first_air_date.desc&air_date.lte=' + today),
+        tmdbRow('cartoons', T('Русские мультфильмы'), films + '&with_genres=16' + newest),
+        tmdbRow('best_films', T('Подборки русских фильмов'), function() {
+          var y = years();
+          return films + '&primary_release_date.gte=' + y[0] + '-01-01&primary_release_date.lte=' + y[1] + '-12-31&sort_by=' + pick(['vote_count.desc', 'popularity.desc', 'revenue.desc']);
+        }),
+        tmdbRow('best_series', T('Подборки русских сериалов'), function() {
+          var y = years();
+          return 'discover/tv?first_air_date.gte=' + y[0] + '-01-01&first_air_date.lte=' + y[1] + '-12-31&with_networks=2493|2859|4085|3923|3871|3827|5806|806|1191&sort_by=' + pick(['vote_count.desc', 'vote_average.desc', 'popularity.desc']);
+        }),
+        network('Start', 2493), network('Premier', 2859), network('KION', 4085), network(T('ИВИ'), 3923), network('Okko', 3871),
+        network(T('КиноПоиск'), 3827), network('Wink', 5806), network(T('СТС'), 806), network(T('ТНТ'), 1191)
+      ]
+    };
   }
 
   if (window.appready) {
