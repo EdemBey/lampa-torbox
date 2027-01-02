@@ -334,10 +334,30 @@
       return out;
     }
 
+    // A first sync: when these titles came is not known. Stamped from now, they would all read as newer than what the other devices played
+    // today and push it out of the file's HISTORY_MAX. known: the file's times and the points'; one without stands right after the title
+    // before it in the list, the first ones right before the next known; with none known, past the file's oldest and a month back.
+    function aged(keys, known, theirs, now) {
+      var next = keys.filter(function (k) { return known[k]; })[0], t = known[next] + keys.indexOf(next) + 1;
+      if (!next) t = Object.keys(theirs).reduce(function (min, k) { return Math.min(min, at(theirs[k], 0)); }, now - 30 * 864e5);
+      return keys.map(function (k) { return t = known[k] || t - 1; });
+    }
+
+    // When each title was last played: {"tv_1": ms}; a film's point may have no card: Lampa's key of it is its original title's
+    function playedAt(points, cards) {
+      var out = {}, films = {};
+      for (var id in cards) if (tmdb(cards[id]) && typeOf(cards[id]) === 'movie') films[hashOf(cards[id].original_title || cards[id].title || '', '', '')] = 'movie_' + id;
+      for (var h in points) {
+        var k = points[h][4] || films[h];
+        if (k) out[k] = Math.max(out[k] || 0, at(points[h], 3));
+      }
+      return out;
+    }
+
     // This device's side of the merge. viewed: Lampa's file_view, fav: its favorite (null: CUB keeps them, so
     // the file's are left as they were), hidden: marks the last sync could not show (no card), kept as the file had
-    // them so they are not taken for removed; starts: lx_viewed, the file's «viewed» on this device.
-    function fromLampa(viewed, fav, base, hidden, now, starts) {
+    // them so they are not taken for removed; starts: lx_viewed, the file's «viewed» on this device; remote: the file now.
+    function fromLampa(viewed, fav, base, hidden, now, starts, remote) {
       var b = object(base), bp = pointsOf(b, {}), out = { points: {} }, h;
       for (h in viewed) {
         var v = viewed[h];
@@ -353,7 +373,7 @@
         out.viewed = Array.isArray(b.viewed) ? b.viewed : [];
         return out;
       }
-      var cards = cardsById(fav);
+      var cards = cardsById(fav), played = playedAt(out.points, cards);
       ['history'].concat(KINDS).forEach(function (kind) {
         var baseT = {}, be = entries(b, kind), keys = [], arrays = [];
         for (var k in be) baseT[k] = at(be[k], 0);
@@ -365,7 +385,13 @@
           keys.push(key);
           arrays.push(a);
         });
-        var t = stamp(keys, baseT, now);
+        var t;
+        if (Array.isArray(b[kind])) t = stamp(keys, baseT, now);
+        else {
+          var theirs = entries(object(remote), kind), known = {};
+          keys.forEach(function (k) { known[k] = Math.max(at(theirs[k], 0), kind === 'history' && played[k] || 0); });
+          t = aged(keys, known, theirs, now);
+        }
         out[kind] = arrays.map(function (a, i) { return [t[i], a]; });
       });
       out.marks = {};
@@ -638,7 +664,7 @@
       var device = store('gdrive_device');
       if (!device) store('gdrive_device', device = Math.random().toString(16).slice(2, 12));
       var snapshot = JSON.stringify(fav);
-      var local = core.fromLampa(Lampa.Storage.get(Lampa.Timeline.filename(), {}), fav, base, store('gdrive_hidden') || [], Date.now(), store('lx_viewed'));
+      var local = core.fromLampa(Lampa.Storage.get(Lampa.Timeline.filename(), {}), fav, base, store('gdrive_hidden') || [], Date.now(), store('lx_viewed'), f.text);
       if (own) {
         local.marks = core.marksOut(own);
         local.viewed = core.marked(core.startsOf({ viewed: base.viewed }, store('lx_viewed'), null), local.marks);

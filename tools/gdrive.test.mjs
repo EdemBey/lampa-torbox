@@ -263,3 +263,28 @@ const store = (points, history, marks) => ({ points, history, book: [], marks })
 }
 
 console.log('gdrive: ok');
+
+// A first sync stamps nothing as played now: what the TV played today stays in the file, at its time, in front of this device's old history
+{
+  const NOW = 1.8e12, DAY = 864e5, film = (id) => ({ id, title: 'F' + id, original_title: 'F' + id, source: 'tmdb' });
+  const tv = { points: {}, runs: [], history: [], book: [], like: [], wath: [], marks: {}, viewed: [] };
+  for (let i = 0; i < 60; i++) tv.history.push([NOW - 3600e3 - i * DAY, core.array(film(1000 + i))]);
+  const ids = [7, 1059, 8]; // F7 was played here ten days ago, 1059 is the TV's oldest, the rest have no time
+  for (let i = 0; i < 90; i++) ids.push(2000 + i);
+  const fav = { card: ids.map(film), history: ids, book: [2001], like: [], wath: [] };
+  const viewed = { [core.hashOf('F7', '', '')]: { time: 9, duration: 90, percent: 10, updated: NOW - 10 * DAY } };
+  const sync = (base, file, f) => core.merge(base, core.fromLampa(viewed, f, base, [], NOW, '', JSON.stringify(file)), JSON.stringify(file), {}, {}, 'ph');
+  const got = sync({}, tv, fav), at = (id) => (got.history.find((e) => e[1][0] === id) || [])[0];
+  assert.strictEqual(got.history.length, 100);
+  for (const e of tv.history) assert.strictEqual(at(e[1][0]), e[0]); // all sixty, at their own times
+  assert.strictEqual(at(7), NOW - 10 * DAY);
+  assert(at(8) < at(1059) && at(2000) < at(8));
+  assert(got.book[0][0] <= NOW - 30 * DAY);
+  // and one opened after that is new
+  const next = sync(got, got, { ...fav, history: [5].concat(got.history.map((e) => e[1][0])), card: [film(5)].concat(got.history.map((e) => film(e[1][0])), film(2001)) });
+  assert.strictEqual(next.history[0][1][0], 5);
+  assert(next.history[0][0] >= NOW - 1000);
+  // the first device of all: no file yet
+  assert(core.fromLampa({}, fav, {}, [], NOW, '', '').history.every((e) => e[0] < NOW - 29 * DAY));
+  console.log('gdrive first sync: ok');
+}
