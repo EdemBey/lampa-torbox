@@ -30,7 +30,7 @@
   }
 
   // @module rows-core
-  var FIRST = 'continue_watch', GROUPS = ['~genres', '~topics'];
+  var FIRST = 'continue_watch', AFTER = 'tmdb_trend_week', GROUPS = ['~genres', '~topics'];
 
   // The screen whose rows can be edited, '' for another
   function screenOf(screen, p) {
@@ -102,6 +102,19 @@
   function groupOf(calls) {
     return calls.some(function (c) { return c && (c.part_taken || c.part_loaded); }) ? '~topics' : '~genres';
   }
+  // Home's settings with the rows Lampa has (names) and the extra ones, each decided once: an extra one not in the order yet is new
+  // and hidden unless on; «Продолжить просмотр» is first where it has no place yet
+  function settled(was, names, extra, on) {
+    was = was || {};
+    var order = (was.order || []).slice(), isExtra = function (n) { return extra.indexOf(n) >= 0; };
+    var fresh = extra.filter(function (n) { return order.indexOf(n) < 0; }), put = fresh;
+    if (!order.some(function (n) { return n !== FIRST && !isExtra(n); })) { // Lampa's own rows were not known yet
+      put = order.filter(isExtra).concat(fresh);
+      order = untouched(names.filter(function (n) { return !isExtra(n); }));
+    } else if (order.indexOf(FIRST) < 0) order.unshift(FIRST);
+    var at = on && order.indexOf(AFTER) + 1 || order.length; // where they were; the hidden ones last
+    return { order: order.slice(0, at).concat(put, order.slice(at)), hidden: (was.hidden || []).concat(on ? [] : fresh) };
+  }
   // What the editor leaves: the rows it did not show keep their place and their mark
   function edited(was, names, off) {
     return {
@@ -139,10 +152,32 @@
     return Array.isArray(a) ? a : [];
   }
 
+  // Home's Russian rows (rus.js): always in the editor, shown when ticked there
+  var RUS = { on: false, rows: [] }, main = [];
+  function settle() {
+    var was = stored(HOME)[profile()], now = settled(was, known('main').map(function (r) { return r.name; }), RUS.rows.map(function (r) { return r.name; }), RUS.on);
+    if (JSON.stringify(now) !== JSON.stringify(was)) put(HOME, profile(), now);
+  }
+  function addRus() {
+    if (!window.lx_rus_rows || !Lampa.ContentRows.add) return;
+    RUS = window.lx_rus_rows;
+    settle(); // before they are added: Home may be on the screen already, and takes them at once
+    RUS.rows.forEach(function (row, n) {
+      Object.defineProperty(row, 'index', { // asked while Lampa puts the rows in
+        get: function () {
+          for (var i = 0; i < main.length; i++) if (main[i] && main[i].row_name === AFTER) return i + 1 + n;
+          return 1000;
+        }
+      });
+      Lampa.ContentRows.add(row);
+    });
+  }
+
   function wrap() {
     var own = Lampa.ContentRows.call;
     Lampa.ContentRows.call = function (screen, params, calls) {
       var key = Array.isArray(calls) ? screenOf(screen, params) : '';
+      if (key === 'main') main = calls;
       if (key && key !== 'main') named(params, calls.length).forEach(function (n, i) {
         if (!n || typeof calls[i] !== 'function') return;
         calls[i].row_name = n[0];
@@ -153,7 +188,7 @@
       try {
         if (key === 'main') {
           // Lampa's own editor and its rows that come late go by this order too
-          if (!stored(HOME)[profile()] && known(key).length) put(HOME, profile(), { order: untouched(known(key).map(function (x) { return x.name; })), hidden: [] });
+          settle();
         } else {
           var rows = rowsOf(calls);
           if (JSON.stringify(rows) !== JSON.stringify(known(key))) put(KNOWN, key, rows);
@@ -237,6 +272,7 @@
   function start() {
     if (!Lampa.ContentRows || !Lampa.ContentRows.call) return; // an older Lampa
     wrap();
+    addRus();
     Lampa.Menu.addButton(ICON, T('Настроить ряды'), function () {
       var act = Lampa.Activity.active(), key = act ? screenOf(act.component, act) : '';
       if (key && known(key).length) editor(key, 'content'); // the screen open now

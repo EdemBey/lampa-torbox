@@ -305,6 +305,7 @@
   // ---- the rows of Home and the sections by a country ----
 
   var IN = 'lx_popular_country', ROWS = 'lx_popular';
+  var LANGUAGE = /with_(original_language|networks)=/; // a row of one language or network (rus.js) keeps all its titles
   var silent = 0; // until when neither JustWatch nor the mirror is asked: one didn't answer, and every row would wait for it
   var mirror = null, mirrored = 0; // the mirror's answer, kept for an hour
 
@@ -447,7 +448,7 @@
     var tmdbs = Lampa.Api.sources.tmdb, whole = tmdbs.list;
     tmdbs.list = function (params, oncomplete, onerror) {
       var c = chosen();
-      if (!c || !rowsOf(params)) return whole.apply(this, arguments);
+      if (!c || !rowsOf(params) || LANGUAGE.test(params.url)) return whole.apply(this, arguments);
       whole.call(this, params, function (json) {
         json.results = (json.results || []).filter(function (m) { return !strange(m, c, SEEN); });
         if (!json.results.length && params.page < json.total_pages) { // a page the rules emptied is passed over
@@ -461,7 +462,7 @@
     // TMDB's own rows (genres, years, in cinemas): without the foreign titles few have seen
     Lampa.Listener.follow('line', function (e) {
       var d = e.data, c = chosen();
-      if (!c || e.type !== 'create' && e.type !== 'append' || !Array.isArray(e.items) || !d || d.source !== 'tmdb' || !d.url) return;
+      if (!c || e.type !== 'create' && e.type !== 'append' || !Array.isArray(e.items) || !d || d.source !== 'tmdb' || !d.url || LANGUAGE.test(d.url)) return;
       if (!rowsOf(shown || Lampa.Activity.active())) return;
       var out = function (m) { return !!m && !!m.id && strange(m, c, SEEN); };
       if (Array.isArray(d.results)) d.results = d.results.filter(function (m) { return !out(m); });

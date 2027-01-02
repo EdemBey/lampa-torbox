@@ -1,7 +1,7 @@
 import assert from 'node:assert';
 import { read, slice } from './_slice.mjs';
 
-const m = new Function(slice(read('rows.js'), 'rows-core') + '; return { screenOf, named, ordered, arrange, groupOf, edited };')();
+const m = new Function(slice(read('rows.js'), 'rows-core') + '; return { screenOf, named, ordered, arrange, groupOf, edited, settled };')();
 const line = (row_name) => Object.assign(() => {}, { row_name });
 const names = (calls) => calls.map((c) => c.row_name || '-');
 
@@ -25,6 +25,19 @@ assert.deepStrictEqual(names(calls), ['-', 'popular', 'recent', 'continue_watch'
 // a row that came later stands after its neighbour; one that is not there now keeps its place for the next time
 assert.deepStrictEqual(m.ordered(['a', 'new', 'b'], ['b', 'a', 'gone']), ['b', 'a', 'new']);
 assert.deepStrictEqual(m.edited({ order: ['b', 'gone', 'a'], hidden: ['gone', 'a'] }, ['a', 'b'], ['b']), { order: ['a', 'b', 'gone'], hidden: ['b', 'gone'] });
+
+// Home's Russian rows: new ones are hidden, or on for those who had them; what the user decided stays
+const lampa = ['now', 'tmdb_trend_week', 'top'];
+let set = m.settled(undefined, [...lampa, 'rus_a'], ['rus_a', 'rus_b'], false);
+assert.deepStrictEqual(set, { order: ['continue_watch', 'now', 'tmdb_trend_week', 'top', 'rus_a', 'rus_b'], hidden: ['rus_a', 'rus_b'] });
+assert.deepStrictEqual(m.settled({ ...set, hidden: ['rus_b'] }, lampa, ['rus_a', 'rus_b'], false).hidden, ['rus_b']);
+assert.deepStrictEqual(m.settled({ order: ['top', 'continue_watch', 'now'], hidden: ['now'] }, lampa, ['rus_a'], true), { order: ['top', 'continue_watch', 'now', 'rus_a'], hidden: ['now'] });
+// before Lampa's own rows are known: they are put in when they are
+set = m.settled(undefined, [], ['rus_a'], false);
+assert.deepStrictEqual(m.settled(set, lampa, ['rus_a'], false), { order: ['continue_watch', ...lampa, 'rus_a'], hidden: ['rus_a'] });
+set = m.settled(m.settled(undefined, [], ['rus_a'], true), lampa, ['rus_a'], true);
+assert.deepStrictEqual(set, { order: ['continue_watch', 'now', 'tmdb_trend_week', 'rus_a', 'top'], hidden: [] }, 'on: where they were');
+assert.deepStrictEqual(m.settled(set, lampa, ['rus_a'], true), set);
 
 calls = [line('popular')];
 assert.strictEqual(m.groupOf(calls), '~genres');
